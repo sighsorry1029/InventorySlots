@@ -199,12 +199,12 @@ public sealed partial class InventorySlotsPlugin
                    string.Equals(text, "True", StringComparison.OrdinalIgnoreCase);
         }
 
-        public string InvokeString(object instance, string methodName)
+        public string GetContainerPrefabName(object instance)
         {
             Type type = instance.GetType();
             if (!_getPrefabNameMethods.TryGetValue(type, out MethodInfo? method))
             {
-                method = type.GetMethod(methodName, BindingFlags.Public | BindingFlags.Instance);
+                method = type.GetMethod("GetPrefabName", BindingFlags.Public | BindingFlags.Instance);
                 _getPrefabNameMethods[type] = method;
             }
 
@@ -218,18 +218,18 @@ public sealed partial class InventorySlotsPlugin
             }
         }
 
-        public int InvokeInt(object instance, string methodName, string argument)
+        public int GetContainerItemCount(object instance, string sharedName)
         {
             Type type = instance.GetType();
             if (!_itemCountMethods.TryGetValue(type, out MethodInfo? method))
             {
-                method = type.GetMethod(methodName, BindingFlags.Public | BindingFlags.Instance, null, new[] { typeof(string) }, null);
+                method = type.GetMethod("ItemCount", BindingFlags.Public | BindingFlags.Instance, null, new[] { typeof(string) }, null);
                 _itemCountMethods[type] = method;
             }
 
             try
             {
-                return method?.Invoke(instance, new object[] { argument }) is int value ? value : 0;
+                return method?.Invoke(instance, new object[] { sharedName }) is int value ? value : 0;
             }
             catch
             {

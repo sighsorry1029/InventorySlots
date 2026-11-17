@@ -39,7 +39,7 @@ public sealed partial class InventorySlotsPlugin
                     !HasContainerPlayerAccess(player, chest, flashGuardStone: false) ||
                     !seen.Add(chest.GetInventory())) continue;
 
-                string name = api.InvokeString(wrapper!, "GetPrefabName");
+                string name = api.GetContainerPrefabName(wrapper!);
                 if (string.IsNullOrEmpty(name)) continue;
                 var allowed = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var (prefab, _) in cost.Items)
@@ -115,13 +115,13 @@ public sealed partial class InventorySlotsPlugin
                     continue;
                 }
 
-                string containerPrefab = api.InvokeString(container, "GetPrefabName");
+                string containerPrefab = api.GetContainerPrefabName(container);
                 if (string.IsNullOrWhiteSpace(containerPrefab) || !api.CanItemBePulled(containerPrefab, prefabName))
                 {
                     continue;
                 }
 
-                int count = api.InvokeInt(container, "ItemCount", sharedName);
+                int count = api.GetContainerItemCount(container, sharedName);
                 if (leaveOne && count > 0)
                 {
                     count--;
