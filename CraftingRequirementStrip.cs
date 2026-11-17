@@ -239,7 +239,10 @@ public sealed partial class InventorySlotsPlugin
 
         RectTransform hitbox = EnsureCraftingRequirementHitbox(rect, marker);
         DisableCompetingCraftingRequirementTooltips(rect, hitbox, marker);
-        ConfigureCraftingRequirementTooltip(gui, hitbox.gameObject, requirement);
+        GameObject tooltipTarget = hitbox.gameObject;
+        if (tooltipTarget != null && !IsUnityNull(tooltipTarget) && requirement.m_resItem != null)
+            ConfigureSimpleTooltip(tooltipTarget,
+                requirementKnown ? GetRequirementDisplayName(requirement) : GetVeiledRecipeUnknownNameText(), enabled: true);
         marker.LayoutSignature = layoutSignature;
     }
 
@@ -378,20 +381,6 @@ public sealed partial class InventorySlotsPlugin
         image.color = new Color(0f, 0f, 0f, 0f);
         image.raycastTarget = true;
         return hitbox;
-    }
-
-    private static void ConfigureCraftingRequirementTooltip(InventoryGui gui, GameObject target, Requirement requirement)
-    {
-        if (target == null || IsUnityNull(target) || requirement.m_resItem == null)
-        {
-            return;
-        }
-
-        bool veiledMasked = gui != null && IsVeiledRecipeMasked(gui.m_selectedRecipe);
-        ConfigureSimpleTooltip(
-            target,
-            veiledMasked && !IsVeiledRecipeRequirementKnown(requirement) ? GetVeiledRecipeUnknownNameText() : GetRequirementDisplayName(requirement),
-            enabled: true);
     }
 
     private static void DisableCompetingCraftingRequirementTooltips(RectTransform root, RectTransform allowed, CraftingRequirementUiMarker marker)
