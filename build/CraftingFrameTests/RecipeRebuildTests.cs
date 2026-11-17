@@ -14,7 +14,8 @@ internal static class RecipeRebuildTests
         MethodDeclarationSyntax Method(string file, string name) => Read(file).DescendantNodes()
             .OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == name);
         string members = "";
-        foreach (string name in new[] { "PrepareCraftingRecipeListRebuild", "RestoreFailedCraftingRecipeListRebuild",
+        foreach (string name in new[] { "CanReuseNativeCraftingRows", "IsNativeCraftingRecipeTab",
+                     "PrepareCraftingRecipeListRebuild", "RestoreFailedCraftingRecipeListRebuild",
                      "EnsureCraftingVanillaRecipeElementsHidden", "SetCraftingVanillaRecipeListRootVisible",
                      "SetCraftingVanillaRecipeElementsVisible", "InvalidateCraftingVanillaHiddenState" })
             members += Method("CraftingVanillaBridge.cs", name).ToFullString();
@@ -157,12 +158,24 @@ public static class InventorySlotsPlugin
     }
     public static void Check() {
         var gui = Fresh();
+        Expect(CanReuseNativeCraftingRows(gui), "Native rows can be reused for primary crafting");
         Anvil = true;
+        _craftingVanillaRecipeElementsHidden = true;
+        Expect(!CanReuseNativeCraftingRows(gui), "Anvil cannot reuse native rows");
         Expect(PrepareCraftingRecipeListRebuild(gui) == null && gui.m_recipeListRoot!.gameObject.activeSelf,
             "Anvil preflight leaves native recipe visibility to PoV even with stale Craft selection");
+        Expect(_craftingVanillaRecipeElementsHidden, "Anvil does not restore another owner's hidden rows");
+        _craftingVanillaRecipeElementsHidden = false;
         Anvil = false;
+        gui.m_recipeElementPrefab = null;
+        Expect(!CanReuseNativeCraftingRows(gui), "Reuse requires a recipe element prefab");
+        var withoutPrefab = PrepareCraftingRecipeListRebuild(gui);
+        Expect(withoutPrefab != null, "Preflight can hide the root before a recipe prefab is available");
+        withoutPrefab!.SetActive(true);
+        gui.m_recipeElementPrefab = new();
         // Show calls SetupCrafting before the animator activates the inventory.
         gui.m_inventoryRoot!.gameObject.SetActive(false);
+        Expect(CanReuseNativeCraftingRows(gui), "Reuse checks local tab state before Show activates the hierarchy");
         var changed = PrepareCraftingRecipeListRebuild(gui);
         Expect(changed != null && !changed.activeSelf && !_craftingVanillaRecipeElementsHidden, "Preflight hides only root, not future rows");
         BuildRows(gui, 1801);
@@ -181,18 +194,22 @@ public static class InventorySlotsPlugin
         BuildRows(gui, 20); InvalidateCraftingVanillaHiddenState(); EnsureCraftingVanillaRecipeElementsHidden(gui);
         Expect(gui.m_availableRecipes.All(p => !p.InterfaceElement!.activeSelf), "Reopen handles replacement rows");
         Primary = false;
+        Expect(!CanReuseNativeCraftingRows(gui), "Non-primary tabs cannot reuse native rows");
         Expect(PrepareCraftingRecipeListRebuild(gui) == null && !_craftingVanillaRecipeElementsHidden &&
             gui.m_recipeListRoot.gameObject.activeSelf && gui.m_availableRecipes.All(p => p.InterfaceElement!.activeSelf), "Foreign preflight restores previous suppression before its rebuild");
         foreach (string tab in new[] { "salvage", "jewel", "reclaim" }) {
             gui = Fresh(); Salvage = tab == "salvage"; Jewel = tab == "jewel"; Reclaim = tab == "reclaim";
+            Expect(!CanReuseNativeCraftingRows(gui), "Special adapter cannot reuse native rows: " + tab);
             Expect(PrepareCraftingRecipeListRebuild(gui) == null && gui.m_recipeListRoot!.gameObject.activeSelf, "Special adapter is not pre-hidden: " + tab);
         }
         gui = Fresh(); gui.m_inventoryRoot!.gameObject.SetActive(false);
         var foreignTab = new Button(gui.TabRoot) { interactable = false };
         Expect(!HasActiveForeignCraftingTab(gui) && HasActiveForeignCraftingTab(gui, true), "Local tab selection works during closed Show hierarchy");
+        Expect(!CanReuseNativeCraftingRows(gui), "Hidden selected foreign tab prevents native row reuse");
         Expect(PrepareCraftingRecipeListRebuild(gui) == null, "Selected foreign tab wins over stale native selection");
         foreignTab.gameObject.SetActive(false);
         Expect(!HasActiveForeignCraftingTab(gui, true), "Inactive foreign tab is ignored");
+        Expect(CanReuseNativeCraftingRows(gui), "Inactive foreign tab permits native row reuse");
         foreignTab.gameObject.SetActive(true); foreignTab.Jewel = true;
         Expect(!HasActiveForeignCraftingTab(gui, true), "Existing stale Jewelcrafting selection exception remains");
         gui = Fresh(); BuildRows(gui, 2); EnsureCraftingVanillaRecipeElementsHidden(gui);
@@ -214,8 +231,10 @@ public static class InventorySlotsPlugin
         gui = Fresh(); changed = PrepareCraftingRecipeListRebuild(gui); changed!.ThrowOnSet = true;
         Expect(ReferenceEquals(Finalizer(gui, changed, error), error) && Log.Warnings == 1, "Cleanup failure cannot replace original exception");
         gui = Fresh(); IsDedicatedServer = true;
+        Expect(!CanReuseNativeCraftingRows(gui), "No dedicated server row reuse");
         Expect(PrepareCraftingRecipeListRebuild(gui) == null, "No dedicated server UI work");
         IsDedicatedServer = false; Player.m_localPlayer = null;
+        Expect(!CanReuseNativeCraftingRows(gui), "No row reuse without local player");
         Expect(PrepareCraftingRecipeListRebuild(gui) == null, "No UI mutation without local player");
 
         CraftingRecipeGroupFilters.AddRange(new[] {
@@ -433,6 +452,7 @@ public class CraftingRecipeGroupFilter {
 public class Player { public static Player? m_localPlayer = new(); }
 public class InventoryGui {
     public static InventoryGui? instance;
+    public GameObject? m_recipeElementPrefab = new();
     public Transform? m_recipeListRoot, m_inventoryRoot, m_crafting;
     public Transform TabRoot;
     public Button m_tabCraft, m_tabUpgrade;

@@ -11,7 +11,12 @@ public sealed partial class InventorySlotsPlugin
     internal static bool CanReuseNativeCraftingRows(InventoryGui gui) =>
         !IsDedicatedServer && gui != null && gui == InventoryGui.instance && Player.m_localPlayer != null &&
         gui.m_recipeListRoot != null && gui.m_recipeElementPrefab != null &&
-        !IsPathOfValheimanAnvilActive(gui) && IsCraftingPrimaryTabSelected(gui) &&
+        !IsPathOfValheimanAnvilActive(gui) && IsNativeCraftingRecipeTab(gui);
+
+    // Show rebuilds before the inventory hierarchy becomes active, so both
+    // native row paths must use local tab selection rather than visibility.
+    private static bool IsNativeCraftingRecipeTab(InventoryGui gui) =>
+        IsCraftingPrimaryTabSelected(gui) &&
         !IsPathOfValheimanSalvageTab(gui) && !IsJewelcraftingCraftingRedesignTab(gui) &&
         !IsRecycleNReclaimReclaimTabActive(gui) && !HasActiveForeignCraftingTab(gui, includeHiddenInventory: true);
 
@@ -21,13 +26,7 @@ public sealed partial class InventorySlotsPlugin
             gui.m_recipeListRoot == null) return null;
         if (IsPathOfValheimanAnvilActive(gui)) return null;
 
-        // Show calls UpdateRecipeList before the inventory animator activates its
-        // hierarchy. Test the selected tabs locally, not IsVisible/activeInHierarchy.
-        bool primary = IsCraftingPrimaryTabSelected(gui) &&
-                       !IsPathOfValheimanSalvageTab(gui) && !IsJewelcraftingCraftingRedesignTab(gui) &&
-                       !IsRecycleNReclaimReclaimTabActive(gui) &&
-                       !HasActiveForeignCraftingTab(gui, includeHiddenInventory: true);
-        if (!primary)
+        if (!IsNativeCraftingRecipeTab(gui))
         {
             // The previous close may have kept our native rows suppressed. Give
             // foreign rebuilds their original input UI state before they run.
