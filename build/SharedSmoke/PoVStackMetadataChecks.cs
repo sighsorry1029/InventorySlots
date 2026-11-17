@@ -15,8 +15,10 @@ internal static class PoVStackMetadataChecks
     private const string Lifetime = "sighsorry.FineDining.AssignedLifetimeTicks";
     private static bool withPoV;
     private static bool templateFixture;
+    private static UnityEngine.GameObject? bornCorruptedPrefab;
     private static bool Template(ref bool __result) { __result = templateFixture; return false; }
-    private static bool PrefabName(ref string __result) { __result = "SmokeImplicitBase"; return false; }
+    private static bool PrefabName(UnityEngine.Object __instance, ref string __result)
+    { __result = ReferenceEquals(__instance, bornCorruptedPrefab) ? "SmokeCorrupted" : "SmokeImplicitBase"; return false; }
     private static bool NoRegistration() => false;
     private static bool NoColorParser(ref UnityEngine.Color color, ref bool __result)
     { color = UnityEngine.Color.white; __result = true; return false; }
@@ -57,8 +59,11 @@ internal static class PoVStackMetadataChecks
         Type implicitType = pov.GetType("PassiveTree.Implicits", true)!;
         var boundary = new Harmony("smoke.pov.normalization-boundaries");
         var bases = (System.Collections.IDictionary)implicitType.GetField("bases", Static)!.GetValue(null)!;
+        FieldInfo? born = pov.GetType("PassiveTree.ItemCorruption")?.GetField("born", Static);
+        object? previousBorn = born?.GetValue(null);
         try
         {
+            born?.SetValue(null, new HashSet<string> { "SmokeCorrupted" });
             // Stub prefab inspection and asset registration, not SameData, Settle,
             // corruption checks, or the inventory mod's metadata policy.
             boundary.Patch(AccessTools.Method(typeof(UnityEngine.ColorUtility), "TryParseHtmlString"),
@@ -108,8 +113,31 @@ internal static class PoVStackMetadataChecks
                     check((bool)pov.GetType("PassiveTree.StackRules", true)!.GetMethod("SameData", Static)!.Invoke(null, new object[] { first, second })! &&
                           !second.m_customData.ContainsKey("pt.implicit"), "owned native comparison still executes Settle before composition");
             }
+            if (born != null)
+            {
+                bornCorruptedPrefab = (UnityEngine.GameObject)FormatterServices.GetUninitializedObject(typeof(UnityEngine.GameObject));
+                first.m_dropPrefab = bornCorruptedPrefab;
+                first.m_customData.Clear();
+                second.m_customData.Clear();
+                first.m_customData["smoke.owner"] = "2";
+                second.m_customData["smoke.owner"] = "1";
+                bool Identity(ItemData a, ItemData b) => (bool)bridge.GetMethod("MatchesIdentity", Static)!.Invoke(null, new object[] { a, b })!;
+                check(!Identity(first, second) && !Identity(second, first) &&
+                    first.m_customData["pt.corrupt"] == "1" && !second.m_customData.ContainsKey("pt.corrupt"),
+                    "native born-corruption normalization rejects different identities in both directions despite registered owner keys");
+                second.m_dropPrefab = bornCorruptedPrefab;
+                check(Identity(first, second) && second.m_customData["pt.corrupt"] == "1",
+                    "matching born-corrupted items retain normalized markers and allow the registered owner policy");
+            }
         }
-        finally { bases.Remove("SmokeImplicitBase"); templateFixture = false; boundary.UnpatchSelf(); }
+        finally
+        {
+            born?.SetValue(null, previousBorn);
+            bornCorruptedPrefab = null;
+            bases.Remove("SmokeImplicitBase");
+            templateFixture = false;
+            boundary.UnpatchSelf();
+        }
     }
 
     private static void RunCore(Type plugin, Assembly? pov, Action<bool, string> check)
@@ -469,6 +497,19 @@ internal static class PoVStackMetadataChecks
         bag.MoveItemToThis(origin, source, 5, 0, 0);
         check(target.m_stack == 20 && source.m_stack == 3 && target.m_customData["smoke.owner"] == "1",
             "actual IS AddItem Harmony hooks compose a partial native transfer with PoV installed");
+        var api = plugin.Assembly.GetType("InventorySlots.InventorySlotsApi", true)!;
+        var register = api.GetMethod("RegisterStackMetadataPolicy", new[] {
+            typeof(string), typeof(Func<string,string,string>), typeof(Func<string,string,bool>) })!;
+        const string destinationKey = "smoke.destinationOnly";
+        register.Invoke(null, new object[] { destinationKey,
+            new Func<string?,string?,string?>((value, incoming) => value == "pending" && incoming == null ? "accepted" : value),
+            new Func<string?,string?,bool>((_, _) => true) });
+        ItemData onlyTarget = Item(18, "c", "1"), emptySource = Item(5, "d", "2");
+        onlyTarget.m_customData = new Dictionary<string,string> { [destinationKey] = "pending" };
+        emptySource.m_customData.Clear();
+        Bag(onlyTarget).MoveItemToThis(Bag(emptySource), emptySource, 5, 0, 0);
+        check(onlyTarget.m_stack == 20 && emptySource.m_stack == 3 && emptySource.m_customData.Count == 0 &&
+            onlyTarget.m_customData[destinationKey] == "accepted", "actual IS partial move executes a destination-only composer exactly on the transferred stack");
         target.m_stack = 18; target.m_customData["smoke.owner"] = "2"; source.m_stack = 5;
         MethodInfo positional = AccessTools.Method(typeof(Inventory), "AddItem", new[] { typeof(ItemData), typeof(int), typeof(int), typeof(int), typeof(bool) });
         var fault = new Harmony("smoke.pov.stack-error");

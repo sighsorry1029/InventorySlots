@@ -54,22 +54,6 @@ public sealed partial class InventorySlotsPlugin
         return true;
     }
 
-    private static string GetRecycleNReclaimRecipeDisplayName(InventoryGui.RecipeDataPair pair)
-    {
-        if (pair.ItemData == null)
-        {
-            return "";
-        }
-
-        string text = Localization.instance.Localize(pair.ItemData.m_shared.m_name);
-        if (pair.ItemData.m_stack > 1 && pair.ItemData.m_shared.m_maxStackSize > 1)
-        {
-            text += $" x{pair.ItemData.m_stack}";
-        }
-
-        return text;
-    }
-
     private static string GetRecycleNReclaimRecipeTooltip(InventoryGui.RecipeDataPair pair)
     {
         if (pair.ItemData == null)

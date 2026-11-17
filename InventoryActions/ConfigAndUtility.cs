@@ -43,6 +43,7 @@ public sealed partial class InventoryActionsPlugin
     private static string? _cachedSortButtonPositionOffsetText;
     private static Vector2 _cachedSortButtonPositionOffset;
     private static ConfigEntry<string> _restockTargetStackLimitsConfig = null!;
+    private static ConfigEntry<int> _defaultRestockPercent = null!;
     private static ConfigEntry<Toggle> _restockLeaveOneItem = null!;
     private static ConfigEntry<string> _autoPickupExcludedItemsConfig = null!;
     private static bool CanShowItemRules(InventoryGui gui) => true;
@@ -55,7 +56,7 @@ public sealed partial class InventoryActionsPlugin
         _serverConfigLocked = ConfigEntry(GeneralConfigSection, "Lock Configuration", Toggle.On, "When enabled, only server admins can modify this mod's synced configuration.");
         _ = ConfigSync.AddLockingConfigEntry(_serverConfigLocked);
 
-        _enableInventoryTrashPanel = ConfigEntry(GeneralConfigSection, "Enable Inventory Trash Panel", Toggle.On, "When enabled, shows a trash panel below the player inventory. Dropping a held player-inventory item on it opens a confirmation dialog before deleting the held amount.");
+        _enableInventoryTrashPanel = ConfigEntry(GeneralConfigSection, "Enable Inventory Trash Panel", Toggle.On, "Allows players to delete items from their inventory using the Trash button. Each player can configure the deletion confirmation.");
         _areaQuickStackRange = ConfigEntry(GeneralConfigSection, "Area Quick Stack Range", 10f, new ConfigDescription("Range in meters for hover Area Quick Stack. Set to 0 to disable area quick stack. The opened-container Place stacks button only uses the current container.", new AcceptableValueRange<float>(0f, 50f)));
         _areaRestockRange = ConfigEntry(GeneralConfigSection, "Area Take Stacks Range", 10f, new ConfigDescription("Range in meters for hover Area Take Stacks. Set to 0 to disable area take stacks. The opened-container Take stacks button only uses the current container.", new AcceptableValueRange<float>(0f, 50f)));
 
@@ -101,13 +102,16 @@ public sealed partial class InventoryActionsPlugin
             new ConfigDescription(RuleButtonModeDescription, null, new ConfigurationManagerAttributes { Order = 870 }), synchronizedSetting: false);
         _trashButtonMode = ConfigEntry(InventoryButtonsConfigSection, "Trash Button", InventoryButtonMode.On,
             new ConfigDescription(TrashButtonModeDescription, null, new ConfigurationManagerAttributes { Order = 850 }), synchronizedSetting: false);
+        _confirmTrashDeletion = ConfigEntry(InventoryButtonsConfigSection, "Confirm Trash Deletion", Toggle.On,
+            new ConfigDescription(ConfirmTrashDeletionDescription, null, new ConfigurationManagerAttributes { Order = 845 }), synchronizedSetting: false);
         _showRuleTooltips = ConfigEntry(InventoryButtonsConfigSection, "Show Rule Tooltips", Toggle.On,
-            new ConfigDescription("Show hover help for controls in the Restock targets and Auto pickup exclusions panels and restock-entry controls in F1. Applies immediately. Item information tooltips and Configuration Manager setting descriptions remain available.",
+            new ConfigDescription("Show hover help for the Trash button, controls in the Restock targets and Auto pickup exclusions panels, and restock-entry controls in F1. Applies immediately. Item information tooltips and Configuration Manager setting descriptions remain available.",
                 null, new ConfigurationManagerAttributes { Order = 840 }), synchronizedSetting: false);
         _showRuleTooltips.SettingChanged += RefreshRuleTooltipVisibility;
         _itemRulePanelScrollMode = ConfigEntry(InventoryButtonsConfigSection, "Item Rule Panel Scroll Mode", ItemRulePanelScrollMode.Row,
             new ConfigDescription(ItemRulePanelScrollModeDescription, null,
                 new ConfigurationManagerAttributes { Order = 830 }), synchronizedSetting: false);
+        BindItemRuleDisplayOrder();
         _featureGuideState = ConfigEntry(ClientConfigSection, "Feature Guide State", FeatureGuideState.Expanded,
             new ConfigDescription(FeatureGuideStateDescription, null,
                 new ConfigurationManagerAttributes { Order = 800 }), synchronizedSetting: false);
@@ -118,12 +122,15 @@ public sealed partial class InventoryActionsPlugin
         _restockLeaveOneItem = ConfigEntry(InventoryButtonsConfigSection, "Restock Leave One Item", Toggle.On,
             new ConfigDescription("Client-only: favorite restock (Alt+E by default) leaves one item of each kind in each source container so it remains a quick-stack destination. Counts all stacks with the same internal item name together. A container with only one remaining item cannot supply it. Off allows restock to take the last item. Does not affect Take stacks, Take All, or manual moves. Changes apply to subsequent transfers immediately.",
                 null, new ConfigurationManagerAttributes { Order = 880 }), synchronizedSetting: false);
+        _defaultRestockPercent = ConfigEntry(InventoryButtonsConfigSection, "Default Restock Percentage", 50,
+            new ConfigDescription("Target for occupied favorite stacks without an item rule, as a percentage of the item's current maximum stack. Nearby Restock (Alt+E) fills up to this target. Quick Stack (hold E or Place stacks) keeps that amount in each eligible regular slot and stores any excess. Rounded to the nearest whole item, with a minimum of one even at 0%.",
+                new AcceptableValueRange<int>(0, 100), new ConfigurationManagerAttributes { Order = 895 }), synchronizedSetting: false);
         _restockTargetStackLimitsConfig = ConfigEntry(
             InventoryButtonsConfigSection,
             "Restock Target Stack Limits",
             "",
             new ConfigDescription(
-                "Client-only per-item modes and per-favorite-stack targets for restock (Alt+E) and surplus Quick Stack (E). Format: Stone: 10 | Existing, Wood: 30 | IncludeEmpty, Coins: 500 | Off. Off disables restock while retaining the target; Existing tops up remaining favorite stacks; IncludeEmpty also restores remembered empty favorite slots, or one unassigned empty favorite if this item has no remembered slot or existing favorite stack. Target quantities are positive whole numbers. Saved targets may exceed the current max stack; actual restocking is capped by each live item's current max stack. Keys may be prefab, internal, or localized item names. Separate entries with commas, semicolons, or new lines. Unlisted items use normal existing-stack restock to max. Numeric-only entries, zero targets, and the old refill suffix are unsupported and are not converted; re-register them with this format. Restocking never moves or replaces occupied items. Quick Stack stores only surplus above enabled targets from eligible favorite stacks. Off or unlisted targets keep favorites fully protected; hotbar and special-slot exclusions still apply.",
+                "Per-item target per favorite stack. Example: Wood: 30 | IncludeEmpty, Coins: 500 | Off. IncludeEmpty fills occupied stacks and restores only empty favorites that last held this item. Off skips restock and protects favorites from Quick Stack. Quick Stack keeps the fixed target in eligible favorite stacks with IncludeEmpty and uses Default Restock Percentage for unlisted stacks. Positive whole-number targets are capped at the live maximum during transfer. Keys may be prefab, internal or localized names. Separate entries with commas, semicolons or new lines. Previous Existing entries are treated as IncludeEmpty.",
                 null,
                 new ConfigurationManagerAttributes
                 {

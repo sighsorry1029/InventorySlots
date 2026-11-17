@@ -240,28 +240,12 @@ public sealed partial class InventorySlotsPlugin
             }
 
             string nextText = BuildCraftingPinnedTooltipText(pair, out string topic);
-            if (!SetPinnedTooltipContent(panel, text, topic, nextText))
-            {
-                continue;
-            }
-
-            if (IsPathOfValheimanSalvageTab(gui))
-                ConfigureCraftingTooltipRecipeRow(panel, pair, new Vector2(18f, 18f), slotSize: 54f, gap: 8f);
-            PinnedTooltipPanelUiCache? cache = panel.GetComponent<PinnedTooltipPanelUiCache>();
-            float bottomReserved = cache != null &&
-                                   !IsUnityNull(cache) &&
-                                   cache.TextBottomReserved > 1f
-                ? cache.TextBottomReserved
-                : 92f;
-            ApplyPinnedTooltipDynamicTextLayout(
-                panel,
-                text,
-                slot,
-                CraftingPinnedTooltipFixedOffset,
-                topReserved: 102f,
-                bottomReserved,
-                maxTextViewportHeight: GetPinnedTooltipMaxTextViewportHeight(panel, 102f, bottomReserved),
-                resetScroll: false);
+            bool textChanged = SetPinnedTooltipContent(panel, text, topic, nextText);
+            PinnedTooltipPanelUiCache cache = panel.GetComponent<PinnedTooltipPanelUiCache>();
+            bool recipeChanged = UpdatePinnedCraftingRecipeGrid(cache, pair);
+            if (textChanged || recipeChanged ||
+                !Mathf.Approximately(cache.CraftingPanelHeight, GetPinnedTooltipPanelSize(panel.parent as RectTransform).y))
+                LayoutPinnedCraftingTooltip(panel, text, slot, resetScroll: false);
         }
     }
 
@@ -308,9 +292,7 @@ public sealed partial class InventorySlotsPlugin
                 continue;
             }
 
-            PinnedTooltipPanelUiCache? cache = panel.GetComponent<PinnedTooltipPanelUiCache>();
-            float bottomReserved = cache != null && !IsUnityNull(cache) && cache.TextBottomReserved > 1f ? cache.TextBottomReserved : 92f;
-            ApplyPinnedTooltipDynamicTextLayout(panel, text, slot, CraftingPinnedTooltipFixedOffset, topReserved: 102f, bottomReserved, maxTextViewportHeight: GetPinnedTooltipMaxTextViewportHeight(panel, 102f, bottomReserved), resetScroll: false);
+            LayoutPinnedCraftingTooltip(panel, text, slot, resetScroll: false);
         }
     }
 
@@ -976,7 +958,7 @@ public sealed partial class InventorySlotsPlugin
 
         float textWidth = Mathf.Max(1f, text.rectTransform.rect.width);
         float preferredHeight = GetPinnedTooltipTextOnlyPreferredHeight(text, textWidth);
-        float extraContentHeight = LayoutPinnedTooltipExtraScrollContent(panel, textWidth, preferredHeight);
+        float extraContentHeight = LayoutPinnedTooltipExtraScrollContent(panel, cache, textWidth, preferredHeight);
         float contentHeight = preferredHeight + extraContentHeight + (cache.TextHasViewportCap ? CraftingPinnedTooltipTextScrollPadding : 0f);
         float viewportHeight = cache.TextViewportHeight > 1f ? cache.TextViewportHeight : cache.TextScrollBody.Viewport.rect.height;
         if (viewportHeight < 1f)
@@ -1043,12 +1025,6 @@ public sealed partial class InventorySlotsPlugin
             : Mathf.Max(1f, height);
     }
 
-    private static float GetPinnedTooltipMaxTextViewportHeight(RectTransform panel, float topReserved, float bottomReserved)
-    {
-        RectTransform? parent = panel.parent as RectTransform;
-        return Mathf.Max(120f, GetPinnedTooltipPanelSize(parent).y - topReserved - bottomReserved);
-    }
-
     private static Vector2 ApplyPinnedTooltipDynamicTextLayout(RectTransform panel, TMP_Text text, int slot, Vector2 groupOffset, float topReserved, float bottomReserved, float maxTextViewportHeight = 0f, bool resetScroll = true, Vector2? sizeLimit = null)
     {
         RectTransform content = EnsurePinnedTooltipTextScrollContent(panel, text);
@@ -1073,7 +1049,8 @@ public sealed partial class InventorySlotsPlugin
             if (maxTextViewportHeight > 1f)
                 maxTextViewportHeight = Mathf.Max(1f, maxTextViewportHeight + requestedTopReserved - topReserved);
         }
-        float textWidth = Mathf.Max(40f, maxSize.x - 44f);
+        bool scrollCraftingFooter = cache.CraftingFooter != null && cache.CraftingFooter.parent == content;
+        float textWidth = Mathf.Max(40f, maxSize.x - (scrollCraftingFooter ? 36f : 44f));
         text.enabled = true;
         text.gameObject.SetActive(true);
         text.rectTransform.anchorMin = new Vector2(0f, 1f);
@@ -1084,7 +1061,7 @@ public sealed partial class InventorySlotsPlugin
         text.ForceMeshUpdate(ignoreActiveState: true, forceTextReparsing: true);
         float preferredHeight = GetPinnedTooltipPreferredTextHeight(text, textWidth);
         bool hasTextViewportCap = maxTextViewportHeight > 1f;
-        float extraContentHeight = LayoutPinnedTooltipExtraScrollContent(panel, textWidth, preferredHeight);
+        float extraContentHeight = LayoutPinnedTooltipExtraScrollContent(panel, cache, textWidth, preferredHeight);
         float contentHeight = preferredHeight + extraContentHeight + (hasTextViewportCap ? CraftingPinnedTooltipTextScrollPadding : 0f);
         float desiredTextViewportHeight = hasTextViewportCap ? Mathf.Min(contentHeight, maxTextViewportHeight) : contentHeight;
         float desiredHeight = topReserved + bottomReserved + desiredTextViewportHeight;
@@ -1159,6 +1136,19 @@ public sealed partial class InventorySlotsPlugin
         return size;
     }
 
+    private static float LayoutPinnedTooltipExtraScrollContent(RectTransform panel, PinnedTooltipPanelUiCache cache, float textWidth, float textHeight)
+    {
+        float extraHeight = LayoutPinnedJewelcraftingScrollContent(panel, textWidth, textHeight);
+        RectTransform? footer = cache.CraftingFooter;
+        if (footer != null && footer.parent == cache.TextScrollBody.Content)
+        {
+            SetTopLeftRectLayout(footer, new Vector2(0f, -textHeight - extraHeight),
+                new Vector2(textWidth, footer.sizeDelta.y));
+            extraHeight += footer.sizeDelta.y;
+        }
+        return extraHeight;
+    }
+
     private static string GetPinnedTooltipTextLayoutSignature(RectTransform panel, TMP_Text text, int slot, Vector2 groupOffset, float topReserved, float bottomReserved, float maxTextViewportHeight)
     {
         RectTransform parent = panel.parent as RectTransform ?? panel;
@@ -1185,6 +1175,7 @@ public sealed partial class InventorySlotsPlugin
             cache.HeaderAction != null && cache.HeaderAction.gameObject.activeSelf,
             Screen.width,
             Screen.height,
+            cache.CraftingFooter != null ? cache.CraftingFooter.sizeDelta.y : 0f,
             GetPinnedTooltipExtraLayoutSignature(panel),
             PinnedTooltipScrollSensitivity.ToString("0.###"));
     }
@@ -1203,18 +1194,6 @@ public sealed partial class InventorySlotsPlugin
                 cache?.Visible == true ? "1" : "0",
                 cache?.HasResolvedSocketGems == true ? "1" : "0",
                 GetJewelcraftingNativeTooltipLayoutSignature(jewelcraftingRoot));
-        }
-
-        Transform? gemRow = panel.Find(CraftingGemIconRowName);
-        if (gemRow != null && !IsUnityNull(gemRow) && gemRow.gameObject.activeSelf)
-        {
-            return $"gems:{gemRow.GetInstanceID()}:{gemRow.childCount}";
-        }
-
-        Transform? recipeRow = panel.Find("RecipeRow");
-        if (recipeRow != null && !IsUnityNull(recipeRow) && recipeRow.gameObject.activeSelf)
-        {
-            return $"recipe:{recipeRow.GetInstanceID()}:{recipeRow.childCount}";
         }
 
         return "";

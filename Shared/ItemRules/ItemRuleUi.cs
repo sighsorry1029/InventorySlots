@@ -35,10 +35,17 @@ public sealed partial class InventoryActionsPlugin
     private static ConfigEntry<InventoryButtonMode> _restockButtonMode = null!;
     private static ConfigEntry<InventoryButtonMode> _autoPickupButtonMode = null!;
     private static ConfigEntry<InventoryButtonMode> _trashButtonMode = null!;
+    private static ConfigEntry<Toggle> _confirmTrashDeletion = null!;
+    private static bool ShouldConfirmTrashDeletion => _confirmTrashDeletion?.Value != Toggle.Off;
+    private const string ConfirmTrashDeletionDescription = "On asks for confirmation before deleting the held quantity. Off deletes the held quantity immediately when you use Trash with the mouse or controller. Client-only. Applies to the next use of Trash.";
     private static ConfigEntry<Toggle> _showRuleTooltips = null!;
     private static bool ShowRuleTooltips => _showRuleTooltips?.Value != Toggle.Off;
-    private static void RefreshRuleTooltipVisibility(object? sender, EventArgs args) =>
+    private static void RefreshRuleTooltipVisibility(object? sender, EventArgs args)
+    {
         _itemRuleEditor?.RefreshRuleTooltipVisibility();
+        Button? trashButton = ControllerInventoryButtons[(int)InventorySlideButton.Trash];
+        if (trashButton != null) ConfigureInventoryTrashTooltip(trashButton);
+    }
     private const string RuleButtonModeDescription = "Client-only display mode. Off hides the button without disabling saved rules. Auto shows its bottom edge and slides out on hover or when selected with the gamepad; holding an item alone does not expand it. An open editor keeps its button expanded. Gamepad use alone keeps Auto buttons collapsed: Down from the last visible player row selects a button, Left/Right switches buttons, and only the selected Auto button expands. Leaving the button row retracts it. On always shows the full button. Changes apply immediately.";
     private const string TrashButtonModeDescription = "Client-only display mode. Off hides the trash button. Auto shows its bottom edge and slides out on hover or when selected with the gamepad; holding an item alone does not expand it. Gamepad use alone keeps Auto buttons collapsed: Down from the last visible player row selects a button, Left/Right switches buttons, and only the selected Auto button expands. Leaving the button row retracts it. On always shows the full button. The server's Enable Inventory Trash Panel setting must also be On. Changes apply immediately.";
     private static ItemRuleEditor? _itemRuleEditor;
@@ -73,13 +80,14 @@ public sealed partial class InventoryActionsPlugin
         (IsInventoryTrashButtonEnabled() ? 1 : 0) +
         (restock && IsItemRuleButtonEnabled(false) ? 1 : 0);
 
+#if INVENTORY_SLOTS
+    private const string InventoryButtonLocalizationPrefix = "$inventoryslots_";
+#else
+    private const string InventoryButtonLocalizationPrefix = "$inventoryactions_";
+#endif
     private static string AddInventoryButtonGuideHint(string guide)
     {
-#if INVENTORY_SLOTS
-        const string prefix = "$inventoryslots_";
-#else
-        const string prefix = "$inventoryactions_";
-#endif
+        const string prefix = InventoryButtonLocalizationPrefix;
         List<string> names = new(3);
         bool hasAutoButton = false;
         if (IsItemRuleButtonEnabled(true))
@@ -148,6 +156,20 @@ public sealed partial class InventoryActionsPlugin
         _itemRuleEditor = null;
         editor.Close();
         Object.Destroy(editor.gameObject);
+    }
+
+    private static void ConfigureInventoryTrashTooltip(Button button)
+    {
+        UITooltip tooltip = button.GetComponent<UITooltip>() ?? button.gameObject.AddComponent<UITooltip>();
+        bool show = ShowRuleTooltips;
+        if (show) EnsureTooltipPrefab(tooltip);
+        // Native hover localizes these tokens when it opens, including after a language change.
+        bool ready = show && tooltip.m_tooltipPrefab != null;
+        if (tooltip.enabled != ready) tooltip.enabled = ready;
+        if (!ready) return;
+        const string topic = InventoryButtonLocalizationPrefix + "controller_trash";
+        string text = ShouldConfirmTrashDeletion ? InventoryButtonLocalizationPrefix + "trash_help" : InventoryButtonLocalizationPrefix + "trash_help_immediate";
+        if (tooltip.m_topic != topic || tooltip.m_text != text) tooltip.Set(topic, text);
     }
 
     private static void ConfigureInventoryActionIcon(Button button, float buttonSize, Sprite sprite)
@@ -228,6 +250,17 @@ public sealed partial class InventoryActionsPlugin
         }
     }
 
+    private static void SetInventoryActionButtonBackground(Button button, Sprite? normalSprite, bool acceptsHeldItem)
+    {
+        // The base sprite sets the idle frame. The native Button can still swap
+        // its highlight and pressed sprites while the player is empty-handed.
+        Image? background = button.image;
+        if (background == null) return;
+        Sprite? sprite = !acceptsHeldItem && button.spriteState.disabledSprite != null
+            ? button.spriteState.disabledSprite : normalSprite;
+        if (background.sprite != sprite) background.sprite = sprite;
+    }
+
     private static Vector3 CalculateInventoryBottomButtonPosition(int columns, int rows, float spacing, float size, int columnsFromRight) =>
         new((Mathf.Max(0, columns - 1 - columnsFromRight) + 0.5f) * spacing - size * 0.5f,
             -Mathf.Max(1, rows) * spacing - 8f, 0f);
@@ -277,7 +310,7 @@ public sealed partial class InventoryActionsPlugin
 
     // One GUI-owned component owns the toolbar and event listeners. Quantity
     // saves keep the existing rows and input focus; list changes rebuild rows.
-    private sealed class ItemRuleEditor : MonoBehaviour
+    private sealed partial class ItemRuleEditor : MonoBehaviour
     {
         private const float RowHeight = ItemRuleRowHeight;
         private const float PopupWidth = 300f;
@@ -291,7 +324,7 @@ public sealed partial class InventoryActionsPlugin
         private Sprite? _ruleButtonSprite;
         private int _visibleRowCount = 1;
         private TMP_Text _title = null!, _scope = null!, _status = null!;
-        private float _nextScopeRefresh;
+        private float _nextPositionUpdate;
         private TMP_FontAsset _font = null!;
         private Material _fontMaterial = null!;
         private readonly List<Button> _rowButtons = new();
@@ -303,11 +336,9 @@ public sealed partial class InventoryActionsPlugin
         private readonly List<Image> _controllerCellEdges = new();
         private int _controllerInputFrame = -1;
         private bool _controllerActive, _controllerStatus;
-        private string _mouseScope = "";
         private readonly List<Sprite> _ownedIcons = new();
-        private readonly Dictionary<string, ItemData?> _resolved = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, (ItemData? Item, string? Prefab)> _resolved = new(StringComparer.Ordinal);
         private List<ItemRuleConfigCore.Entry> _entries = new();
-        private ItemRuleConfigCore.Entry? _registration;
         private string _snapshot = "";
         private bool _restock = true;
         private float _hoverStarted = -1f, _outsideStarted = -1f;
@@ -323,6 +354,7 @@ public sealed partial class InventoryActionsPlugin
         {
             internal ItemRuleConfigCore.Entry Entry = null!;
             internal Image Background = null!;
+            internal Image? Highlight;
             internal TMP_InputField? Quantity;
             internal Button? Mode, Remove;
         }
@@ -502,20 +534,12 @@ public sealed partial class InventoryActionsPlugin
                     }
         }
 
-        private void RefreshScope()
-        {
-            _nextScopeRefresh = Time.unscaledTime + 0.25f;
-            _mouseScope = _registration != null ? L("quantity_scope", "Target quantity · 1 or more") : "";
-            if (!_controllerActive) SetScope(_mouseScope);
-        }
-
         private void SetScope(string text)
         {
             _scope.text = text;
             bool visible = !string.IsNullOrEmpty(text);
             if (_scope.gameObject.activeSelf == visible) return;
-            // Ordinary lists have only a title. Reserve subtitle space only for
-            // quantity registration or the current gamepad controls.
+            // Only gamepad controls need a subtitle.
             _scope.gameObject.SetActive(visible);
             if (Open) PositionPopup();
         }
@@ -541,12 +565,7 @@ public sealed partial class InventoryActionsPlugin
         {
             // The icons share trash's appearance, not its hotbar/favorite deletion guards.
             SetInventoryActionIconVisual(button, acceptsHeldItem);
-            // Vanilla uses SpriteSwap. Reuse trash's idle background while leaving
-            // hover/press feedback and empty-handed list access enabled.
-            Image background = button.image;
-            Sprite? sprite = !acceptsHeldItem && button.spriteState.disabledSprite != null
-                ? button.spriteState.disabledSprite : _ruleButtonSprite;
-            if (background.sprite != sprite) background.sprite = sprite;
+            SetInventoryActionButtonBackground(button, _ruleButtonSprite, acceptsHeldItem);
         }
 
         private Button RuleButton(string name, bool restock)
@@ -621,7 +640,7 @@ public sealed partial class InventoryActionsPlugin
             if (!input.HasValue && left != right) input = left ? ItemRuleControllerState.Input.Left : ItemRuleControllerState.Input.Right;
             if (!input.HasValue) return;
             _controllerInputFrame = Time.frameCount;
-            ItemRuleControllerState.Effect effect = _controllerFocus.Apply(input.Value, _controllerRows.Count, _restock, _registration == null);
+            ItemRuleControllerState.Effect effect = _controllerFocus.Apply(input.Value, _controllerRows.Count, _restock);
             if (effect == ItemRuleControllerState.Effect.Close) { Close(); return; }
             if (effect == ItemRuleControllerState.Effect.None) return;
             if (effect == ItemRuleControllerState.Effect.FocusChanged)
@@ -650,13 +669,7 @@ public sealed partial class InventoryActionsPlugin
                 int.TryParse(row.Entry.Amount, NumberStyles.Integer, CultureInfo.InvariantCulture, out int current))
             {
                 int delta = effect == ItemRuleControllerState.Effect.IncreaseQuantity ? 1 : -1;
-                int next = (int)Math.Min(int.MaxValue, Math.Max(1L, (long)current + delta));
-                if (next == current) return;
-                string previous = row.Entry.Amount;
-                row.Entry.Amount = next.ToString(CultureInfo.InvariantCulture);
-                bool saved = Save();
-                if (!saved) row.Entry.Amount = previous;
-                row.Quantity.SetTextWithoutNotify(row.Entry.Amount);
+                bool saved = CommitQuantity(row.Entry, row.Quantity, ((long)current + delta).ToString(CultureInfo.InvariantCulture));
                 RefreshControllerSelection(updateStatus: saved);
             }
         }
@@ -696,6 +709,7 @@ public sealed partial class InventoryActionsPlugin
             bool hadFocusedField = false;
             if (active)
             {
+                CancelRowDrag();
                 foreach (TMP_InputField field in _fields)
                     if (field != null && field.isFocused)
                     {
@@ -715,7 +729,7 @@ public sealed partial class InventoryActionsPlugin
 
         private void RefreshControllerSelection(bool updateStatus = true)
         {
-            _controllerFocus.Normalize(_controllerRows.Count, _restock, _registration == null);
+            _controllerFocus.Normalize(_controllerRows.Count, _restock);
             for (int i = 0; i < _controllerRows.Count; i++)
                 _controllerRows[i].Background.color = _controllerActive && i == _controllerFocus.Row
                     ? new Color(0.95f, 0.70f, 0.24f, 0.10f) : Color.clear;
@@ -730,7 +744,7 @@ public sealed partial class InventoryActionsPlugin
             bool korean = string.Equals(Localization.instance?.GetSelectedLanguage(), "Korean", StringComparison.OrdinalIgnoreCase);
             string action = _controllerFocus.Column == ItemRuleControllerState.Control.Quantity ? L("pad_edit", korean ? "편집" : "edit") :
                 _controllerFocus.Column == ItemRuleControllerState.Control.Remove ? L("remove", "Remove") : L("pad_change", korean ? "전환" : "change");
-            SetScope(!_controllerActive ? _mouseScope : (row == null
+            SetScope(!_controllerActive ? "" : (row == null
                 ? L("pad_empty", korean ? "{close}: 닫기" : "{close}: close")
                 : _controllerFocus.EditingQuantity
                     ? L("pad_quantity_edit", korean ? "↑: 증가 · ↓: 감소\n{submit}/{close}: 편집 종료" : "↑: increase · ↓: decrease\n{submit}/{close}: finish editing")
@@ -810,15 +824,16 @@ public sealed partial class InventoryActionsPlugin
             if (HasBlockingDialog)
             { Close(); return; }
             UpdateControllerInput();
-            if (Open && Time.unscaledTime >= _nextScopeRefresh)
+            if (Open && Time.unscaledTime >= _nextPositionUpdate)
             {
-                RefreshScope();
+                _nextPositionUpdate = Time.unscaledTime + 0.25f;
                 PositionPopup();
             }
             if (Open && Pinned && (ZInput.GetKeyDown(KeyCode.Escape) ||
                 IsControllerInputUpdated() && TakeControllerButton("JoyButtonB")))
             { Close(); return; }
             if (Open && !string.Equals(_snapshot, Setting.Value, StringComparison.Ordinal) && !_fields.Any(field => field.isFocused)) LoadList(_restock, Pinned);
+            if (_draggedRow != null) UpdateRowDrop(Time.unscaledDeltaTime);
             bool? hovered = IsPointerOverSlide(InventorySlideButton.Restock) && IsItemRuleButtonEnabled(true) && _restockButton.gameObject.activeInHierarchy && Contains((RectTransform)_restockButton.transform) ? true
                 : IsPointerOverSlide(InventorySlideButton.Exclude) && IsItemRuleButtonEnabled(false) && _excludeButton.gameObject.activeInHierarchy && Contains((RectTransform)_excludeButton.transform) ? false : null;
             if (Pinned) return;
@@ -846,15 +861,22 @@ public sealed partial class InventoryActionsPlugin
 
         private void LoadList(bool restock, bool pin)
         {
-            if (!CanShow || HasBlockingDialog || !IsItemRuleButtonEnabled(restock)) return;
+            if (PrepareList(restock, pin)) Render();
+        }
+
+        private bool PrepareList(bool restock, bool pin)
+        {
+            if (!CanShow || HasBlockingDialog || !IsItemRuleButtonEnabled(restock)) return false;
             CloseInventoryTrashConfirmDialog();
+            foreach (TMP_InputField field in _fields)
+                if (field != null && field.isFocused) field.DeactivateInputField();
             if (_restock != restock) { _controllerFocus.Reset(); _controllerRows.Clear(); }
             _restock = restock; _snapshot = Setting.Value;
             _entries = ItemRuleConfigCore.Read(_snapshot, restock);
-            _resolved.Clear(); _registration = null;
+            _resolved.Clear();
             Pinned = pin;
             _popup.gameObject.SetActive(true); _backdrop.gameObject.SetActive(pin);
-            Render();
+            return true;
         }
 
         private void RegisterHeldItem(bool restock)
@@ -863,8 +885,7 @@ public sealed partial class InventoryActionsPlugin
             ItemData? item = Owner.m_dragItem;
             if (!CanRegisterHeldItem() || player == null || item?.m_shared == null || item.m_dropPrefab == null) return;
             string key = ItemRuleConfigCore.PrefabKey(item.m_dropPrefab.name);
-            if (key.Length == 0) return;
-            LoadList(restock, true);
+            if (key.Length == 0 || !PrepareList(restock, true)) return;
             ItemRuleConfigCore.Entry? entry = _entries.LastOrDefault(e => restock
                 ? RuleTokens.NormalizeResourceToken(e.Key) == RuleTokens.NormalizeResourceToken(key)
                 : string.Equals(ItemRuleConfigCore.PrefabKey(e.Key), key, StringComparison.OrdinalIgnoreCase));
@@ -881,12 +902,12 @@ public sealed partial class InventoryActionsPlugin
                     }
                 entry = new ItemRuleConfigCore.Entry
                 {
-                    Start = -1, Key = key, Mode = effective?.Mode ?? RestockRuleMode.Existing,
-                    Amount = effective?.Amount ?? Mathf.Max(1, item.m_shared.m_maxStackSize).ToString(CultureInfo.InvariantCulture)
+                    Start = -1, Key = key, Mode = effective?.Mode ?? RestockRuleMode.IncludeEmpty,
+                    Amount = effective?.Amount ?? RestockTargetLimitCore.DefaultTarget(item.m_shared.m_maxStackSize, _defaultRestockPercent.Value).ToString(CultureInfo.InvariantCulture)
                 };
                 _entries.Add(entry);
             }
-            _resolved[entry.Key] = item;
+            _resolved[entry.Key] = (item, key);
             Owner.SetupDragItem(null, null, 0); // Registration reads identity; no inventory mutation.
             bool previouslyExcluded = entry.Excluded;
             if (!restock) entry.Excluded = true;
@@ -894,19 +915,13 @@ public sealed partial class InventoryActionsPlugin
             {
                 entry.Excluded = previouslyExcluded;
                 if (added) _entries.Remove(entry);
+                string error = _status.text;
+                Render();
+                SetStatus(error);
                 return;
             }
-            if (restock)
-            {
-                _registration = entry;
-                Pin(); Render();
-                if (_fields.Count > 0 && !ZInput.IsExclusiveGamepadActive()) { _fields[0].Select(); _fields[0].ActivateInputField(); }
-            }
-            else
-            {
-                Render();
-                ScrollTo(entry.Key);
-            }
+            Render();
+            RevealRegisteredEntry(entry);
         }
 
         private void Pin()
@@ -939,36 +954,75 @@ public sealed partial class InventoryActionsPlugin
             return true;
         }
 
-        private void ScrollTo(string key)
+        private void RevealRegisteredEntry(ItemRuleConfigCore.Entry entry)
         {
-            int index = _controllerRows.FindLastIndex(row => _restock ? row.Entry.Key == key : SameExclusion(row.Entry.Key, key));
-            if (index >= 0) _scroll.verticalNormalizedPosition = _controllerRows.Count <= 1 ? 1f : 1f - (float)index / (_controllerRows.Count - 1);
+            int index = _controllerRows.FindIndex(row => _restock ? ReferenceEquals(row.Entry, entry) : SameExclusion(row.Entry.Key, entry.Key));
+            if (index < 0) return;
+            _controllerFocus.Reset();
+            _controllerFocus.Row = index;
+            ScrollRowIntoView(index);
+            if (_controllerActive)
+            {
+                RefreshControllerSelection();
+                return;
+            }
+            ControllerRow row = _controllerRows[index];
+            ShowRowHighlight(row);
+            FadeRowHighlight(row, 1.25f);
         }
 
         private ItemData? Resolve(string key)
         {
-            if (_resolved.TryGetValue(key, out ItemData? value)) return value;
+            if (_resolved.TryGetValue(key, out var resolved)) return resolved.Item;
+            ItemData? value = null;
+            string? prefabName = null;
             if (ObjectDB.instance != null)
             {
                 GameObject? prefab = ObjectDB.instance.GetItemPrefab(ItemRuleConfigCore.PrefabKey(key));
                 value = prefab != null ? prefab.GetComponent<ItemDrop>()?.m_itemData : null;
+                if (value != null) prefabName = prefab!.name;
                 if (value == null && _restock)
                 {
                     string normalized = RuleTokens.NormalizeResourceToken(key);
                     foreach (GameObject candidate in ObjectDB.instance.m_items)
                     {
                         ItemData? data = candidate != null ? candidate.GetComponent<ItemDrop>()?.m_itemData : null;
-                        if (data?.m_shared != null && GetRestockTargetLookupTokens(data).Any(k => RuleTokens.NormalizeResourceToken(k) == normalized))
-                        { value = data; break; }
+                        if (data?.m_shared == null || !GetRestockTargetLookupTokens(data, candidate!.name).Any(k => RuleTokens.NormalizeResourceToken(k) == normalized))
+                            continue;
+                        if (value != null && prefabName != candidate.name)
+                        {
+                            // Keep a display icon for shared aliases, but they have no single capacity.
+                            prefabName = null;
+                            break;
+                        }
+                        value = data;
+                        prefabName = candidate.name;
                     }
                 }
             }
-            _resolved[key] = value;
+            _resolved[key] = (value, prefabName);
             return value;
+        }
+
+        private int QuantityMaximum(string key)
+        {
+            if (!_resolved.TryGetValue(key, out var resolved) || resolved.Prefab == null) return int.MaxValue;
+            // Mods may change live ItemData without changing the ObjectDB template.
+            // If several instances differ, the rule can serve the largest of them.
+            int maximum = 0;
+            Player? player = Player.m_localPlayer;
+            Inventory? inventory = player != null ? ((Humanoid)player).GetInventory() : null;
+            if (inventory != null)
+                foreach (ItemData item in inventory.GetAllItems())
+                    if (item?.m_shared != null && item.m_dropPrefab != null && ItemRuleConfigCore.PrefabKey(item.m_dropPrefab.name) == resolved.Prefab)
+                        maximum = Math.Max(maximum, item.m_shared.m_maxStackSize);
+            if (maximum <= 0) maximum = resolved.Item?.m_shared?.m_maxStackSize ?? 0;
+            return maximum > 0 ? maximum : int.MaxValue;
         }
 
         private void ClearRows()
         {
+            CancelRowDrag();
             if (_controllerCellHighlight != null)
             {
                 _controllerCellHighlight.gameObject.SetActive(false);
@@ -981,8 +1035,8 @@ public sealed partial class InventoryActionsPlugin
             foreach (TMP_InputField field in _fields)
             {
                 if (field == null) continue;
-                field.onValueChanged.RemoveAllListeners(); field.onSelect.RemoveAllListeners(); field.onEndEdit.RemoveAllListeners();
                 field.DeactivateInputField();
+                field.onValueChanged.RemoveAllListeners(); field.onSelect.RemoveAllListeners(); field.onEndEdit.RemoveAllListeners();
             }
             foreach (Button button in _rowButtons) if (button != null) button.onClick.RemoveAllListeners();
             _fields.Clear(); _rowButtons.Clear(); _controllerRows.Clear();
@@ -999,12 +1053,13 @@ public sealed partial class InventoryActionsPlugin
             _controllerStatus = false;
             float width = Mathf.Clamp(_root.rect.width - 16f, 260f, PopupWidth);
             float inner = width - 24f;
-            List<ItemRuleConfigCore.Entry> visible = _registration != null ? new() { _registration } : _entries.Where(e => !e.Removed).ToList();
+            List<ItemRuleConfigCore.Entry> visible = _entries.Where(e => !e.Removed).ToList();
             if (!_restock)
                 // Manual config can contain duplicate prefab names. Present the
                 // effective state once and edit/remove all copies together.
                 visible = visible.GroupBy(entry => ItemRuleConfigCore.PrefabKey(entry.Key), StringComparer.OrdinalIgnoreCase)
                     .Select(group => group.LastOrDefault(entry => entry.Excluded) ?? group.Last()).ToList();
+            ApplyItemRuleDisplayOrder(_restock, visible);
             _visibleRowCount = Mathf.Max(1, visible.Count);
             float viewHeight = Mathf.Max(1, Mathf.Min(6, visible.Count)) * RowHeight;
             _popup.sizeDelta = new Vector2(width, _popup.sizeDelta.y);
@@ -1012,8 +1067,6 @@ public sealed partial class InventoryActionsPlugin
             Frame(_scope.rectTransform, 12, -39, inner, 34);
             _title.text = _restock ? L("restock_title", "Restock targets") : L("exclude_title", "Auto pickup exclusions");
             _title.color = _gold;
-            RefreshScope();
-            SetScope(_mouseScope);
             _content.sizeDelta = new Vector2(inner, Mathf.Max(1, visible.Count) * RowHeight);
             _content.anchoredPosition = Vector2.zero;
             ResizePopupViewport(viewHeight);
@@ -1029,24 +1082,30 @@ public sealed partial class InventoryActionsPlugin
                 Image rowBackground = row.gameObject.AddComponent<Image>(); rowBackground.color = Color.clear;
                 ControllerRow controllerRow = new() { Entry = entry, Background = rowBackground };
                 _controllerRows.Add(controllerRow);
-                float quantityX = inner - (_registration != null ? 58 : 94);
+                float quantityX = inner - 94;
                 float modeX = _restock ? quantityX - 38 : inner - 68;
                 float itemWidth = _restock ? modeX - 6 : inner - 74;
                 // Keep the item's hover target separate from the controls: a
                 // parent UITooltip can otherwise replace the mode explanation.
                 RectTransform itemInfo = Rect("ItemInfo", row, new Vector2(itemWidth, RowHeight), Vector2.zero);
                 itemInfo.gameObject.AddComponent<Image>().color = Color.clear;
+                ItemRuleRowDrag drag = itemInfo.gameObject.AddComponent<ItemRuleRowDrag>();
+                drag.Editor = this;
+                drag.Row = controllerRow;
                 ItemData? item = Resolve(entry.Key);
                 RectTransform icon = Rect("Icon", itemInfo, new Vector2(26, 26), new Vector2(0, -5));
                 Image graphic = icon.gameObject.AddComponent<Image>(); graphic.raycastTarget = false;
                 graphic.sprite = item?.GetIcon(); graphic.enabled = graphic.sprite != null; graphic.preserveAspect = true;
-                TMP_Text name = Text(itemInfo, "Name", item == null ? entry.Key : GetLocalizedItemName(item), 16);
+                string displayName = item == null ? entry.Key : GetLocalizedItemName(item);
+                if (string.IsNullOrWhiteSpace(displayName)) displayName = entry.Key;
+                TMP_Text name = Text(itemInfo, "Name", displayName, 16);
                 name.textWrappingMode = TextWrappingModes.NoWrap;
                 name.overflowMode = TextOverflowModes.Ellipsis;
                 Frame(name.rectTransform, 32, -2, itemWidth - 32, 32);
                 UITooltip tooltip = itemInfo.gameObject.AddComponent<UITooltip>(); EnsureTooltipPrefab(tooltip);
                 tooltip.enabled = tooltip.m_tooltipPrefab != null;
-                tooltip.m_topic = item == null ? entry.Key : GetLocalizedItemName(item); tooltip.m_text = entry.Key;
+                tooltip.m_topic = displayName;
+                tooltip.m_text = "";
                 if (_restock)
                 {
                     TMP_InputField field = NumberField(row, entry);
@@ -1108,15 +1167,12 @@ public sealed partial class InventoryActionsPlugin
                     _rowButtons.Add(checkbox);
                     controllerRow.Mode = checkbox;
                 }
-                if (_registration == null)
-                {
-                    Button remove = Button(row, "Remove", "×", () => RemoveEntry(entry));
-                    Frame((RectTransform)remove.transform, inner - 30, -2, 30, 32);
-                    UITooltip removeTip = RuleTooltip(remove);
-                    SetRuleTooltipText(removeTip, L("remove", "Remove"), L("remove_help", "Remove this entry from the list."));
-                    _rowButtons.Add(remove);
-                    controllerRow.Remove = remove;
-                }
+                Button remove = Button(row, "Remove", "×", () => RemoveEntry(entry));
+                Frame((RectTransform)remove.transform, inner - 30, -2, 30, 32);
+                UITooltip removeTip = RuleTooltip(remove);
+                SetRuleTooltipText(removeTip, L("remove", "Remove"), L("remove_help", "Remove this entry from the list."));
+                _rowButtons.Add(remove);
+                controllerRow.Remove = remove;
             }
             PositionPopup();
             int rememberedIndex = selectedKey == null ? -1 : _controllerRows.FindIndex(row =>
@@ -1173,14 +1229,14 @@ public sealed partial class InventoryActionsPlugin
                 _entries.Where(candidate => !candidate.Removed && SameExclusion(candidate.Key, entry.Key)).ToList();
             foreach (ItemRuleConfigCore.Entry candidate in removed) candidate.Removed = true;
             if (!Save()) { foreach (ItemRuleConfigCore.Entry candidate in removed) candidate.Removed = false; return; }
-            if (ReferenceEquals(_registration, entry)) _registration = null;
+            var remaining = _controllerRows.Where(row => !row.Entry.Removed).Select(row => row.Entry).ToList();
+            bool orderSaved = SaveItemRuleDisplayOrder(_restock, remaining, onlyIfCustomized: true);
             Render();
+            if (!orderSaved) SetStatus(L("save_failed", "Could not save config."));
         }
 
         private TMP_InputField NumberField(RectTransform parent, ItemRuleConfigCore.Entry entry)
         {
-            // Store the requested target, as F1 does. Prefab stack limits may
-            // differ from live items; the transfer path applies the live cap.
             RectTransform rect = Rect("Quantity", parent, new Vector2(58, 32), Vector2.zero);
             rect.gameObject.SetActive(false);
             Image image = rect.gameObject.AddComponent<Image>();
@@ -1196,43 +1252,38 @@ public sealed partial class InventoryActionsPlugin
             input.colors = Owner.m_playerGrid.m_elementPrefab.GetComponent<Button>()?.colors ?? InputColors;
             input.contentType = TMP_InputField.ContentType.IntegerNumber;
             input.characterLimit = 10; input.lineType = TMP_InputField.LineType.SingleLine;
-            input.restoreOriginalTextOnEscape = false; // Escape closes; valid edits are already saved.
+            input.restoreOriginalTextOnEscape = false;
             input.text = entry.Amount; input.customCaretColor = true; input.caretColor = _text;
             input.selectionColor = new Color(0.30f, 0.48f, 0.62f, 0.55f);
             input.onSelect.AddListener(_ => Pin());
-            input.onValueChanged.AddListener(text =>
-            {
-                Pin();
-                // An empty/invalid edit buffer must never disable restock or be
-                // written to config. Keep the last successfully saved quantity.
-                if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int amount) || amount < 1)
-                { SetStatus(L("invalid", "Enter a positive whole number.")); return; }
-                string previous = entry.Amount;
-                entry.Amount = text;
-                if (!Save()) { entry.Amount = previous; input.SetTextWithoutNotify(previous); }
-            });
+            bool edited = false;
+            input.onValueChanged.AddListener(_ => edited = true);
             input.onEndEdit.AddListener(text =>
             {
-                string normalized = RestockTargetLimitCore.NormalizeAmountForEditor(text);
-                if (normalized.Length == 0)
-                {
-                    input.SetTextWithoutNotify(entry.Amount);
-                    SetStatus(L("restored", "Last saved quantity restored"));
-                    return;
-                }
-                if (normalized == entry.Amount)
-                {
-                    input.SetTextWithoutNotify(normalized);
-                    return;
-                }
-                string previous = entry.Amount;
-                entry.Amount = normalized;
-                if (Save()) input.SetTextWithoutNotify(normalized);
-                else { entry.Amount = previous; input.SetTextWithoutNotify(previous); }
+                if (!edited || entry.Removed) return;
+                edited = false;
+                CommitQuantity(entry, input, text);
             });
             _fields.Add(input);
             rect.gameObject.SetActive(true);
             return input;
+        }
+
+        private bool CommitQuantity(ItemRuleConfigCore.Entry entry, TMP_InputField input, string text)
+        {
+            string normalized = RestockTargetLimitCore.NormalizeAmountForEditor(text, QuantityMaximum(entry.Key));
+            if (normalized.Length == 0)
+            {
+                input.SetTextWithoutNotify(entry.Amount);
+                SetStatus(L("restored", "Last saved quantity restored"));
+                return false;
+            }
+            string previous = entry.Amount;
+            entry.Amount = normalized;
+            bool saved = normalized == previous || Save();
+            if (!saved) entry.Amount = previous;
+            input.SetTextWithoutNotify(entry.Amount);
+            return saved;
         }
 
         internal void Close()
@@ -1241,7 +1292,7 @@ public sealed partial class InventoryActionsPlugin
             SetControllerActive(false);
             _controllerFocus.Reset();
             _controllerInputFrame = Time.frameCount;
-            Pinned = false; _registration = null;
+            Pinned = false;
             _hoverMode = null; _hoverStarted = _outsideStarted = -1f;
             if (_popup == null) return;
             ClearRows(); _entries.Clear(); _resolved.Clear();

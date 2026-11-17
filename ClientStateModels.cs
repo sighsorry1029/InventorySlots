@@ -53,4 +53,5 @@ internal sealed class InventorySlotsClientPlayerState
     public List<InventorySlotsFavoriteSlot> FavoriteSlots { get; set; } = new();
     public List<string> CraftingFavorites { get; set; } = new();
     public List<string> UpgradeFavorites { get; set; } = new();
+    public HashSet<string> AppearanceFavorites { get; set; } = new(StringComparer.Ordinal);
 }

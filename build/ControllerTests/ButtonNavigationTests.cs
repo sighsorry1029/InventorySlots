@@ -249,6 +249,13 @@ internal static partial class Program
             CheckOnlyButtonFocused(null, "Opening rules by chord suspends previous Trash focus expansion " + face);
         }
 
+        EnterButtonRow(7);
+        Plugin.TestSkipTrashConfirmation = true;
+        ButtonFrame("JoyButtonA", "Inventory", "Use", "JoyUse");
+        ButtonFrame();
+        Check(Plugin.TestTrashOpens == 1 && !Plugin.TestTrashDialogOpen && Plugin.TestTrashConfirms == 0 &&
+            Plugin.TestShownButton == "Trash", "Immediate trash dispatches once and returns focus without a confirmation step");
+
         EnterButtonRow(7); ButtonFrame("JoyButtonA");
         Check(Plugin.TestTrashOpens == 1 && Plugin.TestTrashDialogOpen && !Plugin.TestTrashAcceptSelected && Plugin.TestTrashConfirms == 0,
             "Trash A opens confirmation with Cancel selected and does not delete");

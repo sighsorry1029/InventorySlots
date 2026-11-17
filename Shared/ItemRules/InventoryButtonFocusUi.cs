@@ -97,7 +97,8 @@ public sealed partial class InventoryActionsPlugin
     }
 
     private static bool CanActivateControllerInventoryButton(InventorySlideButton kind) =>
-        IsControllerInventoryButtonVisible(kind) && ControllerInventoryButtons[(int)kind]!.IsInteractable();
+        IsControllerInventoryButtonVisible(kind) && ControllerInventoryButtons[(int)kind]!.IsInteractable() &&
+        (kind != InventorySlideButton.Trash || HasHeldTrashCandidate(InventoryGui.instance));
 
     private static bool HasControllerContainer(InventoryGui gui) => gui.IsContainerOpen() && gui.ContainerGrid != null &&
         gui.ContainerGrid.gameObject.activeInHierarchy && gui.ContainerGrid.GetInventory() != null;
@@ -214,9 +215,14 @@ public sealed partial class InventoryActionsPlugin
             return;
         }
         bool dragging = _controllerButtonLayoutOwner != null && InventoryControllerAccess.DragObject(_controllerButtonLayoutOwner) != null;
-        string action = ControllerButtonText(dragging ? "register" : "open", dragging ? "Register" : "Open");
-        if (kind == InventorySlideButton.Trash) action = ControllerButtonText("open", "Open");
         string prefix = "$" + ModName.ToLowerInvariant();
+        string? action;
+        if (kind == InventorySlideButton.Trash)
+        {
+            action = !dragging ? null : ShouldConfirmTrashDeletion ? ControllerButtonText("open", "Open") :
+                LocalizeUi(prefix + "_trash_delete", "Delete");
+        }
+        else action = ControllerButtonText(dragging ? "register" : "open", dragging ? "Register" : "Open");
         string name = kind == InventorySlideButton.Restock ? LocalizeUi(prefix + "_rules_restock_title", "Restock targets") :
             kind == InventorySlideButton.Exclude ? LocalizeUi(prefix + "_rules_exclude_title", "Auto pickup exclusions") :
             ControllerButtonText("trash", "Trash");
@@ -230,9 +236,11 @@ public sealed partial class InventoryActionsPlugin
     private static string ControllerButtonText(string key, string fallback) =>
         LocalizeUi("$" + ModName.ToLowerInvariant() + "_controller_" + key, fallback);
 
-    private static string ControllerButtonHelpText(string action) =>
-        "[" + GetInventoryControllerActionDisplay("JoyButtonA") + "] " + action + "    [" +
-        GetInventoryControllerActionDisplay("JoyButtonB") + "] " + ControllerButtonText("back", "Back");
+    private static string ControllerButtonHelpText(string? action)
+    {
+        string back = "[" + GetInventoryControllerActionDisplay("JoyButtonB") + "] " + ControllerButtonText("back", "Back");
+        return action == null ? back : "[" + GetInventoryControllerActionDisplay("JoyButtonA") + "] " + action + "    " + back;
+    }
 
     private static void ShowControllerFocusedButton(Button? button, string help)
     {

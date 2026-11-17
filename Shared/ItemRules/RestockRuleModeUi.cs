@@ -9,7 +9,7 @@ namespace InventoryActions;
 public sealed partial class InventoryActionsPlugin
 #endif
 {
-    private static readonly Sprite?[] RestockRuleModeIcons = new Sprite?[3];
+    private static readonly Sprite?[] RestockRuleModeIcons = new Sprite?[2];
 
     private static string RestockModeText(string key, string fallback) =>
         LocalizeUi("$" + ModName.ToLowerInvariant() + "_rules_mode_" + key, fallback);
@@ -17,16 +17,14 @@ public sealed partial class InventoryActionsPlugin
     private static string GetRestockModeTitle(RestockRuleMode mode) => mode switch
     {
         RestockRuleMode.Off => RestockModeText("off", "Restock: Off"),
-        RestockRuleMode.Existing => RestockModeText("existing", "Restock: Existing stacks"),
         _ => RestockModeText("includeempty", "Restock: Include empty slots")
     };
 
     private static string GetRestockModeHelp(RestockRuleMode mode) => (mode switch
     {
         RestockRuleMode.Off => RestockModeText("off_help", "Do not restock this item. Keep the configured target quantity."),
-        RestockRuleMode.Existing => RestockModeText("existing_help", "Only top up this item's existing favorite stacks to the target quantity."),
-        _ => RestockModeText("includeempty_help", "Also restore remembered empty favorite slots. If no slot is remembered and no favorite stack remains, use one unassigned empty favorite slot. Occupied slots are never replaced.")
-    }) + "\n" + RestockModeText("cycle", "Click to change: Off → Existing → Include empty.");
+        _ => RestockModeText("includeempty_help", "Fill favorite stacks up to the target and refill empty favorites that last held this item.")
+    }) + "\n" + RestockModeText("cycle", "Click to switch between Off and Include empty.");
 
     private static Sprite GetRestockModeIcon(RestockRuleMode mode)
     {
@@ -34,8 +32,7 @@ public sealed partial class InventoryActionsPlugin
         if (RestockRuleModeIcons[index] != null) return RestockRuleModeIcons[index]!;
         Color[] pixels = new Color[64 * 64];
         Color color = new(1f, 0.78f, 0.32f, 1f);
-        if (mode == RestockRuleMode.Off) DrawTrashLine(pixels, 64, 18, 32, 46, 32, 2, color);
-        else DrawRestockSymbol(pixels, color, mode == RestockRuleMode.IncludeEmpty);
+        DrawRestockSymbol(pixels, color, mode == RestockRuleMode.IncludeEmpty);
         Texture2D texture = new(64, 64, TextureFormat.RGBA32, false)
         { name = ModName + "_RestockMode_" + mode, filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
         texture.SetPixels(pixels); texture.Apply(false, true);
@@ -46,8 +43,6 @@ public sealed partial class InventoryActionsPlugin
 
     private static void DrawRestockSymbol(Color[] pixels, Color color, bool includeParcel)
     {
-        // Same top-down geometry as the main Restock button. Only the parcel
-        // differs between the two enabled rule modes.
         void Line(int x, int y, int xx, int yy) => DrawTrashLine(pixels, 64, x, y, xx, yy, 1, color);
         void Arc(float from, float to)
         {
@@ -62,7 +57,12 @@ public sealed partial class InventoryActionsPlugin
         }
         Arc(-70, 90); Line(32, 54, 38, 49); Line(32, 54, 38, 59);
         Arc(110, 270); Line(32, 10, 26, 5); Line(32, 10, 26, 15);
-        if (!includeParcel) return;
+        if (!includeParcel)
+        {
+            DrawTrashLine(pixels, 64, 23, 32, 41, 32, 3, new Color(0.16f, 0.10f, 0.04f, 1f));
+            DrawTrashLine(pixels, 64, 23, 32, 41, 32, 2, color);
+            return;
+        }
         Line(23, 27, 32, 22); Line(32, 22, 41, 27); Line(41, 27, 41, 38);
         Line(41, 38, 32, 43); Line(32, 43, 23, 38); Line(23, 38, 23, 27);
         Line(23, 27, 32, 32); Line(32, 32, 41, 27); Line(32, 32, 32, 43);
@@ -83,6 +83,7 @@ public sealed partial class InventoryActionsPlugin
 
     private static void DestroyRestockModeIcons()
     {
+        ReleaseRestockSlotMarks();
         for (int i = 0; i < RestockRuleModeIcons.Length; i++)
         {
             Sprite? sprite = RestockRuleModeIcons[i];

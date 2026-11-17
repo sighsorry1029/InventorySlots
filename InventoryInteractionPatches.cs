@@ -53,9 +53,11 @@ internal static class InventoryGuiContainerPreviewRightClickPatch
 [HarmonyPatch(typeof(InventoryGui), "SetupDragItem")]
 internal static class InventoryGuiContainerPreviewDragPatch
 {
-    private static bool Prefix(InventoryGui __instance)
+    private static bool Prefix(InventoryGui __instance, ItemDrop.ItemData? item)
     {
-        return !InventorySlotsPlugin.ShouldBlockContainerPreviewInteraction(__instance);
+        if (InventorySlotsPlugin.ShouldBlockContainerPreviewInteraction(__instance)) return false;
+        InventorySlotsPlugin.RecordAppearanceItemDrag(__instance, item != null);
+        return true;
     }
 }
 

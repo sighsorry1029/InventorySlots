@@ -39,6 +39,11 @@ public sealed partial class InventorySlotsPlugin
             return 0;
         }
 
+        return GetInventoryItemResourceTier(item, FindCraftingRecipeForItem(item));
+    }
+
+    private static int GetInventoryItemResourceTier(ItemData item, Recipe? recipe)
+    {
         int tier = int.MinValue;
         foreach (string token in GetItemIdentityTokens(item))
         {
@@ -49,7 +54,6 @@ public sealed partial class InventorySlotsPlugin
             }
         }
 
-        Recipe? recipe = FindCraftingRecipeForItem(item);
         if (recipe != null)
         {
             tier = Mathf.Max(tier, GetCraftingRecipeResourceTier(recipe));
@@ -66,6 +70,11 @@ public sealed partial class InventorySlotsPlugin
         }
 
         EnsureRecipeOutputLookupCache();
+        return FindCachedCraftingRecipeForItem(item);
+    }
+
+    private static Recipe? FindCachedCraftingRecipeForItem(ItemData item)
+    {
         foreach (string token in GetItemRecipeLookupTokens(item))
         {
             if (RecipeOutputLookupCache.TryGetValue(token, out Recipe recipe))

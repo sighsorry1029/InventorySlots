@@ -291,7 +291,8 @@ public sealed partial class InventoryActionsPlugin
 
         return IsFavoriteProtected(player, inventory, item)
             ? RestockTargetLimitCore.ResolveQuickStackAmount(Runtime.RestockTargetStackLimits,
-                GetRestockTargetLookupTokens(item), item.m_shared.m_maxStackSize, item.m_stack)
+                GetRestockTargetLookupTokens(item), item.m_shared.m_maxStackSize, item.m_stack,
+                _defaultRestockPercent?.Value ?? 50, _invalidRestockTargetKeys)
             : Math.Max(0, item.m_stack);
     }
 
@@ -409,7 +410,7 @@ public sealed partial class InventoryActionsPlugin
     private static void RefreshRestockTargetStackLimits()
     {
         Runtime.RestockTargetStackLimits = RestockTargetLimitCore.Parse(
-            _restockTargetStackLimitsConfig?.Value, out _emptyFavoriteRestockKeys);
+            _restockTargetStackLimitsConfig?.Value, out _emptyFavoriteRestockKeys, out _invalidRestockTargetKeys);
     }
 
     private static void RestockFromContainer(Player localPlayer, Inventory playerInventory, Container container, RestockMode mode)
@@ -487,20 +488,17 @@ public sealed partial class InventoryActionsPlugin
             : RestockTargetLimitCore.ResolveTargetStackLimit(
                 Runtime.RestockTargetStackLimits,
                 GetRestockTargetLookupTokens(item),
-                item.m_shared.m_maxStackSize);
+                item.m_shared.m_maxStackSize, _defaultRestockPercent?.Value ?? 50);
     }
 
-    private static IEnumerable<string?> GetRestockTargetLookupTokens(ItemData item)
+    private static IEnumerable<string?> GetRestockTargetLookupTokens(ItemData item, string? prefabName = null)
     {
         if (item == null)
         {
             yield break;
         }
 
-        if (!IsUnityNull(item.m_dropPrefab))
-        {
-            yield return item.m_dropPrefab.name;
-        }
+        yield return prefabName ?? (!IsUnityNull(item.m_dropPrefab) ? item.m_dropPrefab.name : null);
 
         string sharedName = item.m_shared?.m_name ?? "";
         yield return sharedName;

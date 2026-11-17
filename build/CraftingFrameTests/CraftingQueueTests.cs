@@ -17,8 +17,12 @@ internal static class CraftingQueueTests
             .Single(c => c.Identifier.ValueText == "CraftingQueueRuntimeState");
         string source = "using System; using System.Collections.Generic; using ItemData = ItemDrop.ItemData;\n" + Host
             .Replace("/* STATE */", state.ToFullString())
-            .Replace("/* METHODS */", Methods("CraftingRedesign.cs", "TryContinueCraftingQueue", "ClearCraftingQueue", "ClearCraftingProgressLabelCount") +
-                Methods("CraftingRecipeActions.cs", "CanContinueCraftingQueue", "BeginCraftingInventoryLimitNotice", "EndCraftingInventoryLimitNotice"));
+            .Replace("/* METHODS */", Methods("CraftingRedesign.cs", "PrepareCraftingQueue", "ValidateCraftingQueueStarted",
+                    "TryContinueCraftingQueue", "ClearCraftingQueue", "CaptureCraftingProgressLabelCount", "ClearCraftingProgressLabelCount",
+                    "UpdateCraftingQueueLifecycle", "UpdateCraftingProgressLabelLifecycle", "MatchesTrackedCraftSelection", "ObserveSuccessfulCraft") +
+                Methods("CraftingRecipeActions.cs", "CanContinueCraftingQueue", "BeginCraftingInventoryLimitNotice", "EndCraftingInventoryLimitNotice",
+                    "SetCraftingCount", "GetCraftingCount", "ParseCraftingCount", "GetEffectiveCraftingCount") +
+                Methods("CraftingBottomControls.cs", "TryGetCraftingProgressLabelCount"));
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
             .Select(path => MetadataReference.CreateFromFile(path));
         var compilation = CSharpCompilation.Create("CraftingQueueRegression", new[] { CSharpSyntaxTree.ParseText(source) }, references,
@@ -41,6 +45,16 @@ public static class QueueHost
     /* METHODS */
     private static CraftingQueueRuntimeState CraftingQueue = new();
     private static readonly TestLog Log = new();
+    private static readonly CountInput _craftingCountInput = new();
+    private const int CraftingQueueMaxCount = 999;
+    private static bool ModifierHeld;
+    private static bool IsVanillaMultiCraftModifierHeld() => ModifierHeld;
+    private static int CraftingFrameSelectedVariant(InventoryGui gui) => gui.m_selectedVariant;
+    private static Recipe? QueueCraftRecipe(InventoryGui gui) => gui.m_craftRecipe;
+    private static ItemData? QueueCraftUpgradeItem(InventoryGui gui) => gui.m_craftUpgradeItem;
+    private static int QueueCraftVariant(InventoryGui gui) => gui.m_craftVariant;
+    private static CraftingTabAdapterState GetCraftingTabAdapterState(InventoryGui gui) => gui.Tab;
+    private static bool ShouldShowCraftingPanelRedesign(InventoryGui gui, CraftingTabAdapterState tab) => true;
     private static int Checks;
     private static void ShowInventoryLimitReached(Player player, ItemData item, int maxAllowed, bool force) { }
     private static void Expect(bool condition, string message)
@@ -54,13 +68,43 @@ public static class QueueHost
         ZoneSystem.instance = new ZoneSystem();
         Log.Messages.Clear();
         var recipe = new Recipe { m_requireOnlyOneIngredient = single };
-        CraftingQueue = new CraftingQueueRuntimeState { QueueRecipe = recipe, QueueRemaining = 65, QueueTotal = 66,
+        CraftingQueue = new CraftingQueueRuntimeState { QueueRecipe = recipe, QueueRemaining = 65,
             ProgressLabelRecipe = recipe, ProgressLabelCount = 66 };
         return new InventoryGui { m_selectedRecipe = new InventoryGui.Pair { Recipe = recipe } };
     }
+    private static InventoryGui BeginRequest(int requested, bool shift = false)
+    {
+        var gui = Begin();
+        gui.m_multiCraftAmount = 5;
+        Player.m_localPlayer.InventoryItems = requested;
+        ModifierHeld = shift;
+        gui.StartAsMulti = shift;
+        SetCraftingCount(requested);
+        PrepareCraftingQueue(gui);
+        return gui;
+    }
+    private static void StartRequest(InventoryGui gui)
+    {
+        gui.OnCraftPressed();
+        ValidateCraftingQueueStarted(gui);
+    }
+    private static void FinishOne(InventoryGui gui)
+    {
+        ObserveSuccessfulCraft(gui);
+        gui.m_craftTimer = -1;
+        UpdateCraftingQueueLifecycle(gui);
+        TryContinueCraftingQueue(gui);
+    }
+    private static void ExpectActiveCount(InventoryGui gui, int remaining)
+    {
+        int progress = TryGetCraftingProgressLabelCount(gui, out int count) ? count : 1;
+        Expect(progress == remaining, $"Crafting label shows {progress} with {remaining} crafts pending");
+        Expect(GetEffectiveCraftingCount(gui) == remaining, "Material requirements and craft label must use the active quantity");
+        Expect(GetCraftingCount() == remaining, "The locked mouse-wheel quantity must match the active quantity");
+    }
     private static void ExpectStopped(InventoryGui gui, int warnings)
     {
-        Expect(CraftingQueue.QueueRemaining == 0 && CraftingQueue.QueueTotal == 0 && CraftingQueue.QueueRecipe == null,
+        Expect(CraftingQueue.QueueRemaining == 0 && CraftingQueue.QueueRecipe == null,
             "Remaining queue must be cleared");
         Expect(CraftingQueue.ProgressLabelCount == 0 && CraftingQueue.ProgressLabelRecipe == null,
             "Stopped queue must not leave a stale count label");
@@ -195,7 +239,89 @@ public static class QueueHost
         reentrant.OnStart = () => { TryContinueCraftingQueue(reentrant); reentrant.m_craftTimer = 0; };
         TryContinueCraftingQueue(reentrant);
         Expect(reentrant.Starts == 1 && CraftingQueue.QueueRemaining == 64, "Reentrant start callbacks must not consume two queue entries");
+        CheckRemainingCount();
         Console.WriteLine($"Crafting queue: {Checks} checks passed (production methods; managed boundary doubles, no game execution).");
+    }
+    private static void CheckRemainingCount()
+    {
+        var gui = BeginRequest(4);
+        StartRequest(gui);
+        ExpectActiveCount(gui, 4);
+        // Changing modifier state mid-timer must not change this ordinary batch to Shift x5.
+        ModifierHeld = true;
+        FinishOne(gui);
+        ExpectActiveCount(gui, 3);
+        ModifierHeld = false;
+        ClearCraftingQueue();
+        gui.m_craftTimer = -1;
+        TryContinueCraftingQueue(gui);
+        Expect(gui.Starts == 2 && GetCraftingCount() == 3, "Canceling the second timer leaves three editable crafts");
+        PrepareCraftingQueue(gui);
+        StartRequest(gui);
+        ExpectActiveCount(gui, 3);
+        FinishOne(gui);
+        ExpectActiveCount(gui, 2);
+        FinishOne(gui);
+        ExpectActiveCount(gui, 1);
+        FinishOne(gui);
+        Expect(gui.m_craftTimer < 0 && GetCraftingCount() == 1 && GetEffectiveCraftingCount(gui) == 1,
+            "A finished batch leaves one as the next editable quantity");
+
+        gui = BeginRequest(4);
+        gui.OnStart = () => { };
+        StartRequest(gui);
+        UpdateCraftingQueueLifecycle(gui);
+        TryContinueCraftingQueue(gui);
+        Expect(gui.Starts == 1 && GetCraftingCount() == 4, "Refusing to start the first timer preserves the requested quantity");
+
+        gui = BeginRequest(4);
+        StartRequest(gui);
+        gui.m_craftTimer = -1; // Native DoCrafting returned early, without its success callback.
+        UpdateCraftingQueueLifecycle(gui);
+        TryContinueCraftingQueue(gui);
+        Expect(gui.Starts == 1 && GetCraftingCount() == 4, "An unsuccessful timer cannot spend the input count or start another item");
+
+        gui = BeginRequest(4);
+        StartRequest(gui);
+        Player.m_localPlayer.InventoryItems = 0;
+        FinishOne(gui);
+        Expect(gui.Starts == 1 && GetCraftingCount() == 3 && GetEffectiveCraftingCount(gui) == 3,
+            "Running out of materials leaves the unmade quantity editable");
+
+        gui = BeginRequest(4);
+        StartRequest(gui);
+        gui.m_craftVariant++;
+        ObserveSuccessfulCraft(gui);
+        Expect(GetCraftingCount() == 4, "A successful craft for a different variant cannot spend this request");
+
+        gui = BeginRequest(4, shift: true);
+        StartRequest(gui);
+        ModifierHeld = false;
+        ExpectActiveCount(gui, 5);
+        ClearCraftingQueue();
+        gui.m_craftTimer = -1;
+        TryContinueCraftingQueue(gui);
+        Expect(gui.Starts == 1 && GetCraftingCount() == 5, "Canceling native Shift crafting keeps the whole uncompleted batch");
+        gui = BeginRequest(4, shift: true);
+        StartRequest(gui);
+        ModifierHeld = false;
+        FinishOne(gui);
+        Expect(gui.Starts == 1 && gui.m_multiCraftAmount == 5 && GetCraftingCount() == 1,
+            "Shift completes its native quantity in one timer and resets the editable input to one");
+
+        gui = BeginRequest(4);
+        gui.StartAsMulti = true; // Native touch long-press resolves bulk mode after the queue's prepare hook.
+        StartRequest(gui);
+        ExpectActiveCount(gui, 5);
+        FinishOne(gui);
+        Expect(gui.Starts == 1 && GetCraftingCount() == 1, "Touch bulk replaces the provisional queue of individual crafts");
+
+        gui = BeginRequest(4);
+        gui.Tab.Kind = CraftingTabAdapterKind.JewelcraftingSocket;
+        PrepareCraftingQueue(gui);
+        StartRequest(gui);
+        ObserveSuccessfulCraft(gui);
+        Expect(GetCraftingCount() == 4 && !CraftingQueue.TracksRemainingCount, "An external crafting tab cannot spend an ordinary request");
     }
 }
 public sealed class TestLog
@@ -203,6 +329,19 @@ public sealed class TestLog
     public readonly List<string> Messages = new();
     public void LogWarning(object message) => Messages.Add(message.ToString()!);
 }
+public sealed class CountInput
+{
+    public string text = "1";
+    public void SetTextWithoutNotify(string value) => text = value;
+}
+public static class Mathf
+{
+    public static int Max(int a, int b) => Math.Max(a, b);
+    public static int Clamp(int value, int min, int max) => Math.Clamp(value, min, max);
+}
+public enum CraftingTabAdapterKind { Vanilla, JewelcraftingSocket }
+public struct CraftingTabAdapterState { public CraftingTabAdapterKind Kind; public bool IsUpgradeTab; }
+public static class InventoryGuiCraftingQuantityCommitPatch { public static bool Ready = true; }
 public class GameObject { }
 public class Component { public GameObject gameObject = new(); }
 public class ItemDrop : Component { public class ItemData { public object m_shared = new(); } }
@@ -276,15 +415,23 @@ public sealed class InventoryGui
 {
     public sealed class Pair { public Recipe Recipe = null!; public ItemData? ItemData; }
     public Pair m_selectedRecipe = new();
-    public int m_selectedVariant, m_multiCraftAmount = 66, Starts;
+    public CraftingTabAdapterState Tab;
+    public Recipe? m_craftRecipe;
+    public ItemData? m_craftUpgradeItem;
+    public bool StartAsMulti;
+    public int m_selectedVariant, m_craftVariant, m_multiCraftAmount = 66, Starts;
     public float m_craftTimer = -1;
     public bool m_multiCrafting;
     public Action? OnStart;
     public void OnCraftPressed()
     {
         Starts++;
+        m_craftRecipe = m_selectedRecipe.Recipe;
+        m_craftUpgradeItem = m_selectedRecipe.ItemData;
+        m_craftVariant = m_selectedVariant;
+        m_multiCrafting = StartAsMulti;
         if (OnStart != null) OnStart();
-        else { m_craftTimer = 0; m_multiCrafting = true; }
+        else m_craftTimer = 0;
     }
 }
 """;

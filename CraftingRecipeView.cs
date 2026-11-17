@@ -118,6 +118,7 @@ public sealed partial class InventorySlotsPlugin
             hash = hash * 31 + (IsCraftingUpgradeTabSelected(gui) ? 1 : 0);
             CraftingTabAdapterState adapter = GetCraftingTabAdapterState(gui);
             hash = hash * 31 + adapter.Kind.GetHashCode();
+            hash = hash * 31 + (adapter.IsUpgradeTab ? 1 : 0);
 
             int count = gui.m_availableRecipes?.Count ?? -1;
             hash = hash * 31 + count;
@@ -251,7 +252,7 @@ public sealed partial class InventorySlotsPlugin
         string recycleNReclaimSignature = currentAdapter.IsRecycleNReclaim
             ? $"{GetRecycleNReclaimContextSignature()}|{GetRecycleNReclaimRecipeListSignature(gui)}"
             : "";
-        return $"list={listId}|count={count}|craft={IsCraftingCraftTabSelected(gui)}|upgrade={IsCraftingUpgradeTabSelected(gui)}|adapter={currentAdapter.Kind}|rnr={recycleNReclaimSignature}";
+        return $"list={listId}|count={count}|craft={IsCraftingCraftTabSelected(gui)}|upgrade={IsCraftingUpgradeTabSelected(gui)}|adapter={currentAdapter.Kind}|vanillaUpgrade={currentAdapter.IsUpgradeTab}|rnr={recycleNReclaimSignature}";
     }
 
     private static int GetSelectedCraftingRecipeIndexSafe(InventoryGui gui, bool acceptOneLevelHigher = true)
@@ -359,7 +360,7 @@ public sealed partial class InventorySlotsPlugin
     }
 
     private static int GetItemPredefinedGroupRank(ItemData? item, string bigGroupId, int bigGroupRank,
-        Dictionary<string, List<string>>? groupOrders = null)
+        Dictionary<string, List<string>>? groupOrders = null, bool craftingFamilies = false)
     {
         if (item?.m_shared == null)
         {
@@ -368,42 +369,25 @@ public sealed partial class InventorySlotsPlugin
 
         if (groupOrders == null || !groupOrders.TryGetValue(bigGroupId, out List<string> order))
         {
-            order = GetPredefinedGroupOrderForCraftingGroup(bigGroupId);
+            order = GetPredefinedGroupOrderForCraftingGroup(bigGroupId, craftingFamilies);
             if (groupOrders != null) groupOrders[bigGroupId] = order;
         }
+        bool useMeleeFamilies = craftingFamilies && bigGroupId == "melee";
+        string? family = useMeleeFamilies ? GetCraftingMeleeSortFamily(item) : GetSpecialWeaponGroupId(item);
+        // A pre-existing custom group with the same name keeps its configured membership.
+        if (useMeleeFamilies && family != null && PredefinedGroupDefinitions.ContainsKey(family)) family = null;
+        string? broadGroup = ItemGroupRegistry.BroadMeleeFamily(family);
         for (int i = 0; i < order.Count; i++)
         {
-            if (ItemMatchesPredefinedGroup(item, order[i]))
+            string group = order[i];
+            if (group == broadGroup) continue;
+            if ((useMeleeFamilies && group == family) || ItemMatchesPredefinedGroup(item, group))
             {
                 return i;
             }
         }
 
         return bigGroupRank >= 0 ? 1000 + bigGroupRank : int.MaxValue;
-    }
-
-    private static List<string> GetPredefinedGroupOrderForCraftingGroup(string bigGroupId)
-    {
-        List<string> order = new();
-        void AddRange(string key)
-        {
-            if (!PredefinedGroupOrders.TryGetValue(NormalizeGroupId(key), out List<string> groupOrder))
-            {
-                return;
-            }
-
-            foreach (string id in groupOrder)
-            {
-                if (!order.Contains(id))
-                {
-                    order.Add(id);
-                }
-            }
-        }
-
-        AddRange(bigGroupId);
-        AddRange("global");
-        return order;
     }
 
     private static string GetCraftingRecipeBigGroupId(InventoryGui.RecipeDataPair pair)
@@ -422,7 +406,7 @@ public sealed partial class InventorySlotsPlugin
             // This traversal already selects the first match. The selected-group
             // filter still uses RecipeMatchesCraftingGroup and its precedence guard.
             bool matches = knownMatches != null && knownMatches.TryGetValue(NormalizeGroupId(filter.Id), out bool cached)
-                ? cached : filter.Matches(item);
+                ? cached : MatchesCraftingSection(item, filter);
             if (matches)
             {
                 return filter.Id;
@@ -529,15 +513,22 @@ public sealed partial class InventorySlotsPlugin
     private static bool IsArmorLikeItemType(ItemType itemType) =>
         itemType is ItemType.Helmet or ItemType.Chest or ItemType.Legs or ItemType.Shoulder or ItemType.Utility or ItemType.Trinket;
 
-    private static void EnsureSelectedCraftingRecipeVisible(InventoryGui gui)
+    private static void EnsureSelectedCraftingRecipeVisible(InventoryGui gui, CraftingTabAdapterState adapter)
     {
+        bool matchesTab = adapter.MatchesVanillaRecipeKind(gui.m_selectedRecipe.ItemData != null);
         if (CraftingRecipes.View.Count == 0)
         {
+            if (!matchesTab && gui.m_selectedRecipe.Recipe != null)
+            {
+                CraftingController.ClearHoveredRecipe();
+                SetCraftingRecipeWithStoredVariant(gui, -1, center: false);
+            }
             return;
         }
 
+        // Vanilla also returns index zero when the previous selection is missing.
         int selectedIndex = gui.GetSelectedRecipeIndex();
-        if (FindCraftingRecipeViewIndex(selectedIndex) >= 0)
+        if (matchesTab && FindCraftingRecipeViewIndex(selectedIndex) >= 0)
         {
             return;
         }
@@ -608,8 +599,11 @@ public sealed partial class InventorySlotsPlugin
     private static bool RecipeMatchesCraftingGroupUncached(InventoryGui.RecipeDataPair pair, CraftingRecipeGroupFilter filter)
     {
         ItemData? item = GetCraftingRecipeItemData(pair);
-        return item != null && filter.Matches(item) && IsFirstMatchingCraftingGroup(item, filter);
+        return item != null && MatchesCraftingSection(item, filter) && IsFirstMatchingCraftingGroup(item, filter);
     }
+
+    private static bool MatchesCraftingSection(ItemData item, CraftingRecipeGroupFilter filter) =>
+        filter.Matches(item) || filter.Id == "melee" && GetSpecialWeaponGroupId(item) != null;
 
     private static bool IsFirstMatchingCraftingGroup(ItemData item, CraftingRecipeGroupFilter targetFilter)
     {
@@ -625,7 +619,7 @@ public sealed partial class InventorySlotsPlugin
                 return true;
             }
 
-            if (filter.Matches(item))
+            if (MatchesCraftingSection(item, filter))
             {
                 return false;
             }

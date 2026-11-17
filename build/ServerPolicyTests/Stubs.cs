@@ -1,21 +1,27 @@
 using System;
 using System.Collections.Generic;
 
-public class ZRpc
+public partial class ZRpc
 {
     public readonly Dictionary<string, Action<ZRpc, string>> Handlers = new();
     public readonly List<(string Name, object[] Arguments)> Sent = new();
-    public void Register<T>(string name, Action<ZRpc, T> action) => Handlers[name] = (rpc, value) => action(rpc, (T)(object)value);
+    public void Register<T>(string name, Action<ZRpc, T> action)
+    {
+        if (typeof(T) == typeof(string)) Handlers[name] = (rpc, value) => action(rpc, (T)(object)value);
+#if INVENTORY_SLOTS
+        Registered[name] = action;
+#endif
+    }
     public void Invoke(string name, params object[] args) => Sent.Add((name, args));
 }
 
-public class ZNetPeer
+public partial class ZNetPeer
 {
     public ZRpc m_rpc = new();
     public bool m_server;
 }
 
-public class ZNet
+public partial class ZNet
 {
     public enum ConnectionStatus { None, Connecting, Connected, ErrorVersion }
     public static ZNet? instance;

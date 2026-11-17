@@ -168,6 +168,7 @@ public sealed partial class InventorySlotsPlugin
         InstallPathOfValheimanCapability("delete-ui", _ => InventoryCompatibility.PathOfValheimanTrashMode.Install(assembly, ModGUID));
         InstallPathOfValheimanCapability("item-presentation", _ => BindPathOfValheimanItemPresentation(assembly));
         InitializePathOfValheimanNativeHud(assembly);
+        InitializePathOfValheimanStatBarScaling(assembly);
         InitializePathOfValheimanCrafting(assembly);
         InstallPathOfValheimanCapability("overlay-idle", InstallPathOfValheimanOverlayLayers);
         InitializePathOfValheimanCharacter(assembly);
@@ -387,6 +388,7 @@ public sealed partial class InventorySlotsPlugin
         ResetPathOfValheimanActionGate();
         _povHasDeathKeepStat = null;
         _povDeathKeepWarning = false;
+        ResetPathOfValheimanStatBarScaling();
         foreach (Harmony harmony in PathOfValheimanPatches) harmony.UnpatchSelf();
         PathOfValheimanPatches.Clear();
         _povOverlayShapeWarned = false;
@@ -394,8 +396,6 @@ public sealed partial class InventorySlotsPlugin
         ClearPathOfValheimanAnvilUi();
         _povIsAnvil = _povIsAnvilCache = _povViewingAnvil = null;
         ClearPathOfValheimanCharacterUi();
-        _povLooks = null;
-        _povRefreshLookVisuals = null;
         _povNativeQuiver = null; _povNativeQuiverItem = null; _povQuiverPrefab = null; _povExternalQuivers = null;
         _povQuiverSwapFailed = false;
         _povSkillsFactory = _povStatsFactory = null;

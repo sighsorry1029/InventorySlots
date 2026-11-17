@@ -16,7 +16,7 @@ Check("no-op preserves exact text", ItemRuleConfigCore.Write(raw, entries, true)
 Check("mode and amount are independent", entries[1].Mode == RestockRuleMode.Off && entries[1].Amount == "30");
 entries[0].Amount = "12";
 string changed = ItemRuleConfigCore.Write(raw, entries, true);
-Check("edited amount and comment preserved", changed.Contains("Stone: 12 | Existing # keep note"));
+Check("edited amount and comment preserved", changed.Contains("Stone: 12 | IncludeEmpty # keep note"));
 Check("unrelated aliases and unknown mod item survive", changed.Contains("Wood: 30 | Off; $item_stone: 8 | IncludeEmpty, UnknownModItem: 999 | Existing\r\n"));
 Check("last normalized duplicate retains priority", RestockTargetLimitCore.ResolveTargetStackLimit(RestockTargetLimitCore.Parse(changed), new[] { "Stone", "$item_stone" }, 50) == 8);
 entries[2].Mode = RestockRuleMode.Off;
@@ -25,19 +25,40 @@ Check("Off preserves configured amount", changed.Contains("$item_stone: 8 | Off"
 Check("Off disables runtime target", RestockTargetLimitCore.ResolveTargetStackLimit(RestockTargetLimitCore.Parse(changed), new[] { "Stone" }, 50) == 0);
 entries[2].Amount = "25";
 Check("editing amount cannot enable Off", RestockTargetLimitCore.Parse(ItemRuleConfigCore.Write(raw, entries, true))["stone"] == 0);
-entries[2].Mode = RestockRuleMode.Existing;
+entries[2].Mode = RestockRuleMode.IncludeEmpty;
 Check("re-enabling uses saved amount", RestockTargetLimitCore.Parse(ItemRuleConfigCore.Write(raw, entries, true))["stone"] == 25);
 entries[0].Removed = true;
 changed = ItemRuleConfigCore.Write(raw, entries, true);
 Check("deletion preserves remaining alias policy", RestockTargetLimitCore.ResolveTargetStackLimit(RestockTargetLimitCore.Parse(changed), new[] { "Stone" }, 50) == 25);
 entries.Add(new ItemRuleConfigCore.Entry { Start = -1, Key = "Resin", Amount = "5" });
 changed = ItemRuleConfigCore.Write(raw, entries, true);
-Check("new rules default to existing stacks", changed.Contains("Resin: 5 | Existing"));
+Check("new rules default to restoring remembered favorites", changed.Contains("Resin: 5 | IncludeEmpty"));
 Check("unresolved items keep target until runtime max is known", RestockTargetLimitCore.ResolveTargetStackLimit(RestockTargetLimitCore.Parse(raw), new[] { "UnknownModItem" }, 50) == 50);
-Check("unlisted items keep normal maximum", RestockTargetLimitCore.ResolveTargetStackLimit(RestockTargetLimitCore.Parse(raw), new[] { "Coal" }, 50) == 50);
+Check("unlisted items use half of the current maximum", RestockTargetLimitCore.ResolveTargetStackLimit(RestockTargetLimitCore.Parse(raw), new[] { "Coal" }, 50) == 25);
 
+Check("round half up", RestockTargetLimitCore.DefaultTarget(5, 50) == 3);
+Check("zero percent still allows one", RestockTargetLimitCore.DefaultTarget(50, 0) == 1);
+Check("full percentage with a large stack", RestockTargetLimitCore.DefaultTarget(int.MaxValue, 100) == int.MaxValue);
+var registered = RestockTargetLimitCore.Parse(raw);
+var coal = new[] { "Coal" };
+foreach (var (percent, target) in new[] { (0, 1), (25, 3), (50, 5), (100, 10) })
+{
+    Check("unlisted refill target " + percent, RestockTargetLimitCore.ResolveTargetStackLimit(registered, coal, 10, percent) == target);
+    Check("unlisted favorite stores only surplus " + percent, RestockTargetLimitCore.ResolveQuickStackAmount(registered, coal, 10, 10, percent) == 10 - target);
+    Check("unlisted favorite at target stays put " + percent, RestockTargetLimitCore.ResolveQuickStackAmount(registered, coal, 10, target, percent) == 0);
+}
+Check("Off protects every unit at zero percent", RestockTargetLimitCore.ResolveQuickStackAmount(registered, new[] { "Wood" }, 50, 50, 0) == 0);
+Check("registered target overrides full default reserve", RestockTargetLimitCore.ResolveQuickStackAmount(registered, new[] { "Stone" }, 50, 50, 100) == 42);
+Check("nonstackable unlisted favorite stays protected even if overstacked", RestockTargetLimitCore.ResolveQuickStackAmount(registered, coal, 1, 4, 0) == 0);
+var mixedRules = RestockTargetLimitCore.Parse("Coal: bad | IncludeEmpty; Wood: 4 | IncludeEmpty; Wood: bad", out var emptyKeys, out var invalidKeys);
+Check("invalid target keeps favorite protected", RestockTargetLimitCore.ResolveQuickStackAmount(mixedRules, coal, 50, 50, 50, invalidKeys) == 0);
+Check("unrelated invalid target permits default reserve", RestockTargetLimitCore.ResolveQuickStackAmount(mixedRules, new[] { "Stone" }, 50, 50, 50, invalidKeys) == 25);
+Check("valid quantity survives malformed duplicate", RestockTargetLimitCore.ResolveQuickStackAmount(mixedRules, new[] { "Wood" }, 50, 50, 50, invalidKeys) == 46);
+Check("default reserve does not add empty-refill rules", emptyKeys.SequenceEqual(new[] { "wood" }));
+var previous = RestockTargetLimitCore.Parse("Wood: 17 | Existing", out var previousKeys);
+Check("existing profiles keep target and use remembered empty slots", previous["wood"] == 17 && previousKeys.SequenceEqual(new[] { "wood" }));
 var mode = RestockRuleMode.Off;
-foreach (var expected in new[] { RestockRuleMode.Existing, RestockRuleMode.IncludeEmpty, RestockRuleMode.Off })
+foreach (var expected in new[] { RestockRuleMode.IncludeEmpty, RestockRuleMode.Off })
 {
     mode = RestockTargetLimitCore.NextMode(mode);
     Check("mode cycle " + expected, mode == expected);
@@ -63,13 +84,15 @@ string? effectiveKey = RestockTargetLimitCore.ResolveConfiguredKey(rules, new[] 
 Check("prefab Off overrides lower priority alias", effectiveKey == "woodprefab" && !refillKeys.Contains(effectiveKey) && RestockTargetLimitCore.ResolveTargetStackLimit(rules, new[] { "WoodPrefab", "$item_wood" }, 50) == 0);
 Check("positive editor clamps zero", RestockTargetLimitCore.NormalizeAmountForEditor("0") == "1");
 Check("positive editor clamps negatives", RestockTargetLimitCore.NormalizeAmountForEditor("-5") == "1");
-Check("editor preserves targets above vanilla maximum", RestockTargetLimitCore.NormalizeAmountForEditor("100") == "100");
+Check("editor preserves targets when the maximum is unknown", RestockTargetLimitCore.NormalizeAmountForEditor("100") == "100");
+Check("explicit edit uses the current maximum", RestockTargetLimitCore.NormalizeAmountForEditor("100", 50) == "50");
+Check("explicit edit respects a modded maximum", RestockTargetLimitCore.NormalizeAmountForEditor("100", 200) == "100");
+Check("quantity increment at the integer limit is safe", RestockTargetLimitCore.NormalizeAmountForEditor("2147483648", 200) == "200");
 Check("editor supports long numeric input without overflowing saved int", RestockTargetLimitCore.NormalizeAmountForEditor("9999999999") == int.MaxValue.ToString());
 Check("incomplete edit is not a target", RestockTargetLimitCore.NormalizeAmountForEditor("") == "");
 
-// A target is a saved preference, not a snapshot of the prefab's capacity.
-// The same rule survives an empty inventory and changing live stack limits.
-foreach (var targetMode in new[] { RestockRuleMode.Existing, RestockRuleMode.IncludeEmpty, RestockRuleMode.Off })
+// Existing saved preferences survive empty inventories and changes to live capacity.
+foreach (var targetMode in new[] { RestockRuleMode.IncludeEmpty, RestockRuleMode.Off })
 {
     string targetRaw = "Wood: 100 | " + targetMode;
     var targetEntries = ItemRuleConfigCore.Read(targetRaw, true);
@@ -98,7 +121,7 @@ void CommitLive()
     ItemRuleConfigCore.AcceptSaved(liveEntries, ItemRuleConfigCore.Read(live, true));
     Check("rebased no-op preserves saved bytes", ItemRuleConfigCore.Write(live, liveEntries, true) == live);
 }
-foreach (var targetMode in new[] { RestockRuleMode.IncludeEmpty, RestockRuleMode.Off, RestockRuleMode.Existing })
+foreach (var targetMode in new[] { RestockRuleMode.Off, RestockRuleMode.IncludeEmpty })
 {
     first.Mode = targetMode; CommitLive();
     Check("mode saves retain Entry identity and quantity", ReferenceEquals(first, liveEntries[0]) && first.Amount == "30");
@@ -106,7 +129,7 @@ foreach (var targetMode in new[] { RestockRuleMode.IncludeEmpty, RestockRuleMode
 foreach (string amount in new[] { "10", "1000", "2" })
 {
     first.Amount = amount; CommitLive();
-    Check("quantity saves keep mode and later rows", first.Mode == RestockRuleMode.Existing && liveEntries[1].Mode == RestockRuleMode.Off && liveEntries[1].Amount == "12");
+    Check("quantity saves keep mode and later rows", first.Mode == RestockRuleMode.IncludeEmpty && liveEntries[1].Mode == RestockRuleMode.Off && liveEntries[1].Amount == "12");
 }
 Check("comments CRLF and invalid raw rows survive unrelated edits", live.Contains("# keep\r\n") && live.Contains("Bad: invalid\r\n"));
 first.Removed = true; CommitLive();
@@ -122,6 +145,28 @@ Check("exclusions still deduplicate", excluded.Count == 3);
 Check("exclusions remain case insensitive", excluded.Contains("RESIN"));
 Check("clone suffix stripped", excluded.Contains("Stone"));
 Check("exclusion identity keeps punctuation", excluded.Contains("mod-item:variant") && !excluded.Contains("moditemvariant"));
+
+// Display order can distinguish duplicate keys without affecting raw rules or runtime priority.
+const string orderedRules = "Wood: 12 | IncludeEmpty; Stone: 30 | IncludeEmpty; Wood: 20 | Off # last rule wins";
+var rawRows = ItemRuleConfigCore.Read(orderedRules, true);
+var draggedRows = new List<ItemRuleConfigCore.Entry> { rawRows[2], rawRows[0], rawRows[1] };
+string displayOrder = ItemRuleConfigCore.WriteDisplayOrder(draggedRows, true);
+var reopenedRows = ItemRuleConfigCore.Read(orderedRules + "; Resin: 5 | IncludeEmpty", true);
+ItemRuleConfigCore.ApplyDisplayOrder(reopenedRows, true, displayOrder);
+Check("reordered duplicate rows survive reopening, new rows append", reopenedRows.Select(row => row.Amount).SequenceEqual(new[] { "20", "12", "30", "5" }));
+Check("reordering did not change raw rules or precedence", ItemRuleConfigCore.Write(orderedRules, rawRows, true) == orderedRules &&
+    RestockTargetLimitCore.Parse(orderedRules)["wood"] == 0);
+string afterDelete = ItemRuleConfigCore.WriteDisplayOrder(reopenedRows.Where(row => row.Amount != "12" && row.Key != "Stone").ToList(), true);
+var afterReadd = ItemRuleConfigCore.Read("Wood: 20 | Off; Resin: 5 | IncludeEmpty; Stone: 22 | IncludeEmpty", true);
+ItemRuleConfigCore.ApplyDisplayOrder(afterReadd, true, afterDelete);
+Check("deleted and re-added item goes to end", afterReadd.Select(row => row.Key).SequenceEqual(new[] { "Wood", "Resin", "Stone" }));
+var pickupRows = ItemRuleConfigCore.Read("Wood(Clone) | Off; mod:item | On", false);
+pickupRows.Reverse();
+string pickupOrder = ItemRuleConfigCore.WriteDisplayOrder(pickupRows, false);
+var renamedRows = ItemRuleConfigCore.Read("wood | On; appended | Off; mod:item | Off", false);
+ItemRuleConfigCore.ApplyDisplayOrder(renamedRows, false, pickupOrder);
+Check("pickup order recognizes prefab aliases, punctuation and new entries", renamedRows.Select(row => row.Key).SequenceEqual(new[] { "mod:item", "wood", "appended" }));
+
 var excludes = ItemRuleConfigCore.Read("Resin # comment\nStone", false);
 excludes[0].Removed = true;
 Check("exclusion removal unchanged", ItemRuleConfigCore.ParseExclusions(ItemRuleConfigCore.Write("Resin # comment\nStone", excludes, false)).SetEquals(new[] { "Stone" }));
@@ -189,37 +234,36 @@ var favoriteCells = new HashSet<int> { 0, 1, 2, 3 };
 var occupied = new Dictionary<int, string> { [1] = "Wood", [2] = "Stone" };
 bool Observe() => FavoriteSlotMemoryCore.Observe(memory, favoriteCells,
     cell => occupied.TryGetValue(cell, out string? prefab) ? prefab : null);
-bool Select(string prefab, bool existing, out int cell, int blocked = -1) =>
-    FavoriteSlotMemoryCore.TrySelect(favoriteCells.OrderBy(x => x).ToArray(), memory, prefab, existing,
+bool Select(string prefab, out int cell, int blocked = -1) =>
+    FavoriteSlotMemoryCore.TrySelect(favoriteCells.OrderBy(x => x).ToArray(), memory, prefab,
         candidate => candidate != blocked && !occupied.ContainsKey(candidate), out cell);
 Check("occupied favorites record prefab", Observe() && memory[1] == "Wood" && memory[2] == "Stone");
 Check("quantity-only changes need no memory save", !Observe());
 occupied.Clear();
 Check("consuming all stacks retains associations", !Observe() && memory.Count == 2);
-Check("stone from first chest keeps original later slot", Select("Stone", false, out int destination) && destination == 2);
+Check("stone from first chest keeps original later slot", Select("Stone", out int destination) && destination == 2);
 occupied[destination] = "Stone";
-Check("wood from later chest keeps original slot ahead of anonymous cells", Select("Wood", false, out destination) && destination == 1);
+Check("wood from later chest keeps original slot ahead of anonymous cells", Select("Wood", out destination) && destination == 1);
 occupied[destination] = "Wood";
-Check("full remembered slot cannot fall back", !Select("Wood", true, out destination));
+Check("full remembered slot cannot fall back", !Select("Wood", out destination));
 occupied.Remove(1);
-Check("locked or incompatible original slot cannot fall back", !Select("Wood", false, out destination, blocked: 1));
-Check("unremembered item can use anonymous empty favorite", Select("Resin", false, out destination) && destination == 0);
-Check("existing favorite suppresses anonymous duplicate", !Select("Resin", true, out destination));
+Check("locked or incompatible original slot cannot fall back", !Select("Wood", out destination, blocked: 1));
+Check("unassigned empty favorites remain free", !Select("Resin", out destination));
 memory[0] = "Wood";
-Check("second remembered slot restores even if same item remains elsewhere", Select("Wood", true, out destination) && destination == 0);
+Check("second remembered slot restores even if same item remains elsewhere", Select("Wood", out destination) && destination == 0);
 occupied[destination] = "Wood";
-Check("multiple remembered empty slots restore in grid order", Select("Wood", true, out destination) && destination == 1);
+Check("multiple remembered empty slots restore in grid order", Select("Wood", out destination) && destination == 1);
 occupied[destination] = "Wood";
-Check("restored remembered slots cannot create extra anonymous stacks", !Select("Wood", true, out destination));
+Check("restored remembered slots cannot create extra anonymous stacks", !Select("Wood", out destination));
 occupied[1] = "Coal";
 Check("manual replacement changes remembered prefab", Observe() && memory[1] == "Coal");
 occupied.Remove(1);
-Check("replacement remains remembered after consumption", !Observe() && Select("Coal", false, out destination) && destination == 1);
+Check("replacement remains remembered after consumption", !Observe() && Select("Coal", out destination) && destination == 1);
 favoriteCells.Remove(1);
 Check("unfavorite removes binding", Observe() && !memory.ContainsKey(1));
 favoriteCells.Add(1);
 Check("refavorite empty slot does not resurrect binding", !Observe() && !memory.ContainsKey(1));
 favoriteCells.Clear(); favoriteCells.UnionWith(new[] { 0, 2 }); occupied.Clear(); Observe();
-Check("unavailable remembered items reserve every remaining favorite cell", !Select("Resin", false, out destination));
+Check("unavailable remembered items reserve every remaining favorite cell", !Select("Resin", out destination));
 
 Console.WriteLine($"PASS: {checks} item rule and favorite memory checks");

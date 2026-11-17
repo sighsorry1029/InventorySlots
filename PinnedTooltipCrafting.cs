@@ -144,8 +144,9 @@ public sealed partial class InventorySlotsPlugin
             SetPinnedTooltipContent(panel, text, topic, body);
         }
 
+        PinnedTooltipPanelUiCache cache = panel.GetComponent<PinnedTooltipPanelUiCache>();
+        UpdatePinnedCraftingRecipeGrid(cache, pair, force: true);
         bool hasJewelcraftingTooltip = !veiledMasked && UpdateCraftingJewelcraftingTooltip(panel, pair, ref PinnedTooltips.Crafting.JewelcraftingTooltipRoots[slot]);
-        bool hasGemRow = false;
         if (hasJewelcraftingTooltip)
         {
             HideCraftingGemIconRow(ref PinnedTooltips.Crafting.GemIconRows[slot]);
@@ -161,18 +162,60 @@ public sealed partial class InventorySlotsPlugin
         }
         else
         {
-            hasGemRow = UpdateCraftingGemIconRow(panel, pair, ref PinnedTooltips.Crafting.GemIconRows[slot], new Vector2(18f, 82f), iconSize: 28f, gap: 6f);
+            UpdateCraftingGemIconRow(cache.CraftingFooter!, pair, ref PinnedTooltips.Crafting.GemIconRows[slot],
+                new Vector2(0f, cache.CraftingRecipeGridHeight + 10f), iconSize: 28f, gap: 6f);
         }
 
-        SetCraftingPinnedTooltipTextReservedSpace(panel, hasGemRow);
-        ConfigureCraftingTooltipRecipeRow(panel, pair, new Vector2(18f, 18f), slotSize: 54f, gap: 8f);
         if (PinnedTooltips.Crafting.Texts[slot] != null)
         {
-            float bottomReserved = hasGemRow ? 124f : 92f;
-            ApplyPinnedTooltipDynamicTextLayout(panel, PinnedTooltips.Crafting.Texts[slot]!, slot, CraftingPinnedTooltipFixedOffset, topReserved: 102f, bottomReserved, maxTextViewportHeight: GetPinnedTooltipMaxTextViewportHeight(panel, 102f, bottomReserved));
+            LayoutPinnedCraftingTooltip(panel, PinnedTooltips.Crafting.Texts[slot]!, slot, resetScroll: true);
         }
 
         CraftingController.MarkRecipeGridLayoutDirty();
+    }
+
+    private static bool UpdatePinnedCraftingRecipeGrid(PinnedTooltipPanelUiCache cache, InventoryGui.RecipeDataPair pair, bool force = false)
+    {
+        string signature = GetCraftingTooltipRecipeRowSignature(pair, out _);
+        if (!force && cache.CraftingRecipeSignature == signature)
+            return false;
+
+        cache.CraftingRecipeGridHeight = ConfigureCraftingTooltipRecipeRow(cache.CraftingFooter!, pair, Vector2.zero, slotSize: 54f, gap: 8f);
+        cache.CraftingRecipeSignature = signature;
+        return true;
+    }
+
+    private static bool ShouldScrollPinnedCraftingFooter(float panelHeight, float footerHeight) =>
+        panelHeight < 102f + 72f + footerHeight;
+
+    private static void LayoutPinnedCraftingTooltip(RectTransform panel, TMP_Text text, int slot, bool resetScroll)
+    {
+        PinnedTooltipPanelUiCache cache = panel.GetComponent<PinnedTooltipPanelUiCache>();
+        RectTransform footer = cache.CraftingFooter!;
+        RectTransform? gemRow = PinnedTooltips.Crafting.GemIconRows[slot];
+        bool hasGemRow = gemRow != null && gemRow.gameObject.activeSelf;
+        float gridHeight = cache.CraftingRecipeGridHeight;
+        Vector2 gemPosition = new(0f, gridHeight + 10f);
+        if (hasGemRow && gemRow!.anchoredPosition != gemPosition)
+            gemRow.anchoredPosition = gemPosition;
+
+        // Include the panel's 18-unit bottom inset and the gap before the body.
+        float footerHeight = gridHeight + (hasGemRow ? 70f : 38f);
+        float panelHeight = GetPinnedTooltipPanelSize(panel.parent as RectTransform).y;
+        cache.CraftingPanelHeight = panelHeight;
+        bool scrollFooter = ShouldScrollPinnedCraftingFooter(panelHeight, footerHeight);
+        RectTransform parent = scrollFooter ? cache.TextScrollBody.Content! : panel;
+        if (footer.parent != parent)
+            footer.SetParent(parent, false);
+        Vector2 footerSize = new(panel.rect.width - 36f, footerHeight - 18f);
+        if (scrollFooter && !Mathf.Approximately(footer.sizeDelta.y, footerSize.y))
+            footer.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, footerSize.y);
+        if (!scrollFooter)
+            SetRectLayout(footer, Vector2.zero, Vector2.zero, Vector2.zero, new Vector2(18f, 18f), footerSize);
+
+        float bottomReserved = scrollFooter ? 18f : footerHeight;
+        ApplyPinnedTooltipDynamicTextLayout(panel, text, slot, CraftingPinnedTooltipFixedOffset, topReserved: 102f, bottomReserved,
+            maxTextViewportHeight: Mathf.Max(120f, panelHeight - 102f - bottomReserved), resetScroll: resetScroll);
     }
 
     private static bool IsCraftingRecipeTooltipPinned(int index)
@@ -206,8 +249,14 @@ public sealed partial class InventorySlotsPlugin
         RectTransform panel = EnsurePinnedTooltipPanel(parent, CraftingPinnedTooltipNamePrefix + slot, PinnedTooltips.Crafting.Panels[slot]);
         PinnedTooltips.Crafting.Icons[slot] = EnsurePinnedTooltipIcon(panel);
         PinnedTooltips.Crafting.Texts[slot] = EnsurePinnedTooltipBodyText(panel, 16f);
-        PinnedTooltips.Crafting.JewelcraftingTooltipRoots[slot] = panel.Find(InventoryPinnedJewelcraftingTooltipRootName)?.GetComponent<RectTransform>();
-        PinnedTooltips.Crafting.GemIconRows[slot] = panel.Find(CraftingGemIconRowName)?.GetComponent<RectTransform>();
+        PinnedTooltipPanelUiCache cache = panel.GetComponent<PinnedTooltipPanelUiCache>();
+        if (cache.CraftingFooter == null)
+        {
+            cache.CraftingFooter = new GameObject("CraftingFooter", typeof(RectTransform)).GetComponent<RectTransform>();
+            cache.CraftingFooter.SetParent(panel, false);
+        }
+        PinnedTooltips.Crafting.JewelcraftingTooltipRoots[slot] = FindJewelcraftingTooltipRoot(panel);
+        PinnedTooltips.Crafting.GemIconRows[slot] = cache.CraftingFooter.Find(CraftingGemIconRowName) as RectTransform;
 
         PinnedTooltips.Crafting.Panels[slot] = panel;
         return panel;

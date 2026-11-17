@@ -45,63 +45,89 @@ public sealed partial class InventorySlotsPlugin
 
     private static void VerifyPathOfValheimanWalletSerialization(Assembly assembly)
     {
-        const string prefix = "PassiveTree.Gear.Wallet";
-        var methods = new[]
+        Type wallet = assembly.GetType("PassiveTree.Gear.Wallet", true)!;
+        var item = typeof(ItemData);
+        var inventory = typeof(Inventory);
+        var integer = typeof(int);
+        var itemVersion = typeof(Game).Assembly.GetType("Version+Item", true)!;
+        MethodInfo save = AccessTools.DeclaredMethod(item, "Save", new[] { typeof(ZPackage) });
+        MethodInfo loadItem = AccessTools.DeclaredMethod(item, "Load", new[] { typeof(ZPackage), item, itemVersion });
+
+        MethodInfo Method(Type type, string name, Type returns, params Type[] parameters)
         {
-            ("+BigStackSave", "Prefix", "BF0092B9996855273FBCB4E701403EDBA21FF98322721F04738D0D6982163BB3"),
-            ("+BigStackSave", "Finalizer", "3F35F98A5415FE0A54A44EF5ED5124CC3DEA1AA96E30D073EE5CF6F337A9CD4B"),
-            ("+BigStackLoad", "Postfix", "FBBFBEE4B75405F08DEA721ABE3724A16BB22EC0149E53169C9119E57B5DA6D4"),
-            ("+CoinLoad", "Prefix", "7806E53F9278D5B14B9E4B316877E94E5CDB449027E2C414E68FFEF609D61E1C"),
-            ("+CoinLoad", "Finalizer", "D43CE77166ADBEA65F0F45A51125EC3F894ED0676B83BB7CF068E27CCCF61B8E"),
-            ("+CoinLoadFlag", "Prefix", "7806E53F9278D5B14B9E4B316877E94E5CDB449027E2C414E68FFEF609D61E1C"),
-            ("+CoinLoadFlag", "Finalizer", "D43CE77166ADBEA65F0F45A51125EC3F894ED0676B83BB7CF068E27CCCF61B8E"),
-            ("", "LiftForLoad", "072D23FAD9DAB2A1A1D581B84E95CDF680ED32DBFE2880699411FB722C02F2A5"),
-            ("", "LoadDone", "BC411D4F3879CE69842487F802F2974F90652087DE16F8A3DBF389ABF44CCD32"),
-            ("", "get_CoinShared", "A13C7EA13A90DB0D3F5A2AD116551D0C5984F6A25A37557F1D18B1F0C546B2BB"),
-            ("", "IsCoins", "E8B0398E41094E9E5CA0D76CA8D3E26DCDFD5E26B87685ECED8FE732B99B54CA")
-        };
-        Type itemVersion = typeof(Game).Assembly.GetType("Version+Item", true)!;
-        var targets = new[]
+            MethodInfo? method = AccessTools.DeclaredMethod(type, name, parameters);
+            if (method == null || !method.IsStatic || method.ReturnType != returns)
+                throw new NotSupportedException("PoV large-stack signature changed: " + type.Name + "." + name);
+            return method;
+        }
+
+        void Hook(MethodInfo target, MethodInfo method, string shape, params string[] injections)
         {
-            AccessTools.DeclaredMethod(typeof(ItemData), "Save", new[] { typeof(ZPackage) }),
-            AccessTools.DeclaredMethod(typeof(ItemData), "Save", new[] { typeof(ZPackage) }),
-            AccessTools.DeclaredMethod(typeof(ItemData), "Load", new[] { typeof(ZPackage), typeof(ItemData), itemVersion }),
-            AccessTools.DeclaredMethod(typeof(Inventory), "Load", new[] { typeof(ZPackage) }),
-            AccessTools.DeclaredMethod(typeof(Inventory), "Load", new[] { typeof(ZPackage) }),
-            AccessTools.DeclaredMethod(typeof(Inventory), "Load", new[] { typeof(ZPackage), typeof(bool) }),
-            AccessTools.DeclaredMethod(typeof(Inventory), "Load", new[] { typeof(ZPackage), typeof(bool) })
-        };
-        for (int i = 0; i < methods.Length; i++)
-        {
-            var spec = methods[i];
-            MethodInfo method = AccessTools.DeclaredMethod(assembly.GetType(prefix + spec.Item1, true)!, spec.Item2);
-            Type[] parameters = i switch
-            {
-                0 or 1 or 2 or 10 => new[] { typeof(ItemData) },
-                3 or 5 or 7 => new[] { typeof(int).MakeByRefType() },
-                4 or 6 or 8 => new[] { typeof(Inventory), typeof(int) },
-                _ => Type.EmptyTypes
-            };
-            Type returns = i == 9 ? typeof(ItemData.SharedData) : i == 10 ? typeof(bool) : typeof(void);
-            if (method == null || !method.IsStatic || method.ReturnType != returns ||
-                !method.GetParameters().Select(p => p.ParameterType).SequenceEqual(parameters))
-                throw new NotSupportedException("PoV large-stack signature changed: " + spec.Item2);
-            if (i < targets.Length)
-            {
-                string[] names = i switch
-                {
-                    0 or 1 => new[] { "__instance" }, 2 => new[] { "itemData" },
-                    3 or 5 => new[] { "__state" }, _ => new[] { "__instance", "__state" }
-                };
-                if (!method.GetParameters().Select(p => p.Name).SequenceEqual(names))
-                    throw new NotSupportedException("PoV large-stack injection changed: " + spec.Item2);
-            }
-            CheckWalletMethod(method, spec.Item3);
-            if (i >= targets.Length) continue;
-            Patches? info = Harmony.GetPatchInfo(targets[i]);
-            IEnumerable<Patch>? patches = spec.Item2 == "Prefix" ? info?.Prefixes : spec.Item2 == "Postfix" ? info?.Postfixes : info?.Finalizers;
+            if (!method.GetParameters().Select(p => p.Name).SequenceEqual(injections))
+                throw new NotSupportedException("PoV large-stack injection changed: " + method.DeclaringType?.Name + "." + method.Name);
+            CheckWalletMethod(method, shape);
+            Patches? info = Harmony.GetPatchInfo(target);
+            var patches = method.Name == "Prefix" ? info?.Prefixes : method.Name == "Postfix" ? info?.Postfixes : info?.Finalizers;
             if (patches == null || patches.Count(p => p.owner == PathOfValheimanGuid && p.PatchMethod == method) != 1)
-                throw new NotSupportedException("PoV large-stack hook is not active: " + spec.Item1 + "." + spec.Item2);
+                throw new NotSupportedException("PoV large-stack hook is not active: " + method.DeclaringType?.Name + "." + method.Name);
+        }
+
+        Type savePatch = wallet.GetNestedType("BigStackSave", BindingFlags.NonPublic)!;
+        Hook(save, Method(savePatch, "Prefix", typeof(void), item),
+            "BF0092B9996855273FBCB4E701403EDBA21FF98322721F04738D0D6982163BB3", "__instance");
+        Hook(save, Method(savePatch, "Finalizer", typeof(void), item),
+            "3F35F98A5415FE0A54A44EF5ED5124CC3DEA1AA96E30D073EE5CF6F337A9CD4B", "__instance");
+        CheckWalletMethod(Method(wallet, "get_CoinShared", typeof(ItemData.SharedData)),
+            "A13C7EA13A90DB0D3F5A2AD116551D0C5984F6A25A37557F1D18B1F0C546B2BB");
+        CheckWalletMethod(Method(wallet, "IsCoins", typeof(bool), item),
+            "E8B0398E41094E9E5CA0D76CA8D3E26DCDFD5E26B87685ECED8FE732B99B54CA");
+
+        Type loadPatch = wallet.GetNestedType("BigStackLoad", BindingFlags.NonPublic)!;
+        bool liftsByPrefab = AccessTools.DeclaredMethod(loadPatch, "Postfix", new[] { item, integer }) != null;
+        if (liftsByPrefab)
+        {
+            Hook(loadItem, Method(loadPatch, "Postfix", typeof(void), item, integer),
+                "4B77728D94CB7FCF95DD70F1F807CC4905D88CBEB1F2BE3719BDC09F3260D363", "itemData", "__result");
+            FieldInfo? coinHash = AccessTools.DeclaredField(wallet, "CoinHash");
+            if (coinHash?.FieldType != integer || !coinHash.IsStatic || !coinHash.IsInitOnly ||
+                (int)coinHash.GetValue(null)! != "Coins".GetStableHashCode())
+                throw new NotSupportedException("PoV large-stack Coins prefab identity changed");
+            CheckWalletMethod(Method(wallet, "LoadStart", typeof(void)),
+                "77B3237A06AAE057346997159E4FCF2BF902C9EED34FE12163315B3CC23E55D1");
+            CheckWalletMethod(Method(wallet, "LiftFor", typeof(void), integer, item),
+                "AEFA709C53EFB5E3F28D3D1F3A524311C446F93C216AD188FEDD5FBA4ED35B5E");
+            CheckWalletMethod(Method(wallet, "LoadDone", typeof(void), inventory),
+                "9C1E1307EC3CDAC75995AE7E8E4BCEDB3CBC8D41EA4D66E1AA302B6E19E96CBD");
+        }
+        else
+        {
+            Hook(loadItem, Method(loadPatch, "Postfix", typeof(void), item),
+                "FBBFBEE4B75405F08DEA721ABE3724A16BB22EC0149E53169C9119E57B5DA6D4", "itemData");
+            CheckWalletMethod(Method(wallet, "LiftForLoad", typeof(void), integer.MakeByRefType()),
+                "072D23FAD9DAB2A1A1D581B84E95CDF680ED32DBFE2880699411FB722C02F2A5");
+            CheckWalletMethod(Method(wallet, "LoadDone", typeof(void), inventory, integer),
+                "BC411D4F3879CE69842487F802F2974F90652087DE16F8A3DBF389ABF44CCD32");
+        }
+
+        foreach (string typeName in new[] { "CoinLoad", "CoinLoadFlag" })
+        {
+            var targetArgs = typeName == "CoinLoad" ? new[] { typeof(ZPackage) } : new[] { typeof(ZPackage), typeof(bool) };
+            var target = AccessTools.DeclaredMethod(inventory, "Load", targetArgs);
+            Type patch = wallet.GetNestedType(typeName, BindingFlags.NonPublic)!;
+            if (liftsByPrefab)
+            {
+                Hook(target, Method(patch, "Prefix", typeof(void)),
+                    "078F0A65DFB66747646E84CF0BAC3974806EB707B42569F1B5336C020596C6E0");
+                Hook(target, Method(patch, "Finalizer", typeof(void), inventory),
+                    "94DA34D301C6037642BB3CA79D41702CABB09A18B35222299FF0FE51DA6655B5", "__instance");
+            }
+            else
+            {
+                Hook(target, Method(patch, "Prefix", typeof(void), integer.MakeByRefType()),
+                    "7806E53F9278D5B14B9E4B316877E94E5CDB449027E2C414E68FFEF609D61E1C", "__state");
+                Hook(target, Method(patch, "Finalizer", typeof(void), inventory, integer),
+                    "D43CE77166ADBEA65F0F45A51125EC3F894ED0676B83BB7CF068E27CCCF61B8E", "__instance", "__state");
+            }
         }
     }
 }

@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../NativeTransmog.cs" Link="NativeTransmog.cs" />
+    <Compile Include="../../NativeTransmogCost.cs" Link="NativeTransmogCost.cs" />
+    <Compile Include="../../NativeTransmogAzu.cs" Link="NativeTransmogAzu.cs" />
+    <Compile Include="../../AppearanceMaterialPayment.cs" Link="AppearanceMaterialPayment.cs" />
+    <Compile Include="../../NativeTransmogCraftFrom.cs" Link="NativeTransmogCraftFrom.cs" />
+    <Compile Include="../../NativeTransmogRecipeBlacklist.cs" Link="NativeTransmogRecipeBlacklist.cs" />
+    <Compile Include="../../NativeTransmogAcquisition.cs" Link="NativeTransmogAcquisition.cs" />
+    <Compile Include="../../NativeTransmogContainerDiscovery.cs" Link="NativeTransmogContainerDiscovery.cs" />
+    <Compile Include="../../NativeTransmogCatalog.cs" Link="NativeTransmogCatalog.cs" />
+    <Compile Include="../../NativeTransmogRegistration.cs" Link="NativeTransmogRegistration.cs" />
+    <Compile Include="../../WeaponFamily.cs" Link="WeaponFamily.cs" />
+    <Compile Include="../../EquipmentFamilySort.cs" Link="EquipmentFamilySort.cs" />
+    <Compile Include="../../ItemGroupRegistry.cs" Link="ItemGroupRegistry.cs" />
+    <Compile Include="../../InventorySlotsConfigCore.cs" Link="InventorySlotsConfigCore.cs" />
+    <Compile Include="../../InventorySlotsYamlModels.cs" Link="InventorySlotsYamlModels.cs" />
+    <Compile Include="../../NativeTransmogPricing.cs" Link="NativeTransmogPricing.cs" />
+    <Compile Include="../../NativeTransmogReference.cs" Link="NativeTransmogReference.cs" />
+    <Compile Include="../../AppearanceCommands.cs" Link="AppearanceCommands.cs" />
+    <PackageReference Include="YamlDotNet" Version="16.3.0" />
+  </ItemGroup>
+</Project>

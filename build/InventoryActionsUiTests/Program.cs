@@ -153,4 +153,6 @@ Check(P.Shown.Contains(grid.m_elements[8]), "replacement cell receives favorite 
 grid.m_elements.Add(new GameObject("appendedcell").AddComponent<InventoryElement>());
 P.Runtime.FavoriteSlots.Add(new Vector2i(1, 2)); P.Refresh(grid);
 Check(P.Shown.Contains(grid.m_elements[9]), "appended element uses live list mapping");
+P.CheckItemRuleRowDrag(Check);
+P.CheckTrashHover(Check);
 Console.WriteLine($"Passed {assertions} InventoryActions UI checks.");

@@ -79,7 +79,10 @@ public sealed partial class InventorySlotsPlugin
             panel.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, overlayWidth);
         }
 
-        float height = showDetails ? effectiveSlotSize + padding * 2f + (hasGemRow ? gemGap + effectiveGemIconSize : 0f) : 0f;
+        int rowCount = 0;
+        string recipeRowSignature = showDetails ? GetCraftingTooltipRecipeRowSignature(pair, out rowCount) : "";
+        float gridHeight = showDetails ? GetCraftingTooltipRecipeGridHeight(rowCount, effectiveSlotSize, effectiveGap) : 0f;
+        float height = showDetails ? gridHeight + padding * 2f + (hasGemRow ? effectiveGemGap + effectiveGemIconSize : 0f) : 0f;
         RectTransform overlay = EnsureCraftingTooltipRecipeOverlay(tooltipRect, panel);
         LayoutCraftingHoverTooltipPanel(panel, overlay, overlayWidth, height, padding, showBody: showDetails && !string.IsNullOrWhiteSpace(content.Body), showOverlay: showDetails, showIcon: showIcon);
         DisableCraftingTooltipRecipeOverlayBackground(overlay.GetComponent<Image>());
@@ -98,7 +101,7 @@ public sealed partial class InventorySlotsPlugin
         overlay.SetAsLastSibling();
         overlay.gameObject.SetActive(true);
         string visualSignature = GetCraftingHoverTooltipVisualSignature(
-            pair,
+            recipeRowSignature,
             gemSignature,
             effectiveSlotSize,
             effectiveGap,
@@ -116,7 +119,7 @@ public sealed partial class InventorySlotsPlugin
                     overlay,
                     gemIcons,
                     ref CraftingUi.TooltipGemIconRow,
-                    new Vector2(0f, effectiveSlotSize + effectiveGemGap),
+                    new Vector2(0f, gridHeight + effectiveGemGap),
                     effectiveGemIconSize,
                     effectiveGemGap,
                     enableIconTooltips: false);
@@ -367,7 +370,6 @@ public sealed partial class InventorySlotsPlugin
         float iconInset = showIcon ? CraftingHoverTooltipIconSize + 8f : 0f;
         float topicWidth = Mathf.Max(40f, textWidth - iconInset);
         float topicHeight = 0f;
-        float bodyHeight = 0f;
         float bodyPreferredHeight = 0f;
 
         if (CraftingUi.HoverTooltipTopic != null && !IsUnityNull(CraftingUi.HoverTooltipTopic))
@@ -395,14 +397,14 @@ public sealed partial class InventorySlotsPlugin
 
         float headerHeight = Mathf.Max(topicHeight, showIcon ? CraftingHoverTooltipIconSize : 0f);
         float bodyTop = padding + headerHeight + topicGap;
-        float fixedHeight = bodyTop + rowGap + (showOverlay ? overlayHeight : 0f) + padding;
-        if (showBody)
-        {
-            float maxBodyHeight = Mathf.Max(CraftingHoverTooltipMinBodyHeight, GetCraftingHoverTooltipMaxPanelHeight() - fixedHeight);
-            bodyHeight = bodyPreferredHeight > 0f ? Mathf.Min(bodyPreferredHeight, maxBodyHeight) : 0f;
-        }
-
-        float panelHeight = bodyTop + bodyHeight + rowGap + overlayHeight + padding;
+        float maxContentHeight = Mathf.Max(1f, GetCraftingHoverTooltipMaxPanelHeight() - bodyTop - padding);
+        // Keep ordinary recipes fixed below the description. A taller grid scrolls
+        // with the text so that even its last ingredient can be read.
+        bool scrollOverlay = showOverlay && rowGap + overlayHeight + Mathf.Min(CraftingHoverTooltipMinBodyHeight, bodyPreferredHeight) > maxContentHeight;
+        float fixedFooterHeight = scrollOverlay ? 0f : rowGap + overlayHeight;
+        float scrollContentHeight = bodyPreferredHeight + (scrollOverlay ? rowGap + overlayHeight : 0f);
+        float bodyHeight = Mathf.Min(scrollContentHeight, Mathf.Max(1f, maxContentHeight - fixedFooterHeight));
+        float panelHeight = bodyTop + bodyHeight + fixedFooterHeight + padding;
         panel.anchorMin = new Vector2(0f, 1f);
         panel.anchorMax = new Vector2(0f, 1f);
         panel.pivot = new Vector2(0f, 1f);
@@ -423,9 +425,11 @@ public sealed partial class InventorySlotsPlugin
 
         if (CraftingUi.HoverTooltipText != null && !IsUnityNull(CraftingUi.HoverTooltipText))
         {
-            if (showBody)
+            if (showBody || scrollOverlay)
             {
-                LayoutCraftingHoverTooltipTextScroll(panel, textWidth, padding, bodyTop, bodyHeight, bodyPreferredHeight);
+                LayoutCraftingHoverTooltipTextScroll(panel, textWidth, padding, bodyTop, bodyHeight, scrollContentHeight);
+                CraftingUi.HoverTooltipText.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, bodyPreferredHeight);
+                CraftingUi.HoverTooltipText.gameObject.SetActive(showBody);
             }
             else
             {
@@ -433,11 +437,13 @@ public sealed partial class InventorySlotsPlugin
             }
         }
 
+        RectTransform overlayParent = scrollOverlay ? CraftingUi.HoverTooltipTextScroll.Content! : panel;
+        if (overlay.parent != overlayParent) overlay.SetParent(overlayParent, false);
         overlay.anchorMin = new Vector2(0f, 0f);
         overlay.anchorMax = new Vector2(1f, 0f);
         overlay.pivot = new Vector2(0.5f, 0f);
-        overlay.anchoredPosition = new Vector2(0f, padding);
-        overlay.sizeDelta = new Vector2(-padding * 2f, overlayHeight);
+        overlay.anchoredPosition = new Vector2(0f, scrollOverlay ? 0f : padding);
+        overlay.sizeDelta = new Vector2(scrollOverlay ? 0f : -padding * 2f, overlayHeight);
         overlay.localScale = Vector3.one;
         overlay.localRotation = Quaternion.identity;
         CraftingUi.HoverTooltipLayoutSignature = signature;
@@ -588,7 +594,13 @@ public sealed partial class InventorySlotsPlugin
     private static float GetCraftingHoverTooltipMaxPanelHeight()
     {
         float screenHeight = Screen.height > 0 ? Screen.height : CraftingHoverTooltipMaxPanelHeight;
-        return Mathf.Clamp(screenHeight * 0.62f, 260f, CraftingHoverTooltipMaxPanelHeight);
+        float height = Mathf.Clamp(screenHeight * 0.62f, 260f, CraftingHoverTooltipMaxPanelHeight);
+        if (CraftingUi.HoverTooltipPanel?.parent is RectTransform parent && parent.rect.height > 0f)
+        {
+            height = Mathf.Min(height, parent.rect.height);
+        }
+
+        return height;
     }
 
     private static string GetCraftingHoverGemIconSignature(ItemData? item)
@@ -623,7 +635,7 @@ public sealed partial class InventorySlotsPlugin
     }
 
     private static string GetCraftingHoverTooltipVisualSignature(
-        InventoryGui.RecipeDataPair pair,
+        string recipeRowSignature,
         string gemSignature,
         float slotSize,
         float gap,
@@ -633,7 +645,7 @@ public sealed partial class InventorySlotsPlugin
     {
         return string.Join(
             "|",
-            GetCraftingTooltipRecipeRowSignature(pair),
+            recipeRowSignature,
             gemSignature,
             slotSize.ToString("0.###"),
             gap.ToString("0.###"),
@@ -642,54 +654,55 @@ public sealed partial class InventorySlotsPlugin
             hasGemRow);
     }
 
-    private static string GetCraftingTooltipRecipeRowSignature(InventoryGui.RecipeDataPair pair)
+    private const int CraftingTooltipMaterialColumns = CraftingTooltipRecipeSlotCount - 1;
+
+    private static string GetCraftingTooltipRecipeRowSignature(InventoryGui.RecipeDataPair pair, out int rowCount)
     {
-        if (IsPathOfValheimanSalvageTab(InventoryGui.instance)) return GetCraftingHoverTooltipContentKey(pair);
+        if (IsPathOfValheimanSalvageTab(InventoryGui.instance) && pair.ItemData != null)
+        {
+            rowCount = 1;
+            return GetCraftingHoverTooltipContentKey(pair);
+        }
+
         Recipe? recipe = pair.Recipe;
         int quality = pair.ItemData == null ? 1 : pair.ItemData.m_quality + 1;
         bool veiledMasked = IsVeiledRecipeMasked(pair);
+        bool noCost = HasNoCraftCost();
         StringBuilder builder = new();
-        builder.Append(GetCraftingHoverTooltipContentKey(pair));
+        builder.Append(GetCraftingHoverTooltipContentKey(pair)).Append('|').Append(noCost);
         CraftingStation? currentStation = Player.m_localPlayer != null ? Player.m_localPlayer.GetCurrentCraftingStation() : null;
 
-        int written = 0;
+        int materialCount = 0;
         if (recipe?.m_resources != null)
         {
-            for (int i = 0; i < recipe.m_resources.Length && written < CraftingTooltipRecipeSlotCount - 1; i++)
+            foreach (Requirement requirement in recipe.m_resources)
             {
-                Requirement requirement = recipe.m_resources[i];
-                if (requirement == null ||
-                    requirement.m_resItem == null ||
-                    !IsCraftingRequirementActiveForStation(requirement, currentStation))
-                {
-                    continue;
-                }
-
-                int required = requirement.GetAmount(quality);
+                int required = GetCraftingTooltipRequirementAmount(requirement, quality, currentStation);
                 if (required <= 0)
                 {
                     continue;
                 }
 
-                int available = GetAvailableCraftingRequirementAmount(requirement, recipe);
-                bool requirementKnown = !veiledMasked || IsVeiledRecipeRequirementKnown(requirement);
-                builder
-                    .Append('|')
-                    .Append(requirementKnown ? requirement.m_resItem.name : "?")
-                    .Append(':')
-                    .Append(requirementKnown ? available.ToString() : "?")
-                    .Append('/')
-                    .Append(requirementKnown ? required.ToString() : "?");
-                written++;
+                materialCount++;
+                if (veiledMasked && !IsVeiledRecipeRequirementKnown(requirement))
+                {
+                    builder.Append("|?:?/?");
+                    continue;
+                }
+
+                builder.Append('|').Append(requirement.m_resItem.name)
+                    .Append(':').Append(GetAvailableCraftingRequirementAmount(requirement, recipe))
+                    .Append('/').Append(required);
             }
         }
 
+        rowCount = GetCraftingTooltipRecipeRowCount(materialCount);
         bool refinement = currentStation != null && currentStation.m_upgrader;
         CraftingStation? station = refinement ? currentStation : recipe != null ? recipe.GetRequiredStation(quality) : null;
         int requiredStationLevel = refinement ? 1 : recipe != null ? recipe.GetRequiredStationLevel(quality) : 0;
         bool stationRequirementKnown = !veiledMasked || recipe == null || KnowsVeiledRecipeStationRequirement(recipe, quality);
         bool stationAvailable = station == null ||
-                                HasNoCraftCost() ||
+                                noCost ||
                                 stationRequirementKnown && currentStation != null && currentStation.m_name == station.m_name && currentStation.GetLevel() >= requiredStationLevel;
         builder
             .Append("|station:")
@@ -732,7 +745,7 @@ public sealed partial class InventorySlotsPlugin
     {
         if (CraftingUi.TooltipRecipeOverlay != null &&
             !IsUnityNull(CraftingUi.TooltipRecipeOverlay) &&
-            CraftingUi.TooltipRecipeOverlay!.parent == parent)
+            CraftingUi.TooltipRecipeOverlay!.IsChildOf(parent))
         {
             return CraftingUi.TooltipRecipeOverlay;
         }
@@ -785,14 +798,14 @@ public sealed partial class InventorySlotsPlugin
         HideCraftingGemIconRow(ref CraftingUi.TooltipGemIconRow);
     }
 
-    private static void ConfigureCraftingTooltipRecipeRow(RectTransform owner, InventoryGui.RecipeDataPair pair, Vector2 bottomLeft, float slotSize, float gap, bool enableSlotTooltips = true)
+    private static float ConfigureCraftingTooltipRecipeRow(RectTransform owner, InventoryGui.RecipeDataPair pair, Vector2 bottomLeft, float slotSize, float gap, bool enableSlotTooltips = true)
     {
         RectTransform row = EnsureCraftingTooltipRecipeRow(owner);
         row.anchorMin = Vector2.zero;
         row.anchorMax = Vector2.zero;
         row.pivot = Vector2.zero;
         row.anchoredPosition = bottomLeft;
-        row.sizeDelta = new Vector2(CraftingTooltipRecipeSlotCount * slotSize + (CraftingTooltipRecipeSlotCount - 1) * gap, slotSize);
+        float gridWidth = CraftingTooltipRecipeSlotCount * slotSize + CraftingTooltipMaterialColumns * gap;
         row.localScale = Vector3.one;
         row.localRotation = Quaternion.identity;
         row.gameObject.SetActive(true);
@@ -800,34 +813,34 @@ public sealed partial class InventorySlotsPlugin
         if (IsPathOfValheimanSalvageTab(InventoryGui.instance) && pair.ItemData != null)
         {
             ConfigurePathOfValheimanReturnRow(row, pair, slotSize, gap, enableSlotTooltips);
-            return;
+            HideUnusedCraftingTooltipRecipeSlots(row, CraftingTooltipRecipeSlotCount);
+            row.sizeDelta = new Vector2(gridWidth, slotSize);
+            return slotSize;
         }
 
         Recipe? recipe = pair.Recipe;
         int quality = pair.ItemData == null ? 1 : pair.ItemData.m_quality + 1;
         bool veiledMasked = IsVeiledRecipeMasked(pair);
+        bool noCost = HasNoCraftCost();
         CraftingStation? currentStation = Player.m_localPlayer != null ? Player.m_localPlayer.GetCurrentCraftingStation() : null;
-        for (int i = 0; i < CraftingTooltipRecipeSlotCount - 1; i++)
+        int materialCount = 0;
+        foreach (Requirement requirement in recipe?.m_resources ?? Array.Empty<Requirement>())
         {
-            int slot = i;
-            RectTransform slotRect = EnsureCraftingTooltipRecipeSlot(row, slot);
-            slotRect.anchoredPosition = new Vector2(slot * (slotSize + gap), 0f);
-            if (!TryGetCraftingTooltipRequirement(recipe, quality, i, currentStation, out Requirement requirement))
-            {
-                ConfigureCraftingTooltipRecipeSlot(row, slot, null, "", available: true, slotSize, "", enableSlotTooltips);
-                continue;
-            }
+            int required = GetCraftingTooltipRequirementAmount(requirement, quality, currentStation);
+            if (required <= 0) continue;
 
-            int required = requirement.GetAmount(quality);
-            int available = GetAvailableCraftingRequirementAmount(requirement, recipe);
+            // The fifth cell belongs to the station even when the materials wrap.
+            int slot = materialCount < CraftingTooltipMaterialColumns ? materialCount : materialCount + 1;
+            materialCount++;
             bool requirementKnown = !veiledMasked || IsVeiledRecipeRequirementKnown(requirement);
+            int available = requirementKnown ? GetAvailableCraftingRequirementAmount(requirement, recipe) : 0;
             string requirementName = requirementKnown ? GetRequirementDisplayName(requirement) : GetVeiledRecipeUnknownNameText();
             ConfigureCraftingTooltipRecipeSlot(
                 row,
                 slot,
                 requirement.m_resItem.m_itemData.GetIcon(),
                 requirementKnown ? $"{available}/{required}" : GetVeiledRecipeUnknownRequirementText(),
-                requirementKnown && (HasNoCraftCost() || available >= required),
+                requirementKnown && (noCost || available >= required),
                 slotSize,
                 requirementName,
                 enableSlotTooltips,
@@ -835,19 +848,21 @@ public sealed partial class InventorySlotsPlugin
                 requirementKnown ? null : Color.white);
         }
 
+        for (int i = materialCount; i < CraftingTooltipMaterialColumns; i++)
+        {
+            ConfigureCraftingTooltipRecipeSlot(row, i, null, "", available: true, slotSize, "", enableSlotTooltips);
+        }
+
         bool refinement = currentStation != null && currentStation.m_upgrader;
         CraftingStation? station = refinement ? currentStation : recipe != null ? recipe.GetRequiredStation(quality) : null;
         int requiredStationLevel = refinement ? 1 : recipe != null ? recipe.GetRequiredStationLevel(quality) : 0;
         bool stationRequirementKnown = !veiledMasked || recipe == null || KnowsVeiledRecipeStationRequirement(recipe, quality);
         bool stationAvailable = station == null ||
-                                HasNoCraftCost() ||
+                                noCost ||
                                 stationRequirementKnown && currentStation != null && currentStation.m_name == station.m_name && currentStation.GetLevel() >= requiredStationLevel;
-        int stationSlot = CraftingTooltipRecipeSlotCount - 1;
-        RectTransform stationSlotRect = EnsureCraftingTooltipRecipeSlot(row, stationSlot);
-        stationSlotRect.anchoredPosition = new Vector2(stationSlot * (slotSize + gap), 0f);
         ConfigureCraftingTooltipRecipeSlot(
             row,
-            stationSlot,
+            CraftingTooltipMaterialColumns,
             station != null ? station.m_icon : null,
             station != null && requiredStationLevel > 0 ? stationRequirementKnown ? requiredStationLevel.ToString() : GetVeiledRecipeUnknownRequirementText() : "",
             available: stationAvailable,
@@ -856,47 +871,41 @@ public sealed partial class InventorySlotsPlugin
             enableSlotTooltips,
             stationRequirementKnown ? null : Color.black,
             stationRequirementKnown ? null : Color.white);
+
+        int rowCount = GetCraftingTooltipRecipeRowCount(materialCount);
+        float height = GetCraftingTooltipRecipeGridHeight(rowCount, slotSize, gap);
+        row.sizeDelta = new Vector2(gridWidth, height);
+        float stride = slotSize + gap;
+        int usedSlots = Mathf.Max(CraftingTooltipMaterialColumns, materialCount) + 1;
+        for (int i = 0; i < usedSlots; i++)
+        {
+            int column = i < CraftingTooltipRecipeSlotCount ? i : (i - 1) % CraftingTooltipMaterialColumns;
+            int rowFromTop = i < CraftingTooltipRecipeSlotCount ? 0 : (i - 1) / CraftingTooltipMaterialColumns;
+            RectTransform cell = (RectTransform)row.GetChild(i);
+            cell.anchoredPosition = new Vector2(column * stride, (rowCount - 1 - rowFromTop) * stride);
+        }
+
+        HideUnusedCraftingTooltipRecipeSlots(row, usedSlots);
+        return height;
     }
 
-    private static bool TryGetCraftingTooltipRequirement(
-        Recipe? recipe,
-        int quality,
-        int index,
-        CraftingStation? currentStation,
-        out Requirement requirement)
+    private static int GetCraftingTooltipRequirementAmount(Requirement? requirement, int quality, CraftingStation? currentStation) =>
+        requirement != null && requirement.m_resItem != null && IsCraftingRequirementActiveForStation(requirement, currentStation)
+            ? requirement.GetAmount(quality)
+            : 0;
+
+    private static int GetCraftingTooltipRecipeRowCount(int materialCount) =>
+        materialCount == 0 ? 1 : 1 + (materialCount - 1) / CraftingTooltipMaterialColumns;
+
+    private static float GetCraftingTooltipRecipeGridHeight(int rowCount, float slotSize, float gap) =>
+        rowCount * slotSize + (rowCount - 1) * gap;
+
+    private static void HideUnusedCraftingTooltipRecipeSlots(RectTransform row, int usedSlots)
     {
-        requirement = null!;
-        if (recipe?.m_resources == null)
+        for (int i = usedSlots; i < row.childCount; i++)
         {
-            return false;
+            row.GetChild(i).gameObject.SetActive(false);
         }
-
-        int visibleIndex = 0;
-        for (int i = 0; i < recipe.m_resources.Length; i++)
-        {
-            Requirement candidate = recipe.m_resources[i];
-            if (candidate == null ||
-                candidate.m_resItem == null ||
-                candidate.GetAmount(quality) <= 0 ||
-                !IsCraftingRequirementActiveForStation(candidate, currentStation))
-            {
-                continue;
-            }
-
-            if (visibleIndex == index)
-            {
-                requirement = candidate;
-                return true;
-            }
-
-            visibleIndex++;
-            if (visibleIndex > index)
-            {
-                return false;
-            }
-        }
-
-        return false;
     }
 
     private static RectTransform EnsureCraftingTooltipRecipeRow(RectTransform owner)
@@ -958,20 +967,17 @@ public sealed partial class InventorySlotsPlugin
 
     private static RectTransform EnsureCraftingTooltipRecipeSlot(RectTransform row, int index)
     {
-        string name = "RecipeSlot" + index;
-        Transform? existing = row.Find(name);
-        RectTransform slot = existing != null ? (RectTransform)existing : new GameObject(name, typeof(RectTransform), typeof(Image)).GetComponent<RectTransform>();
-        if (slot.parent != row)
+        // RecipeRow owns only indexed cells. Keep child order stable for reuse and layout.
+        while (row.childCount <= index)
         {
+            RectTransform slot = new GameObject("RecipeSlot" + row.childCount, typeof(RectTransform), typeof(Image)).GetComponent<RectTransform>();
             slot.SetParent(row, false);
+            slot.anchorMin = Vector2.zero;
+            slot.anchorMax = Vector2.zero;
+            slot.pivot = Vector2.zero;
         }
 
-        slot.anchorMin = Vector2.zero;
-        slot.anchorMax = Vector2.zero;
-        slot.pivot = Vector2.zero;
-        slot.localScale = Vector3.one;
-        slot.localRotation = Quaternion.identity;
-        return slot;
+        return (RectTransform)row.GetChild(index);
     }
 
     private static Image CreateTooltipRecipeSlotImage(RectTransform slot)

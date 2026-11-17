@@ -99,10 +99,15 @@ Slots:
 Groups:
   Melee:
     - sword
+    - dualsword
     - axe
+    - dualaxe
     - club
+    - dualclub
     - knife
+    - dualknife
     - spear
+    - warpike
     - polearm
     - fists
     - shield

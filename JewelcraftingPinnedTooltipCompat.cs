@@ -75,25 +75,6 @@ public sealed partial class InventorySlotsPlugin
         }
     }
 
-    private static void SetCraftingPinnedTooltipTextReservedSpace(RectTransform panel, bool reserveGemRowSpace)
-    {
-        TMP_Text? text = FindPinnedTooltipText(panel);
-        RectTransform? textRect = text != null ? text.rectTransform : null;
-        if (text == null || textRect == null)
-        {
-            return;
-        }
-
-        EnsurePinnedTooltipTextScrollContent(panel, text);
-        text.overflowMode = TextOverflowModes.Overflow;
-        int slot = Array.IndexOf(PinnedTooltips.Crafting.Panels, panel);
-        if (slot >= 0)
-        {
-            float bottomReserved = reserveGemRowSpace ? 124f : 92f;
-            ApplyPinnedTooltipDynamicTextLayout(panel, text, slot, CraftingPinnedTooltipFixedOffset, topReserved: 102f, bottomReserved, maxTextViewportHeight: GetPinnedTooltipMaxTextViewportHeight(panel, 102f, bottomReserved), resetScroll: false);
-        }
-    }
-
     private static void RefreshJewelcraftingPinnedTooltips()
     {
         if (!HasJewelcraftingActive)
@@ -134,12 +115,12 @@ public sealed partial class InventorySlotsPlugin
                 continue;
             }
 
-            bool hasJewelcraftingTooltip = UpdateCraftingJewelcraftingTooltip(panel, pair, ref PinnedTooltips.Crafting.JewelcraftingTooltipRoots[i]);
-            bool hasGemRow = !hasJewelcraftingTooltip &&
-                             PinnedTooltips.Crafting.GemIconRows[i] != null &&
-                             !IsUnityNull(PinnedTooltips.Crafting.GemIconRows[i]) &&
-                             PinnedTooltips.Crafting.GemIconRows[i]!.gameObject.activeSelf;
-            SetCraftingPinnedTooltipTextReservedSpace(panel, hasGemRow);
+            if (IsVeiledRecipeMasked(pair))
+                continue;
+            if (UpdateCraftingJewelcraftingTooltip(panel, pair, ref PinnedTooltips.Crafting.JewelcraftingTooltipRoots[i]))
+                HideCraftingGemIconRow(ref PinnedTooltips.Crafting.GemIconRows[i]);
+            if (PinnedTooltips.Crafting.Texts[i] is { } text)
+                LayoutPinnedCraftingTooltip(panel, text, i, resetScroll: false);
         }
     }
 

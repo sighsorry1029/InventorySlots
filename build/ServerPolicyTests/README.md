@@ -8,3 +8,5 @@ dotnet run --project build/ServerPolicyTests/ServerPolicyTests.csproj -c Debug -
 ```
 
 The host records outgoing messages and delivers version announcements explicitly. It does not load Unity, install Harmony patches, run ServerSync, or simulate Steam/PlayFab transport. Actual network/RPC ordering and mixed-client gameplay still require in-game validation; original-game API/Harmony target checks are run separately on the final mod DLLs.
+
+The InventorySlots variant also exercises appearance command permissions. The host supplies native admin-list snapshots, changes the local platform identity, and delivers server permission replies to check approval, revocation, timeouts, and stale connections.

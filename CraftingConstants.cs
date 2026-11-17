@@ -25,7 +25,6 @@ public sealed partial class InventorySlotsPlugin
     private const string CraftingRequirementHitboxName = "InventorySlots_CraftingRequirementHitbox";
     private const string CraftingRequiredStationHitboxName = "InventorySlots_CraftingRequiredStationHitbox";
     private const string CraftingRecipeGridZoomHintName = "InventorySlots_CraftingRecipeGridZoomHint";
-    private const string CraftingFavoriteBorderName = "InventorySlots_CraftingFavoriteBorder";
     private const string CraftingPinnedTooltipMarkerName = "InventorySlots_CraftingPinnedTooltipMarker";
     private const string CraftingSocketWarningName = "InventorySlots_CraftingSocketWarning";
     private const string CraftingBottomControlsHiddenSignature = "hidden";
@@ -47,7 +46,8 @@ public sealed partial class InventorySlotsPlugin
     private const int CraftingTooltipRecipeSlotCount = 5;
     private const int CraftingQueueMaxCount = 999;
     private static readonly Vector2 CraftingRecipeGridFixedOffset = new(0f, -100f);
-    private static readonly Vector2 CraftingRecipeGridZoomHintFixedOffset = new(265f, -16f);
+    private const float CraftingRecipeGridZoomHintCenterOffsetY = -16f;
+    private const float CraftingRecipeGridZoomHintScrollbarGap = 2f;
     private const float CraftingPanelBottomFixedExtension = 84f;
     private static readonly Vector2 CraftingRecipeScrollbarFixedOffset = new(4f, 0f);
     private static readonly Vector2 CraftingGroupRailFixedOffset = new(-66f, -96f);

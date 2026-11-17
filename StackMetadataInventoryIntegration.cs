@@ -79,7 +79,18 @@ public sealed partial class InventorySlotsPlugin
         // PoV may normalize a legacy stack before comparison. Capture only the
         // normalized metadata, including the exceptional-transfer snapshot.
         if (!PathOfValheimanStackCompatibility.MatchesIdentity(source, source) ||
-            !StackMetadataPolicy.HasMergeMetadata(source.m_customData))
+            !StackMetadataPolicy.HasRegisteredPolicies)
+        {
+            return null;
+        }
+
+        // The registered value can exist only on the destination. Such a transfer
+        // still needs its owner's composer, even when the source dictionary is empty.
+        if (!StackMetadataPolicy.HasMergeMetadata(source.m_customData) &&
+            !(source.m_shared?.m_maxStackSize > 1 && inventory.m_inventory.Exists(existing =>
+                existing?.m_shared != null && existing.m_shared.m_name == source.m_shared.m_name &&
+                existing.m_stack < existing.m_shared.m_maxStackSize &&
+                StackMetadataPolicy.HasMergeMetadata(existing.m_customData))))
         {
             return null;
         }

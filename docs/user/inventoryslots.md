@@ -108,10 +108,11 @@ All paths below are relative to `BepInEx/config`:
 | --- | --- |
 | `sighsorry.InventorySlots.cfg` | Options shown in Configuration Manager. |
 | `InventorySlots/InventorySlots.yml` | Slots, groups, limits, quick-slot rules, and keep-on-death rules. |
-| `InventorySlots/ResourceMap.yml` | Material tiers used for sorting. |
+| `InventorySlots/ResourceMap.yml` | Material tiers used for sorting and appearance prices. |
+| `InventorySlots/Transmog.yml` | Per-prefab appearance availability, discovery, family and cost. Copy entries from `Transmog.reference.yml` in the same folder. |
 | `InventorySlots/ClientState.yml` | Automatically managed local UI state and character-specific favorite memory. |
 
-When InventorySlots is installed on the server, its synchronized settings and the two configuration YAML files are authoritative. Keep `ClientState.yml` local. Invalid configuration YAML or unknown properties leave the last valid configuration active.
+When InventorySlots is installed on the server, its synchronized settings and the three configuration YAML files are authoritative. Keep `ClientState.yml` local. Invalid configuration YAML or unknown properties leave the last valid configuration active.
 
 The current YAML paths above are the ones to edit. Older root-level `InventorySlots.yml`, `InventorySlots.Client.yml`, and inline `resourceMap` settings are not imported; reapply any custom values to the current files.
 
@@ -200,6 +201,12 @@ In **4 - Crafting**, set **Crafting Grid Scroll Mode** and **Crafting List Scrol
 
 Search matches display names, English names, internal/prefab names, and recipe materials. Recipe favorites and upgrade-item favorites are separate; an upgrade favorite belongs to that particular item. Sorting can consider favorites, craftability, resource tier, group, set, and name. Queue up to **999 operations**; each operation still checks materials, available space, inventory limits, and the station.
 
+Grid cells show the localized item name beneath the icon by default. Turn off **Show Crafting Grid Item Names** in **4 - Crafting** for the icon-only layout.
+
+**4 - Crafting → Show Sort Dividers** controls the thin green lines between tiers or groups in crafting lists, crafting grids and the Appearance grid. It defaults to **On** for each client. Green lines appear between non-favorites and stop where a neighboring favorite's outline begins. Applied looks appear together without dividers.
+
+**4 - Crafting → Merge Favorite Outlines** defaults to **On**. Favorites that share an edge in a crafting list, crafting grid or the Appearance grid share a yellow outline. Set it to **Off** to outline each favorite individually. Upgrade favorites also use yellow.
+
 Craft, Upgrade, Jewelcrafting's Socket, Recycle N Reclaim's Reclaim, and PoV's Salvage tabs support both views and scroll settings. In List, Socket warnings and Reclaim status messages appear above the item description; material costs, returned-item icons, and action buttons stay below. Other external tabs such as VNEI retain their own layouts and scrolling.
 
 Hover tooltips can scroll, and up to three pinned tooltips can compare gear, meals, potions, or recipes. List recipes can still be pinned with the configured pin key. Upgrade tooltips highlight changed values in yellow. **5 - Tooltips & Chat** controls tooltip opacity and pinned-panel options; **8 - Keyboard & Mouse** contains the bindings.
@@ -209,6 +216,8 @@ Hover tooltips can scroll, and up to three pinned tooltips can compare gear, mea
 ### Sort tiers
 
 Crafting and inventory/container sorting have separate client sort preferences. `TierThenGroup` sorts by resource tier first; `GroupThenTier` sorts by group first. Crafting controls are on its panel, while inventory/container settings are under **3 - Inventory & Containers**.
+
+Crafting and Appearance use the same equipment family order. With the default Melee order, one-handed axes, battleaxes and dual axes appear together in that order. Shields follow buckler, shield and tower shield order. Crafting uses the recipe item's own equipment type, skill and wielding style. A family override in `Transmog.yml` applies only to Appearance. An `axe` or `shield` rule in `InventorySlots.yml` still matches its full group.
 
 `InventorySlots/ResourceMap.yml` maps tier names to materials. Order runs **top to bottom**; the first tier listing a duplicate material wins. These tiers affect sorting, not crafting costs or unlocks.
 
@@ -222,6 +231,89 @@ BlackForest:
 ```
 
 Existing files are preserved during updates. Merge needed entries into your existing map while retaining custom entries and tier order; do not alphabetize its sections. YAML changes reload and synchronize, refreshing crafting views and taking effect for inventory/chests on their next sort. Invalid YAML keeps the last valid map.
+
+## Appearance and Stats
+
+Open the inventory and select **Appearance** beside **Crafting** and **Stats**. With the Path of Valheiman integration active, **Skills** opens its gem page directly, and **Stats** also offers PoV Stats. The gallery shows looks for your worn equipment and drawn or sheathed weapons. Melee includes shields, pickaxes and compatible one- and two-handed weapons. Warfare warpikes, ordinary spears, battleaxes, dual axes, dual swords, dual knives and dual clubs each remember their own appearance. Crafting sorts the paired weapons beside their respective weapon families and warpikes beside spears. Your equipped weapon determines mining, attacks, ammunition and spells.
+
+Throwing a spear carries its look into flight. In Action mode you can throw it with a temporary look and see that look yourself. Other players see your registered look or the original spear according to their **Other players’ originals** setting. The equipped spear supplies the damage, trail and item you pick up after it lands.
+
+Each family in `Transmog.reference.yml` has one registration per character. Weapons use their equipment type, weapon skill and wielding style to determine their family. The default allows compatible looks within that family. Under **10 - Transmog**, a server can enable **Allow Cross-Family Melee Looks** to allow compatible melee weapons with the same equipped item type to exchange looks. For example, choosing a greatsword look for a pair of dual axes uses the `dualaxe` registration and keeps the equipped axe attacks. When a look needs a different back attachment or lacks a stowed model, the equipped weapon can keep its original look on the back. Returning to the default policy displays the original weapon for a blocked combination and preserves its paid registration for later.
+
+| Equipment | Appearance families |
+| --- | --- |
+| Axes | `axe` (one-handed), `battleaxe` (two-handed), `dualaxe` (paired) |
+| Clubs and hammers | `club` (one-handed), `sledge` (two-handed), `dualclub` (paired) |
+| Swords | `sword` (one-handed), `greatsword` (two-handed), `dualsword` (paired) |
+| Shields | `towershield` (base parry multiplier ≤ 1), `shield` (> 1 through 2), `buckler` (> 2) |
+
+By default, shields exchange looks within their assigned subtype. With **Allow Cross-Family Melee Looks** on, bucklers, standard shields and tower shields can use each other's looks. A buckler wearing a tower shield look keeps its block and parry stats and uses the buckler registration. Its painted pattern carries over when the new look supports it. Use `auto` to follow the prefab's base parry multiplier, or set its shield family in `Transmog.yml`. An explicit `shield` assigns the standard-shield family.
+
+Warfare's `DualAxeDemonic_TW` and `DualScytheBloodthirst_TW` share the dual-axe family, including its single registration. Their paired looks are available with **Allow Cross-Family Melee Looks** off when the held models are compatible. Click a look to preview it on your equipped weapon. When the look fits several equipped items, choose the intended item from the icons beside **Transmog**. The cost is charged when you confirm.
+
+ValheimArmory’s generated dual swords and dual clubs change both hand models together. Its dual swords can also use compatible Warfare dual sword looks. Ranged includes bows and crossbows. Magic includes compatible elemental and blood magic weapons. Left-hand blood magic focuses such as the vanilla Dead Raiser and Wizardry’s Tarmancer can exchange looks. When their back attachments differ, drawing the weapon shows the selected appearance and sheathing it shows the equipped item's usual stowed appearance.
+
+Equipment includes helmets, chest pieces, leg pieces, capes and the base Utility and Trinket slots. Accessories can use acquired looks from their own slot that have a wearable model. Click a cape look and then a trinket look to preview both. Taking off a piece removes its candidates and its preview.
+
+Use the left rail to filter by **Favorites**, **Melee**, **Ranged**, **Magic** or **Equipment**. Equipment categories appear when you have a matching item equipped. Click the active filter again to return to all compatible looks. Applied looks always appear first in equipment group order. The **Tier / Group** setting sorts the remaining favorites, acquired looks and undiscovered silhouettes within their sections. In **Tier** mode, pieces of the same armor set and tier appear together in helmet, chest, legs and cape order. Search by localized name, English name or prefab ID to find an acquired appearance among the filtered results.
+
+Hold the configured favorite modifier and click a look to toggle its bookmark. To clear all appearance bookmarks for this character, hover over the Favorites icon and use **Clear Crafting Favorites Key** (default middle mouse). This includes bookmarks for gear you have taken off. Crafting and upgrade bookmarks are stored independently.
+
+The footer shows the equipped item and the chosen look beside **Transmog**, followed by the amount you have and the amount required for each ingredient or coin payment. Costs with more than four ingredients cycle through the four slots. Hover over **Transmog** to see all the ingredients together. **Original** previews the last selected piece's own appearance. Armor, capes and base accessories also have a **Hidden** choice. When a piece has a saved hidden appearance, its crossed-eye tile appears among the applied looks so you can select the piece and restore it.
+
+**All original** previews all your equipped originals, including sheathed weapons and hidden armor. Choose **Restore all originals** to apply them for free. **Other players' originals** is a separate client preference. Turn it on to see original equipment on other players who share that information through InventorySlots. The preference also applies after you close the inventory.
+
+The gallery keeps the expanded panel height even when opened from VNEI or another crafting tab. Under **4 - Crafting**, **Appearance Grid Scroll Mode** controls the wheel over the gallery or its scrollbar. **Row** moves one row per step by default. **Page** moves the number of rows visible at the current zoom. Hold **Alt** and roll up for larger icons or down for smaller ones. Crafting and Appearance share the 4×4 to 8×8 size, the `Crafting Recipe Grid Zoom Modifier` binding and the `Show Crafting Recipe Grid Zoom Hint` setting.
+
+In the empty area around the character, drag with the left mouse button to orbit and roll the wheel to zoom. Zoom stops before the game would hide the character. A higher viewing angle can allow a closer look. While the preview is visible, **W** moves away from the camera, **S** toward it, and **A/D** left or right across the screen. This also works after you release the mouse. Switching tabs or closing the inventory restores normal movement controls.
+
+Picking another look for a slot replaces that slot's preview. Other pieces keep their previews while you browse. **Transmog** applies the last selected item's look. **Cancel preview** discards all pending previews and shows each piece with its last applied look. The button stays visible and becomes available when there is a preview or a pending target choice to cancel. Closing the editor or switching tabs also discards the remaining previews.
+
+The mode button displays the current controls. In **Editing mode**, drag with the left mouse button to orbit. Click the button to enter **Action mode**, then move the pointer into the empty space around your character to attack, block or dodge. A keyboard jump also works with the pointer over the inventory or gallery. If you bind Jump to a mouse button, use it in the same empty space as an attack. Attacks can hit targets and use the weapon you have equipped. The inventory and gallery stay open, so you can change a look between swings. The camera keeps its angle, and the wheel still zooms. Click **Action mode** to return to editing. **Tab** or **Esc** closes the inventory and ends the preview. Gamepad input stays with inventory navigation.
+
+Under **10 - Transmog**, **Require Appearance Discovery** defaults to **On**. Once a piece enters your inventory, your character remembers its appearance even after you give it away. Turn this setting off to make eligible looks available immediately at their usual price. A prefab's second flag in `Transmog.yml` overrides this setting in either direction. The host regenerates `Transmog.reference.yml` with the effective flag. Copying a row into `Transmog.yml` makes that flag explicit.
+
+**Discover Appearances From Open Containers** defaults to **On**. Opening a container discovers the equipment inside, including equipment added while it is open. Hover previews and nearby storage searches do not grant discoveries. Opening a container and carrying the item both add the same prefab to your character's permanent discovery history. Turning the container option off stops future discoveries through containers. Both settings sync from the server.
+
+Existing characters can also use looks identified by their item pickup statistics when a shared name identifies one prefab. Previewing a look, restoring the original look and hiding armor or accessories are free.
+
+Hosts and server admins can grant appearances to their own character from the console. Use `inventoryslots_appearance learn HelmetBronze` for one supported prefab or `inventoryslots_appearance learn all` for the current catalog. Use `unlearn` with the same arguments to remove admin grants. Equipment you acquired, including during testing, and looks you already paid to apply are preserved.
+
+On servers with the appearance command installed, run the command again when prompted to confirm admin access. On vanilla servers, InventorySlots uses the admin list received for the current connection. Membership changes take effect when the server sends a new list or you reconnect.
+
+For example, you can give a bronze axe, a battleaxe and a pair of dual axes three independent looks. Equipping an iron axe or previewing a look on it keeps the bronze axe's registration. Confirming a new look on the iron axe replaces the bronze axe's registration. Every copy of the registered prefab uses the chosen appearance, including upgraded copies. The equipped item determines attack and block properties. Giving it to someone else leaves their character's registrations in control.
+
+Applying another combination in the same slot or weapon family replaces its registration. Hover over **Transmog** to see which other equipment will lose its registered look when you apply the replacement. **Hidden** follows the same rule for the selected armor or accessory slot. Choosing **Original look** on the registered equipment clears its registration.
+
+The server's **10 - Transmog → Cost Mode** defaults to **Materials** for new configurations. Existing configurations keep their saved mode. Previewing a look, choosing **Original** or **Hidden**, and restoring **All original** are free in every mode.
+
+**Free** applies any eligible look without payment. **PoV** charges one **Rune of Guise** (`PT_RuneOfGuise`) from the character's inventory each time they apply another item's look. If the rune is unavailable in the world, that change is blocked. Both modes keep the availability, discovery and family rules in `Transmog.yml` and ignore its per-prefab costs.
+
+**Coins** prices looks by tier. Appearance uses the highest ResourceMap tier among the equipment itself and the base ingredients of its first enabled recipe, including an enabled upgrade-only recipe. Equipment with no mapped tier from either source is unclassified. **Unclassified Coins** defaults to **50** and supplies the price for appearances with no mapped tier or no price for their tier.
+
+**Materials** first uses any explicit material price in `Transmog.yml`. Otherwise it uses the chosen appearance's enabled crafting recipe. If the appearance has no enabled crafting recipe, an enabled upgrade-only recipe can supply its quality-one base ingredients. The reference file marks these prices with `upgrade-only base materials`. Ingredients needed only from quality two onward do not count. When the selected recipes are missing, offer a choice of ingredients or have no single eligible material cost, the configured coin price applies.
+
+**Recipe Cost Percent** defaults to 10%. The cost adds up duplicate ingredients, divides by recipe output, applies the percentage, then rounds each remaining ingredient up. For example, a recipe that makes two items from 25 iron costs two iron per appearance at 10%. Automatic pricing skips dedicated upgrade resources, equipment, trophies and prefab names matching `Mold*` or `*_mold`. If every ingredient is excluded, the appearance uses its coin price. At 0%, a recipe with eligible ingredients is free.
+
+**Appearance Recipe Material Blacklist** is a server setting for additional prefab names to skip during automatic pricing. It defaults to empty. Separate entries with commas, semicolons or line breaks. Matching ignores case and covers the whole prefab name. For example, `Iron, Simple_*_Socket` skips iron and matching socket items. A material price written in `Transmog.yml` specifies the final quantities and can include trophies, molds and items on this list. Equipment, including tools, weapons, armor and accessories, cannot be used as payment.
+
+After the host or dedicated server loads the world, copy the rows you want to change from `BepInEx/config/InventorySlots/Transmog.reference.yml` into `Transmog.yml` in the same folder. In Free or PoV mode, the header gives the fixed cost and each row contains only its availability, discovery and family settings. The reference lists Melee, Ranged, Magic and Equipment in that order, using the world's subgroup order within each section. Each family lists lower tiers first and items with no assigned tier last. Within a tier, entries are sorted by prefab ID. Unsupported equipment appears at the end of the file.
+
+Each row starts with three required values in order. They specify whether other equipment may use this look, whether the character must discover it, and its family. Write the flags as lowercase `true` or `false`. Equipment whose look is disabled can still wear an allowed look and be restored to its original appearance. Setting the second flag to `false` opens the look immediately at its configured price.
+
+```yaml
+DualAxeDemonic_TW: true, true, dualaxe, Iron:3, SurtlingCore:2, Bloodbag:2
+HelmetBronze: true, false, auto, TrophyDeer:1, coins=25
+SwordCheat: false, true, sword
+```
+
+The first flag defaults to `true` for ordinary equipment, including DLC gear. It defaults to `false` for prefab IDs beginning with uppercase `FW_` or `SP_` and the exact IDs `ShieldKnight`, `ShieldIronSquare`, `CapeTest`, `PickaxeStone`, `SledgeCheat`, `SwordCheat`, `IceShoes` and `IceSkates`. The second flag follows **Require Appearance Discovery**, with four exceptions. `SwordIronFire`, `TankardOdin`, `HelmetOdin` and `CapeOdin` default to `true, false`, so their looks can be applied at the usual price without a prior pickup. A `Transmog.yml` entry can override either flag for any of these prefabs. A previously paid registration resumes when its look is enabled again.
+
+Omitting costs keeps recipe pricing. `auto` keeps automatic family detection. `free` sets a zero material cost. `coins=25` sets the price for Coins mode and the fallback in Materials mode. To require Coins as an ingredient, write `Coins:25`. For existing family-first rules, insert both flags before the family or copy the corresponding new reference row.
+
+Stats shows the local character's resources, carry weight, armor, weapon damage range, ammunition, block armor, damage resistances and active status effects. The damage range uses current skill and compatible ammunition. Actual hits also depend on the attack and target.
+
+Under **3 - Inventory & Containers**, turn off **Show Stats Tab** to hide Stats on your client, including the PoV Stats page. The setting defaults to **On**. If Crafting is the only available page, the top navigation disappears and the crafting panel stays open. When PoV Skills is available, its button stays beside Crafting.
 
 ## Container preview
 

@@ -70,6 +70,32 @@ internal static partial class Program
             return ((IEnumerable<CodeInstruction>)refinementTranspiler.Invoke(null, new object[] { code, generator })!).ToList();
         }
         var craftingInput = ReadStraightLineBody(crafting);
+        var quantityTranspiler = mod.GetType("InventorySlots.InventoryGuiCraftingQuantityCommitPatch", true)!
+            .GetMethod("Transpiler", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var refresh = crafting.DeclaringType!.GetMethod("UpdateCraftingPanel", BindingFlags.Instance | BindingFlags.NonPublic,
+            null, new[] { typeof(bool) }, null)!;
+        var observer = mod.GetType("InventorySlots.InventorySlotsPlugin", true)!.GetMethod("ObserveSuccessfulCraft",
+            BindingFlags.Static | BindingFlags.NonPublic, null, new[] { crafting.DeclaringType }, null)!;
+        List<CodeInstruction> PatchQuantity(List<CodeInstruction> code) =>
+            ((IEnumerable<CodeInstruction>)quantityTranspiler.Invoke(null, new object[] { code })!).ToList();
+        bool SameBody(List<CodeInstruction> a, List<CodeInstruction> b) =>
+            a.Count == b.Count && a.Zip(b).All(pair => pair.First.opcode == pair.Second.opcode &&
+                Equals(pair.First.operand, pair.Second.operand) && pair.First.labels.SequenceEqual(pair.Second.labels) &&
+                pair.First.blocks.SequenceEqual(pair.Second.blocks));
+        var quantityInput = ReadStraightLineBody(crafting, new DynamicMethod("CraftLabels", typeof(void), Type.EmptyTypes).GetILGenerator());
+        var quantityResult = PatchQuantity(quantityInput.Select(i => new CodeInstruction(i)).ToList());
+        int refreshIndex = quantityResult.FindIndex(i => i.Calls(refresh));
+        Check(refreshIndex >= 2 && quantityResult.Count(i => i.Calls(refresh)) == 1 &&
+              quantityResult.Count(i => i.Calls(observer)) == 1 && quantityResult[refreshIndex - 2].opcode == OpCodes.Ldarg_0 &&
+              quantityResult[refreshIndex - 1].Calls(observer),
+            "exactly one quantity commit passes the crafting GUI immediately before vanilla refreshes a successful craft");
+        var successEntry = quantityResult[refreshIndex - 4];
+        Check(successEntry.opcode == OpCodes.Ldarg_0 && quantityResult[refreshIndex - 3].opcode == OpCodes.Ldc_I4_0 &&
+              quantityResult.Take(refreshIndex - 4).Any(i => i.operand is Label destination && successEntry.labels.Contains(destination)),
+            "native jumps past cost consumption still enter the quantity commit before the refresh");
+        quantityResult.RemoveRange(refreshIndex - 2, 2);
+        Check(SameBody(quantityInput, quantityResult),
+            "all vanilla crafting instructions and branch destinations survive quantity tracking");
         var craftingResult = PatchRefinement(craftingInput);
         Check((bool)ready.GetValue(null)!, "original refinement branch layout is recognized");
         Check(Calls(craftingResult, "ObserveRefinementOutcome") == 3, "success, downgrade and destruction are observed once each");
@@ -109,7 +135,7 @@ internal static partial class Program
             (a, b) => a.opcode == b.opcode && Equals(a.operand, b.operand)).All(same => same),
             "native Ctrl+F1 toggle, capture field, menu/radial branches and cursor API calls are preserved");
         int autoPickupChecks = CheckAutoPickup(game, mod, args.Length == 4 ? Assembly.LoadFrom(Path.GetFullPath(args[3])) : null);
-        Console.WriteLine($"{17 + autoPickupChecks} checks passed using original game IL and isolated pickup predicates. No Unity initialization or game session was executed.");
+        Console.WriteLine($"{20 + autoPickupChecks} checks passed using original game IL and isolated pickup predicates. No Unity initialization or game session was executed.");
         return 0;
     }
 

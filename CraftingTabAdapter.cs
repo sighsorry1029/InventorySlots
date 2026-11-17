@@ -39,12 +39,14 @@ public sealed partial class InventorySlotsPlugin
             return new CraftingTabAdapterState(CraftingTabAdapterKind.RecycleNReclaim);
         }
 
-        if (HasActiveForeignCraftingTab(gui) || !gui.InCraftTab() && !gui.InUpradeTab())
+        if (HasActiveForeignCraftingTab(gui))
         {
             return new CraftingTabAdapterState(CraftingTabAdapterKind.Foreign);
         }
 
-        return new CraftingTabAdapterState(CraftingTabAdapterKind.Vanilla);
+        if (gui.InCraftTab()) return new CraftingTabAdapterState(CraftingTabAdapterKind.Vanilla);
+        if (gui.InUpradeTab()) return new CraftingTabAdapterState(CraftingTabAdapterKind.Vanilla, isUpgradeTab: true);
+        return new CraftingTabAdapterState(CraftingTabAdapterKind.Foreign);
     }
 
     private static void UpdateCraftingTabAdapterSuppression(InventoryGui gui, bool shouldSuppress, CraftingTabAdapterState adapter)
@@ -129,7 +131,8 @@ public sealed partial class InventorySlotsPlugin
             CraftingTabAdapterKind.JewelcraftingSocket => pair.ItemData != null,
             CraftingTabAdapterKind.PathOfValheimanSalvage => pair.ItemData != null && RecipeMatchesCraftingSearch(pair),
             CraftingTabAdapterKind.RecycleNReclaim => ShouldIncludeRecycleNReclaimRecipeInView(pair),
-            CraftingTabAdapterKind.Vanilla => RecipeMatchesSelectedCraftingGroup(pair) && RecipeMatchesCraftingSearch(pair),
+            CraftingTabAdapterKind.Vanilla => adapter.MatchesVanillaRecipeKind(pair.ItemData != null) &&
+                                               RecipeMatchesSelectedCraftingGroup(pair) && RecipeMatchesCraftingSearch(pair),
             _ => false
         };
     }
@@ -162,14 +165,6 @@ public sealed partial class InventorySlotsPlugin
             mode);
     }
 
-    private static bool IsCraftingRecipeActionAvailable(InventoryGui? gui, InventoryGui.RecipeDataPair pair)
-    {
-        return IsCraftingRecipeActionAvailable(gui, pair, originalIndex: -1);
-    }
-
-    private static bool IsCraftingRecipeActionAvailable(InventoryGui? gui, InventoryGui.RecipeDataPair pair, int originalIndex) =>
-        IsCraftingRecipeActionAvailable(pair, originalIndex, GetCraftingTabAdapterState(gui));
-
     private static bool IsCraftingRecipeActionAvailable(InventoryGui.RecipeDataPair pair, int originalIndex, CraftingTabAdapterState adapter)
     {
         if (IsVeiledRecipeMasked(pair))
@@ -187,7 +182,8 @@ public sealed partial class InventorySlotsPlugin
         };
     }
 
-    private static string GetCraftingRecipeDisplayName(InventoryGui.RecipeDataPair pair)
+    private static string GetCraftingRecipeDisplayName(InventoryGui.RecipeDataPair pair, bool includeAmount = true,
+        CraftingTabAdapterState? adapter = null)
     {
         if (pair.Recipe == null || pair.Recipe.m_item == null)
         {
@@ -199,19 +195,17 @@ public sealed partial class InventorySlotsPlugin
             return GetVeiledRecipeUnknownNameText();
         }
 
-        CraftingTabAdapterState adapter = GetCraftingTabAdapterState(InventoryGui.instance);
-        if ((adapter.IsRecycleNReclaim || adapter.IsPathOfValheimanSalvage) && pair.ItemData != null)
+        var item = pair.Recipe.m_item.m_itemData;
+        int amount = pair.Recipe.m_amount;
+        CraftingTabAdapterState activeTab = adapter ?? GetCraftingTabAdapterState(InventoryGui.instance);
+        if ((activeTab.IsRecycleNReclaim || activeTab.IsPathOfValheimanSalvage) && pair.ItemData != null)
         {
-            return GetRecycleNReclaimRecipeDisplayName(pair);
+            item = pair.ItemData;
+            amount = item.m_shared.m_maxStackSize > 1 ? item.m_stack : 1;
         }
 
-        string text = Localization.instance.Localize(pair.Recipe.m_item.m_itemData.m_shared.m_name);
-        if (pair.Recipe.m_amount > 1)
-        {
-            text += $" x{pair.Recipe.m_amount}";
-        }
-
-        return text;
+        string name = Localization.instance.Localize(item.m_shared.m_name);
+        return includeAmount && amount > 1 ? $"{name} x{amount}" : name;
     }
 
     private static string GetCraftingRecipeTooltip(InventoryGui.RecipeDataPair pair)

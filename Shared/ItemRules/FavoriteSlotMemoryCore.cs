@@ -32,27 +32,16 @@ internal static class FavoriteSlotMemoryCore
     }
 
     internal static bool TrySelect<T>(IReadOnlyList<T> orderedFavorites, IReadOnlyDictionary<T, string> memory,
-        string prefab, bool hasExistingFavorite, Func<T, bool> canUseEmptyCell, out T cell) where T : notnull
+        string prefab, Func<T, bool> canUseEmptyCell, out T cell) where T : notnull
     {
-        bool hasRememberedCell = false;
         foreach (T candidate in orderedFavorites)
         {
             if (!memory.TryGetValue(candidate, out string? remembered) ||
                 !string.Equals(remembered, prefab, StringComparison.Ordinal)) continue;
-            hasRememberedCell = true;
             if (!canUseEmptyCell(candidate)) continue;
             cell = candidate;
             return true;
         }
-        // A full/locked/occupied original slot must not cause a replacement in
-        // some other slot. Unavailable items reserve their remembered slots too.
-        if (!hasRememberedCell && !hasExistingFavorite)
-            foreach (T candidate in orderedFavorites)
-                if (!memory.ContainsKey(candidate) && canUseEmptyCell(candidate))
-                {
-                    cell = candidate;
-                    return true;
-                }
         cell = default!;
         return false;
     }

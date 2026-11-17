@@ -61,6 +61,7 @@ public sealed partial class InventorySlotsPlugin
             return;
         }
 
+        ResetNativeContainerAppearanceDiscovery();
         RestoreContainerPreviewUi();
         ClearContainerPreviewState(clearHover: true);
         _containerPreviewRealGuiVisible = false;

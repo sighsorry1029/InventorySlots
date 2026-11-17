@@ -27,6 +27,12 @@ public sealed partial class InventorySlotsPlugin
         private ConfigEntryBase? _resourceStringConfig;
         private ConfigEntryBase? _flashColorConfig;
         private ConfigEntryBase? _unFlashColorConfig;
+        private readonly FieldInfo? _vanillaContainer;
+        private readonly MethodInfo? _vanillaInventory;
+        private readonly MethodInfo? _hasAccess;
+        private readonly MethodInfo? _craftyContainer;
+        private readonly MethodInfo? _pullModeAllows;
+        private bool _warnedAppearanceContract;
 
         private AzuCraftyBoxesApi(
             MethodInfo getNearbyContainersMethod,
@@ -46,7 +52,64 @@ public sealed partial class InventorySlotsPlugin
             _resourceStringField = resourceStringField;
             _flashColorField = flashColorField;
             _unFlashColorField = unFlashColorField;
+            Assembly assembly = getNearbyContainersMethod.Module.Assembly;
+            Type? vanilla = assembly.GetType("AzuCraftyBoxes.IContainers.VanillaContainer");
+            // The primary-constructor field name is compiler generated. Accept only
+            // the verified wrapper with a single backing game Container.
+            var fields = vanilla?.GetFields(BindingFlags.DeclaredOnly | BindingFlags.Instance |
+                BindingFlags.Public | BindingFlags.NonPublic).Where(f => f.FieldType == typeof(Container)).ToArray();
+            if (fields is { Length: 1 }) _vanillaContainer = fields[0];
+            var getInventory = vanilla?.GetMethod("GetInventory", BindingFlags.DeclaredOnly | BindingFlags.Public |
+                BindingFlags.Instance, null, Type.EmptyTypes, null);
+            if (getInventory?.ReturnType == typeof(Inventory)) _vanillaInventory = getInventory;
+            _hasAccess = Policy("AzuCraftyBoxes.Util.Functions.MiscFunctions", "HasAccessToContainer", typeof(Container));
+            _craftyContainer = Policy("AzuCraftyBoxes.Patches.ContainerExtensions", "IsCraftyContainer", typeof(Container));
+            _pullModeAllows = Policy("AzuCraftyBoxes.Patches.CraftyToggle", "PullModeAllows", typeof(ZNetView));
+
+            MethodInfo? Policy(string type, string name, Type argument)
+            {
+                var method = assembly.GetType(type)?.GetMethod(name, BindingFlags.Static | BindingFlags.Public |
+                    BindingFlags.NonPublic, null, new[] { argument }, null);
+                return method?.ReturnType == typeof(bool) ? method : null;
+            }
         }
+
+        public bool TryGetAppearancePullPolicy(out float range, out bool leaveOne)
+        {
+            range = 0f;
+            leaveOne = false;
+            if (_vanillaContainer == null || _vanillaInventory == null || _hasAccess == null || _craftyContainer == null ||
+                _pullModeAllows == null || _shouldPreventMethod?.ReturnType != typeof(bool) ||
+                _rangeField == null || _leaveOneField == null)
+            {
+                if (!_warnedAppearanceContract)
+                {
+                    _warnedAppearanceContract = true;
+                    Log.LogWarning("Appearance chest materials unavailable: AzuCraftyBoxes vanilla container or pulling policy has changed.");
+                }
+                return false;
+            }
+            if (_shouldPreventMethod.Invoke(null, null) is not false ||
+                GetCachedConfigEntryValue(_rangeField, ref _rangeConfig) is not float configured ||
+                !(configured >= 0f) || float.IsInfinity(configured)) return false;
+            string? leave = GetCachedConfigEntryValue(_leaveOneField, ref _leaveOneConfig)?.ToString();
+            if (leave is not ("On" or "Off" or "True" or "False")) return false;
+            range = configured;
+            leaveOne = leave is "On" or "True";
+            return true;
+        }
+
+        public Container? GetAppearanceChest(object? wrapper)
+        {
+            if (wrapper == null || wrapper.GetType() != _vanillaContainer!.DeclaringType ||
+                _vanillaContainer.GetValue(wrapper) is not Container chest || chest == null) return null;
+            return ReferenceEquals(_vanillaInventory!.Invoke(wrapper, null), chest.GetInventory()) ? chest : null;
+        }
+
+        public bool AllowsAppearanceChest(Container chest, ZNetView view) =>
+            _craftyContainer!.Invoke(null, new object[] { chest }) is true &&
+            _pullModeAllows!.Invoke(null, new object[] { view }) is true &&
+            _hasAccess!.Invoke(null, new object[] { chest }) is true;
 
         public static bool TryCreate(Assembly assembly, out AzuCraftyBoxesApi? api, out string detail)
         {

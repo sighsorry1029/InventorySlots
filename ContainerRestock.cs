@@ -18,7 +18,7 @@ public sealed partial class InventorySlotsPlugin
     private static void RefreshRestockTargetStackLimits()
     {
         InventoryDefinitions.RestockTargetStackLimits = RestockTargetLimitCore.Parse(
-            _restockTargetStackLimitsConfig?.Value, out _emptyFavoriteRestockKeys);
+            _restockTargetStackLimitsConfig?.Value, out _emptyFavoriteRestockKeys, out _invalidRestockTargetKeys);
     }
 
     private static void RestockFromCurrentContainer(Player? player)
@@ -222,17 +222,17 @@ public sealed partial class InventorySlotsPlugin
             : RestockTargetLimitCore.ResolveTargetStackLimit(
                 InventoryDefinitions.RestockTargetStackLimits,
                 GetRestockTargetLookupTokens(item),
-                item.m_shared.m_maxStackSize);
+                item.m_shared.m_maxStackSize, _defaultRestockPercent?.Value ?? 50);
     }
 
-    private static IEnumerable<string?> GetRestockTargetLookupTokens(ItemData item)
+    private static IEnumerable<string?> GetRestockTargetLookupTokens(ItemData item, string? prefabName = null)
     {
         if (item == null)
         {
             yield break;
         }
 
-        yield return GetItemPrefabName(item);
+        yield return prefabName ?? GetItemPrefabName(item);
         string sharedName = item.m_shared?.m_name ?? "";
         yield return sharedName;
         if (Localization.instance != null && !string.IsNullOrWhiteSpace(sharedName))

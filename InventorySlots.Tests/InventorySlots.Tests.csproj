@@ -34,6 +34,8 @@
     <Compile Include="..\RestockTargetLimitCore.cs" Link="RestockTargetLimitCore.cs" />
     <Compile Include="..\InventoryActions\RestockTargetLimitCore.cs" Link="InventoryActions\RestockTargetLimitCore.cs" />
     <Compile Include="..\SimpleTooltipOwnershipCore.cs" Link="SimpleTooltipOwnershipCore.cs" />
+    <Compile Include="..\SortBoundaryGeometry.cs" Link="SortBoundaryGeometry.cs" />
+    <Compile Include="..\FavoriteOutlineGeometry.cs" Link="FavoriteOutlineGeometry.cs" />
     <Compile Include="..\SortKeyComparerCore.cs" Link="SortKeyComparerCore.cs" />
     <Compile Include="..\SortKeyModels.cs" Link="SortKeyModels.cs" />
     <Compile Include="..\StackMetadataPolicy.cs" Link="StackMetadataPolicy.cs" />

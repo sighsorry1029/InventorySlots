@@ -225,6 +225,7 @@ public static class InventorySlotsPlugin
     private static void StopInventoryPanelDrag() { }
     private static void PrunePendingSlotActions() { }
     private static void RestoreContainerUiState() { }
+    private static void ResetNativeContainerAppearanceDiscovery() { }
     private static void HideInventoryPinnedTooltips() { }
     private static void HideInventoryOwnedHoverTooltips() { }
     private static void ClearInventoryHoverTooltipSources() { }

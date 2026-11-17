@@ -20,7 +20,7 @@ internal static class ItemRuleConfigCore
         public int Length;
         public string Key = "";
         public string Amount = "";
-        public RestockRuleMode Mode = RestockRuleMode.Existing;
+        public RestockRuleMode Mode = RestockRuleMode.IncludeEmpty;
         public bool Excluded = true;
         public string Comment = "";
         public bool Removed = false;
@@ -36,7 +36,7 @@ internal static class ItemRuleConfigCore
             int separator = restock ? RestockTargetLimitCore.FindSeparator(text) : -1;
             int comment = match.Value.IndexOf('#');
             string amount = separator > 0 ? text.Substring(separator + 1).Trim() : "";
-            RestockRuleMode mode = RestockRuleMode.Existing;
+            RestockRuleMode mode = RestockRuleMode.IncludeEmpty;
             if (restock && (separator <= 0 || !RestockTargetLimitCore.TryParseRuleValue(amount, out amount, out mode))) continue;
             string key = separator > 0 ? text.Substring(0, separator).Trim() : text;
             bool excluded = true;
@@ -107,6 +107,43 @@ internal static class ItemRuleConfigCore
     }
 
     internal static string PrefabKey(string name) => name.Replace("(Clone)", "").Trim();
+
+    internal static void ApplyDisplayOrder(List<Entry> visible, bool restock, string savedOrder)
+    {
+        if (savedOrder.Length == 0 || visible.Count < 2) return;
+        Dictionary<Entry, string> ids = GetDisplayIds(visible, restock);
+        Dictionary<string, int> ranks = new(StringComparer.OrdinalIgnoreCase);
+        foreach (string id in savedOrder.Split(';'))
+            if (!ranks.ContainsKey(id)) ranks.Add(id, ranks.Count);
+
+        // OrderBy is stable, so newly registered and externally added rows stay
+        // in their original order after the ones the player already arranged.
+        List<Entry> sorted = visible.OrderBy(row => ranks.TryGetValue(ids[row], out int rank) ? rank : int.MaxValue).ToList();
+        visible.Clear();
+        visible.AddRange(sorted);
+    }
+
+    internal static string WriteDisplayOrder(IReadOnlyList<Entry> visible, bool restock)
+    {
+        Dictionary<Entry, string> ids = GetDisplayIds(visible, restock);
+        return string.Join(";", visible.Select(row => ids[row]));
+    }
+
+    private static Dictionary<Entry, string> GetDisplayIds(IReadOnlyList<Entry> visible, bool restock)
+    {
+        Dictionary<Entry, string> ids = new();
+        Dictionary<string, int> occurrences = new(StringComparer.OrdinalIgnoreCase);
+        foreach (Entry row in visible.OrderBy(row => row.Start))
+        {
+            string key = restock ? row.Key : PrefabKey(row.Key);
+            occurrences.TryGetValue(key, out int occurrence);
+            // Duplicate rule keys have distinct rows. Raw order is stable across
+            // quantity/mode edits even when the text spans move. Keys exclude ';'.
+            ids.Add(row, occurrence.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + key);
+            occurrences[key] = occurrence + 1;
+        }
+        return ids;
+    }
 
     internal static HashSet<string> ParseExclusions(string raw) =>
         new(Read(raw, false).Where(e => e.Excluded).Select(e => PrefabKey(e.Key)).Where(k => k.Length > 0), StringComparer.OrdinalIgnoreCase);

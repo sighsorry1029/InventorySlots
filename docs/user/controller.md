@@ -43,13 +43,13 @@ With the modifier released, press **Down from the last visible player row** to e
 | --- | --- | --- |
 | Restock | Open targets | Register the item and open targets |
 | Exclude | Open pickup exclusions | Register the item and open exclusions |
-| Trash | Requires a held item | Open deletion confirmation |
+| Trash | Requires a held item | Delete the held quantity, with confirmation by default |
 
 Only the selected Auto button expands; the previous one retracts when focus moves. On buttons remain expanded and Off buttons remain hidden. **B or Up** returns to the player grid. **Down** moves to an open chest after you release the direction used to enter the button row.
 
 Action hints follow the selected button just below it, including while Auto buttons slide open. If the screen edge leaves no room below, the hint moves above the button. The S buttons use the same placement.
 
-Trash confirmation starts with **Cancel** selected. Use Left/Right to choose a confirmation button and A to activate it, or B to cancel. The usual favorite, hotbar, and slot protections still apply.
+Trash confirmation starts with **Cancel** selected. Use Left/Right to choose a confirmation button and A to activate it, or B to cancel. With **Confirm Trash Deletion** off, pressing **A** on Trash immediately deletes the held quantity. The usual favorite, hotbar, and slot protections still apply.
 
 ## Edit restock and exclusion lists
 

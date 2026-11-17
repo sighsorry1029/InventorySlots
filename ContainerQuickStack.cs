@@ -235,7 +235,8 @@ public sealed partial class InventorySlotsPlugin
 
         return IsFavoriteProtected(player, inventory, item)
             ? RestockTargetLimitCore.ResolveQuickStackAmount(InventoryDefinitions.RestockTargetStackLimits,
-                GetRestockTargetLookupTokens(item), item.m_shared.m_maxStackSize, item.m_stack)
+                GetRestockTargetLookupTokens(item), item.m_shared.m_maxStackSize, item.m_stack,
+                _defaultRestockPercent?.Value ?? 50, _invalidRestockTargetKeys)
             : Math.Max(0, item.m_stack);
     }
 

@@ -342,6 +342,14 @@ public sealed partial class InventorySlotsPlugin
 
     private static RectTransform? FindJewelcraftingTooltipRoot(RectTransform panel)
     {
+        if (panel.GetComponent<PinnedTooltipPanelUiCache>() is { } pinned)
+        {
+            // A pinned socket panel lives at the root until its first layout, then
+            // directly under scroll content. A long recipe can have hundreds of children.
+            return panel.Find(InventoryPinnedJewelcraftingTooltipRootName) as RectTransform ??
+                   pinned.TextScrollBody.Content?.Find(InventoryPinnedJewelcraftingTooltipRootName) as RectTransform;
+        }
+
         Transform? direct = panel.Find(InventoryPinnedJewelcraftingTooltipRootName);
         if (direct != null && direct.GetComponent<RectTransform>() is { } directRoot)
         {
@@ -389,7 +397,7 @@ public sealed partial class InventorySlotsPlugin
         return interact;
     }
 
-    private static float LayoutPinnedTooltipExtraScrollContent(RectTransform panel, float textWidth, float textHeight)
+    private static float LayoutPinnedJewelcraftingScrollContent(RectTransform panel, float textWidth, float textHeight)
     {
         RectTransform? root = FindJewelcraftingTooltipRoot(panel);
         if (root == null || IsUnityNull(root) || !root.gameObject.activeSelf)

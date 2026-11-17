@@ -649,7 +649,7 @@ disabled entry. Controller A toggles the exclusion checkbox when that control
 is selected.
 
 The client-only `3 - Inventory Buttons / Show Rule Tooltips` setting defaults to
-On. It controls hover help within both rule panels and F1 restock-entry controls,
+On. It controls hover help for the Trash button, both rule panels, and F1 restock-entry controls,
 and updates an open panel immediately. Item information tooltips and the
 Configuration Manager's setting descriptions remain available. Disabling help
 does not change saved rules. The new checkbox, remove-button help and exclusion

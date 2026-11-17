@@ -156,6 +156,7 @@ public sealed partial class InventoryActionsPlugin
                 }
             }
 
+            UpdateRestockSlotMark(border, element, player, inventory, pos);
             if (!border.gameObject.activeSelf)
             {
                 border.gameObject.SetActive(true);
@@ -223,7 +224,7 @@ public sealed partial class InventoryActionsPlugin
 
         if (refreshImages)
         {
-            marker.FavoriteBorderImages = border.GetComponentsInChildren<Image>(true);
+            marker.FavoriteBorderImages = GetFavoriteBorderEdges(border);
         }
 
         marker.FavoriteBorder = border;

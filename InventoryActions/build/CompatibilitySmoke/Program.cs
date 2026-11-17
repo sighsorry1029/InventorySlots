@@ -563,16 +563,24 @@ internal static class Program
         void Rules(string value) { limits.Value = value; Call("RefreshRestockTargetStackLimits"); }
         List<string> Keys() => (List<string>)plugin.GetField("_emptyFavoriteRestockKeys", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
         Rules("Wood: 30 | Existing");
-        Check("Existing does not seed empty slots", Keys().Count == 0);
+        Check("older Existing rule enables remembered empty slots", Keys().SequenceEqual(new[] { "wood" }));
         Rules("Wood: 30 | IncludeEmpty; Stone: 30 | Off");
         Check("compiled refresh enables only IncludeEmpty targets", Keys().SequenceEqual(new[] { "wood" }));
-        Rules("Wood: 30 | IncludeEmpty; $item_wood: 10 | Existing");
+        Rules("Wood: 30 | IncludeEmpty; $item_wood: 10 | Off");
         Check("compiled refresh applies later duplicate opt-out", Keys().Count == 0);
         Rules("Wood: 30 | IncludeEmpty");
         Check("live enable updates refill keys", Keys().SequenceEqual(new[] { "wood" }));
         Rules("");
         Check("clearing config removes stale refill keys", Keys().Count == 0);
 
+        var percent = config.Bind("test", "percentage", 50, "");
+        plugin.GetField("_defaultRestockPercent", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, percent);
+        var stack = Item(1, false);
+        Check("unlisted stack uses default of 50 percent", (int)Call("GetRestockTargetStack", stack)! == 25);
+        percent.Value = 33;
+        Check("live percentage rounds 16.5 to 17", (int)Call("GetRestockTargetStack", stack)! == 17);
+        percent.Value = 0;
+        Check("zero percent retains minimum of one", (int)Call("GetRestockTargetStack", stack)! == 1);
         // F1 uses a separate editor; changing another row must retain this flag.
         Rules("Wood: 0; Stone: 30 | refill");
         Check("unsupported old rules do not receive conversion", Keys().Count == 0 &&
@@ -584,13 +592,13 @@ internal static class Program
         var editor = (System.Collections.IList)plugin.GetField("RestockTargetLimitEditorRows", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
         editor.Clear(); foreach (object entry in rows) editor.Add(entry);
         rows[1]!.GetType().GetProperty("Amount")!.SetValue(rows[1], "8");
-        Check("F1 edit of other row preserves mode", (string)Call("SerializeRestockTargetLimitEditorRows")! == "Wood: 30 | IncludeEmpty\nStone: 8 | Existing");
+        Check("F1 edit of other row preserves mode", (string)Call("SerializeRestockTargetLimitEditorRows")! == "Wood: 30 | IncludeEmpty\nStone: 8 | IncludeEmpty");
         modeProperty.SetValue(row, Enum.Parse(modeProperty.PropertyType, "Off"));
-        Check("F1 Off preserves quantity", (string)Call("SerializeRestockTargetLimitEditorRows")! == "Wood: 30 | Off\nStone: 8 | Existing");
+        Check("F1 Off preserves quantity", (string)Call("SerializeRestockTargetLimitEditorRows")! == "Wood: 30 | Off\nStone: 8 | IncludeEmpty");
         row.GetType().GetProperty("Amount")!.SetValue(row, "20");
-        Check("F1 amount edit cannot enable Off", (string)Call("SerializeRestockTargetLimitEditorRows")! == "Wood: 20 | Off\nStone: 8 | Existing");
-        modeProperty.SetValue(row, Enum.Parse(modeProperty.PropertyType, "Existing"));
-        Check("F1 enabling restores saved quantity", (string)Call("SerializeRestockTargetLimitEditorRows")! == "Wood: 20 | Existing\nStone: 8 | Existing");
+        Check("F1 amount edit cannot enable Off", (string)Call("SerializeRestockTargetLimitEditorRows")! == "Wood: 20 | Off\nStone: 8 | IncludeEmpty");
+        modeProperty.SetValue(row, Enum.Parse(modeProperty.PropertyType, "IncludeEmpty"));
+        Check("F1 enabling restores saved quantity", (string)Call("SerializeRestockTargetLimitEditorRows")! == "Wood: 20 | IncludeEmpty\nStone: 8 | IncludeEmpty");
         RunRestockReserveChecks();
         System.Console.WriteLine("NOT RUN: empty-favorite slot selection/moves, Unity UI, Harmony integration, ownership and multiplayer.");
     }

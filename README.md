@@ -94,7 +94,7 @@ EpicLoot item details and Jewelcrafting sockets work with the tooltip and compar
 | Feature | What it does |
 | --- | --- |
 | More inventory space | Progressive rows, dedicated equipment slots, and quick slots with configurable unlocks. |
-| Favorites and sorting | Protect favorite slots; Quick Stack can store surplus above enabled restock targets. Sort tops up existing favorite stacks, then merges and sorts eligible ordinary stacks. |
+| Favorites and sorting | Quick Stack keeps each favorite stack's target quantity. Sort tops up existing favorite stacks, then merges and sorts eligible ordinary stacks. |
 | Chest tools | Contents preview, nearby quick stack, favorite restock, Take stacks, and container sorting. |
 | Crafting browser | Live List/Grid switching, search, categories, recipe favorites, upgrades, and multicraft. |
 | Item comparisons | Scrollable descriptions and up to three pinned tooltips, including supported modded items. |
@@ -112,11 +112,11 @@ These are the default keyboard and mouse controls. In-game hints follow your con
 | Restock favorites nearby | Look at a chest and **hold Left Alt + E**. |
 | Set a restock target | Pick up an item and drop it on the **Restock** button. The item stays in your inventory. |
 | Exclude an item from auto pickup | Drop it on the **Exclude** button. Manual pickup still works. |
-| Delete an item | Drop it on **Trash**, then confirm. |
+| Delete an item | Drop it on **Trash**. Confirmation is on by default. Turn **Confirm Trash Deletion** off for immediate deletion. |
 
 **On a controller:** open the inventory, select a slot without picking up its item, and briefly click and release the **right stick** to open the Favorite/Sort menu. Move down from the last inventory row to reach Restock, Exclude, and Trash. See the [controller guide](https://github.com/sighsorry1029/InventorySlots/blob/main/docs/user/controller.md) for panel navigation and optional shortcuts.
 
-Favorites protect against quick stack, except surplus above an explicitly enabled restock target in eligible regular cells. Targets apply **per favorite stack**: with 150 Stone and a target of 100, Quick Stack can store 50. Off or unlisted targets keep favorites fully protected. Favorites do **not** stop crafting, building, or other normal item consumption. Enable **Include empty** for a restock target if you want to restore its remembered favorite slots after they run out. [How favorites and restock work](https://github.com/sighsorry1029/InventorySlots/blob/main/docs/user/inventory-actions.md).
+**Default Restock Percentage** sets the quantity to keep in each occupied favorite stack (50% of its maximum by default). Hold **Alt+E** to top it up. Hold **E** or use **Place stacks** to store the excess from eligible regular slots. For wood with a maximum stack of 50, the default keeps 25. Register **Include empty** to choose a fixed target and refill remembered slots, or **Off** to keep the entire favorite stack and skip restocking. Crafting and building can still consume favorites. [How favorites and restock work](https://github.com/sighsorry1029/InventorySlots/blob/main/docs/user/inventory-actions.md).
 
 ## Installation
 

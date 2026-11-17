@@ -9,6 +9,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../InventoryActions/RuntimeModels.cs" Link="RuntimeModels.cs" />
+    <Compile Include="../../Shared/ItemRules/ItemRuleRowDrag.cs" Link="ItemRuleRowDrag.cs" />
+    <Compile Include="../../Shared/ItemRules/ItemRuleControllerState.cs" Link="ItemRuleControllerState.cs" />
     <Compile Include="$(BaseIntermediateOutputPath)ProductionMethods.cs" />
   </ItemGroup>
   <Target Name="ExtractProductionMethods" BeforeTargets="CoreCompile">

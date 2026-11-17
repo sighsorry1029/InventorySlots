@@ -74,7 +74,7 @@ internal static partial class Program
 
     private static int Main(string[] args)
     {
-        if (args.Length != 5 && args.Length != 6) throw new ArgumentException("final InventorySlots.dll original PoV.dll original Managed BepInEx/core cold|warm [optional dependency directory]");
+        if (args.Length != 5 && args.Length != 6) throw new ArgumentException("final inventory mod DLL, original PoV.dll, original Managed, BepInEx/core, cold|warm|character|metadata [optional dependency directory]");
         string[] roots = { args[2], args[3], Path.GetDirectoryName(args[0])!,
             args.Length == 6 ? args[5] : Path.Combine(Directory.GetParent(Path.GetDirectoryName(args[1])!)!.Parent!.FullName,"ValheimModding-Jotunn") };
         AppDomain.CurrentDomain.AssemblyResolve += (_, request) =>
@@ -114,6 +114,24 @@ internal static partial class Program
         Check(!mod.GetReferencedAssemblies().Any(a => a.Name == "PathOfValheiman"), "final IS has no mandatory PoV assembly reference");
         Check(mod.GetTypes().Length > 0, "final IS types enumerate before original PoV assembly loads");
         Assembly pov = Assembly.LoadFrom(args[1]);
+        if (args[4] == "metadata")
+        {
+            string modName = mod.GetName().Name!;
+            Type inventoryPlugin = mod.GetType(modName + "." + modName + "Plugin", true)!;
+            PoVStackMetadataChecks.Run(inventoryPlugin, pov, Check);
+            string? dining = Environment.GetEnvironmentVariable("INVENTORY_TEST_FINEDINING_DLL");
+            if (!string.IsNullOrEmpty(dining))
+                PoVStackCompositionChecks.Run(inventoryPlugin, pov, Assembly.LoadFrom(dining), Check);
+            engine.UnpatchSelf();
+            System.Console.WriteLine($"PASS {checks} metadata checks for {modName}");
+            return 0;
+        }
+        if (args[4] == "character")
+        {
+            PoVCharacterChecks.Run(mod.GetType("InventorySlots.InventorySlotsPlugin", true)!, pov, Check);
+            engine.UnpatchSelf();
+            return 0;
+        }
         OverlayLayerChecks.Run(mod.GetType("InventorySlots.InventorySlotsPlugin", true)!, pov, Check);
         PoVTrashChecks.Run(mod, pov, Check);
         PoVTidyPackChecks.Run(mod.GetType("InventorySlots.InventorySlotsPlugin", true)!, pov, Check);

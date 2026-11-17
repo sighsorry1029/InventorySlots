@@ -2,9 +2,6 @@ namespace InventorySlots;
 
 public sealed partial class InventorySlotsPlugin
 {
-    private static int GetCraftingRecipeGridAvailabilityHash(InventoryGui gui, int pageStart) =>
-        GetCraftingRecipeGridAvailabilityHash(gui, pageStart, GetCraftingTabAdapterState(gui));
-
     private static int GetCraftingRecipeGridAvailabilityHash(InventoryGui gui, int pageStart, CraftingTabAdapterState adapter)
     {
         unchecked

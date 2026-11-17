@@ -56,6 +56,7 @@ internal static class ClientStateCore
             playerState.FavoriteSlots ??= new List<InventorySlotsFavoriteSlot>();
             playerState.CraftingFavorites ??= new List<string>();
             playerState.UpgradeFavorites ??= new List<string>();
+            playerState.AppearanceFavorites ??= new HashSet<string>(StringComparer.Ordinal);
             players[entry.Key.Trim()] = playerState;
         }
 

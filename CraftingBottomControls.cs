@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using HarmonyLib;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -216,12 +217,7 @@ public sealed partial class InventorySlotsPlugin
             CraftingRequirements.VisibleRequirementCandidates.Add(requirement);
         }
 
-        int startIndex = 0;
-        if (CraftingRequirements.VisibleRequirementCandidates.Count > CraftingVisibleRequirementSlots)
-        {
-            int pageCount = Mathf.CeilToInt(CraftingRequirements.VisibleRequirementCandidates.Count / (float)CraftingVisibleRequirementSlots);
-            startIndex = (int)Time.fixedTime % Mathf.Max(1, pageCount) * CraftingVisibleRequirementSlots;
-        }
+        int startIndex = GetRequirementPageStart(CraftingRequirements.VisibleRequirementCandidates.Count);
 
         for (int i = startIndex; i < CraftingRequirements.VisibleRequirementCandidates.Count && CraftingRequirements.VisibleRequirements.Count < CraftingVisibleRequirementSlots; i++)
         {
@@ -229,6 +225,13 @@ public sealed partial class InventorySlotsPlugin
         }
 
         return CraftingRequirements.VisibleRequirements;
+    }
+
+    private static int GetRequirementPageStart(int count)
+    {
+        if (count <= CraftingVisibleRequirementSlots) return 0;
+        int pages = (count - 1) / CraftingVisibleRequirementSlots + 1;
+        return (int)Time.fixedTime % pages * CraftingVisibleRequirementSlots;
     }
 
     private static bool IsCraftingRequirementActiveForStation(Requirement requirement, CraftingStation? station)
@@ -958,8 +961,23 @@ public sealed partial class InventorySlotsPlugin
         cache.LastColorStamp = stamp;
     }
 
+    // ButtonTextColor captures the authored TMP color in Awake. The live label can already
+    // be disabled when another control asks for both colors to build its own palette.
+    private static readonly AccessTools.FieldRef<ButtonTextColor, Color>? NativeButtonDefaultTextColor =
+        AccessTools.DeclaredField(typeof(ButtonTextColor), "m_defaultColor") is { } field && field.FieldType == typeof(Color)
+            ? AccessTools.FieldRefAccess<ButtonTextColor, Color>(field)
+            : null;
+
     private static Color GetCraftingActionButtonTextStateColor(Button button, bool interactable)
     {
+        if (button.TryGetComponent<ButtonTextColor>(out var textColors) && textColors.enabled)
+        {
+            if (!interactable) return textColors.m_disabledColor;
+            if (textColors.didAwake && NativeButtonDefaultTextColor != null) return NativeButtonDefaultTextColor(textColors);
+            if ((!textColors.didAwake || button.IsInteractable()) && button.GetComponentInChildren<TMP_Text>(true) is { } caption)
+                return caption.color;
+        }
+
         ColorBlock colors = button.colors;
         Color color = interactable ? colors.normalColor : colors.disabledColor;
         if (interactable && Mathf.Max(color.r, color.g, color.b) < 0.65f)
@@ -1102,10 +1120,15 @@ public sealed partial class InventorySlotsPlugin
             return false;
         }
 
-        if (CraftingQueue.QueueTotal > 1 && gui.m_selectedRecipe.Recipe == CraftingQueue.QueueRecipe && gui.m_selectedVariant == CraftingQueue.QueueVariant)
+        if (MatchesTrackedCraftSelection(gui))
         {
-            int activeCraft = gui.m_craftTimer >= 0f ? 1 : 0;
-            count = Mathf.Clamp(CraftingQueue.QueueRemaining + activeCraft, 1, CraftingQueue.QueueTotal);
+            count = GetEffectiveCraftingCount(gui);
+            return count > 1 || CraftingQueue.QueueRecipe != null;
+        }
+
+        if (gui.m_selectedRecipe.Recipe == CraftingQueue.QueueRecipe && gui.m_selectedVariant == CraftingQueue.QueueVariant)
+        {
+            count = CraftingQueue.QueueRemaining + 1;
             return true;
         }
 

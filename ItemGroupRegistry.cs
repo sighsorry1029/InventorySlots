@@ -26,7 +26,7 @@ internal static class ItemGroupRegistry
 {
     public static readonly IReadOnlyList<BuiltInItemGroupSection> Sections = new List<BuiltInItemGroupSection>
     {
-        new("Melee", "melee", "Melee", "AxeStone", "sword", "axe", "club", "knife", "spear", "polearm", "fists", "shield", "pickaxe", "tool"),
+        new("Melee", "melee", "Melee", "AxeStone", "sword", "dualsword", "axe", "dualaxe", "club", "dualclub", "knife", "dualknife", "spear", "warpike", "polearm", "fists", "shield", "pickaxe", "tool"),
         new("Ranged", "ranged", "Range", "Bow", "bow", "arrow", "crossbow", "bolt", "ammo", "bomb"),
         new("Magic", "magic", "Magic", "Eitr", "elementalmagic", "bloodmagic"),
         new("Equipment", "armor", "Equipment", "HelmetLeather", "helmet", "chest", "legs", "cape", "utility", "trinket"),
@@ -65,6 +65,46 @@ internal static class ItemGroupRegistry
 
     public static bool IsBuiltInGroupId(string groupId) =>
         BuiltInGroupIds.Contains(InventorySlotsConfigCore.NormalizeGroupId(groupId));
+
+    internal static string? SpecialWeaponGroupAfter(string broadGroup) => broadGroup switch
+    {
+        "sword" => "dualsword",
+        "axe" => "dualaxe",
+        "club" => "dualclub",
+        "knife" => "dualknife",
+        "spear" => "warpike",
+        _ => null
+    };
+
+    // These more specific positions belong to the crafting and appearance lists.
+    // The broad group IDs retain their existing meaning in rules and inventory sorting.
+    private static readonly (string Family, string Parent, bool Before)[] CraftingMeleeFamilies =
+    {
+        ("greatsword", "sword", false), ("battleaxe", "axe", false), ("sledge", "club", false),
+        ("buckler", "shield", true), ("towershield", "shield", false)
+    };
+
+    internal static string? BroadMeleeFamily(string? family)
+    {
+        if (family == null) return null;
+        foreach (var entry in CraftingMeleeFamilies)
+            if (family == entry.Family) return entry.Parent;
+        return family switch
+        {
+            "dualsword" => "sword", "dualaxe" => "axe", "dualclub" => "club",
+            "dualknife" => "knife", "warpike" => "spear", _ => null
+        };
+    }
+
+    internal static void ExpandCraftingMeleeFamilies(List<string> order, ICollection<string>? customGroups = null)
+    {
+        foreach (var entry in CraftingMeleeFamilies)
+        {
+            int parent = order.IndexOf(entry.Parent);
+            if (parent >= 0 && !order.Contains(entry.Family) && customGroups?.Contains(entry.Family) != true)
+                order.Insert(entry.Before ? parent : parent + 1, entry.Family);
+        }
+    }
 
     public static IEnumerable<string> GlobalSubgroupOrder() =>
         new[] { "favorite" }.Concat(Sections.SelectMany(section => section.Subgroups)).Distinct(StringComparer.OrdinalIgnoreCase);

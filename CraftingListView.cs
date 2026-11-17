@@ -39,6 +39,8 @@ public sealed partial class InventorySlotsPlugin
         public ItemDrop.ItemData? Item;
         public int Variant = -1;
         public bool CanCraft;
+        public Vector2 LayoutSize;
+        public bool StyleVisible, ScrollHeader;
         public int LocalizationVersion = -1;
         public float NextRefresh;
         public string BodyText = "";
@@ -82,19 +84,7 @@ public sealed partial class InventorySlotsPlugin
             ApplyCraftingHeaderButtonStyle(gui, button);
             CreateTextRect("Label", _craftingViewButton, out TMP_Text label);
             _craftingViewButtonLabel = label;
-            label.fontSize = 15f;
-            label.enableAutoSizing = true;
-            label.fontSizeMin = 10f;
-            label.fontSizeMax = 15f;
-            label.textWrappingMode = TextWrappingModes.NoWrap;
-            label.overflowMode = TextOverflowModes.Truncate;
-            label.alignment = TextAlignmentOptions.Center;
-            label.color = new Color(1f, 0.86f, 0.52f, 0.95f);
-            label.raycastTarget = false;
-            label.rectTransform.anchorMin = Vector2.zero;
-            label.rectTransform.anchorMax = Vector2.one;
-            label.rectTransform.offsetMin = Vector2.zero;
-            label.rectTransform.offsetMax = Vector2.zero;
+            ApplyCraftingHeaderButtonLabelStyle(label);
             _craftingViewButtonLocalizationVersion = -1;
             button.onClick.AddListener(() =>
             {
@@ -106,7 +96,7 @@ public sealed partial class InventorySlotsPlugin
         _craftingViewButton.gameObject.SetActive(true);
         if (CraftingUi.SearchInputRect != null)
         {
-            GetCraftingHeaderButtonLayout(CraftingUi.SearchInputRect, right: false, out Vector2 position, out Vector2 size);
+            GetCraftingHeaderButtonLayout(CraftingUi.SearchInputRect, right: true, out Vector2 position, out Vector2 size);
             SetTopLeftRectLayout(gui.m_crafting, _craftingViewButton, position, size);
         }
         if (_craftingViewButtonLocalizationVersion != _uiLocalizationVersion || _craftingViewButtonShowsList != _craftingListViewActive)
@@ -121,19 +111,16 @@ public sealed partial class InventorySlotsPlugin
 
     private static void ConfigureCraftingListRow(CraftingRecipeGridCell cell, InventoryGui.RecipeDataPair pair, float rowHeight, bool actionAvailable)
     {
-        if (cell.Name == null)
-            cell.Name = CreateTextRect("Name", cell.Rect).GetComponent<TMP_Text>();
-        TMP_Text name = cell.Name;
-        ApplyDefaultFontAsset(name);
-        name.gameObject.SetActive(true);
+        TMP_Text name = EnsureCraftingRecipeCellName(cell);
         name.text = GetCraftingRecipeDisplayName(pair);
         if (pair.ItemData != null && !IsVeiledRecipeMasked(pair)) name.text += $" <color=#ffcc66>{pair.ItemData.m_quality}</color>";
-        name.fontSize = 14f;
+        name.enableAutoSizing = true;
+        name.fontSizeMin = 10f;
+        name.fontSizeMax = 14f;
+        name.maxVisibleLines = 2;
         name.alignment = TextAlignmentOptions.MidlineLeft;
         name.textWrappingMode = TextWrappingModes.Normal;
-        name.overflowMode = TextOverflowModes.Ellipsis;
         name.color = actionAvailable ? Color.white : new Color(0.75f, 0.75f, 0.75f);
-        name.raycastTarget = false;
         SetTopLeftRectLayout(cell.Rect, name.rectTransform, new Vector2(rowHeight + 2f, 0f), new Vector2(CraftingListWidth - rowHeight - 8f, rowHeight));
         if (cell.Icon != null)
             SetTopLeftRectLayout(cell.Icon.rectTransform, new Vector2(3f, -3f), new Vector2(rowHeight - 6f, rowHeight - 6f));
@@ -163,7 +150,7 @@ public sealed partial class InventorySlotsPlugin
         state.Title.color = new Color(1f, 0.82f, 0.36f);
         state.Title.fontSize = 23f;
         state.Title.textWrappingMode = TextWrappingModes.Normal;
-        state.Title.overflowMode = TextOverflowModes.Ellipsis;
+        state.Title.overflowMode = TextOverflowModes.Overflow;
         state.Title.alignment = TextAlignmentOptions.MidlineLeft;
         state.Body.fontSize = 16f;
         state.Body.color = Color.white;
@@ -228,7 +215,9 @@ public sealed partial class InventorySlotsPlugin
             !ReferenceEquals(state.Item, pair.ItemData) || state.Variant != variant;
         bool localizationChanged = state.LocalizationVersion != _uiLocalizationVersion;
         bool statusChanged = state.StatusText != _craftingListStatusText;
-        if (!selectionChanged && !localizationChanged && !statusChanged && state.CanCraft == pair.CanCraft && Time.unscaledTime < state.NextRefresh) return;
+        var layoutSize = new Vector2(width, height);
+        bool sizeChanged = state.LayoutSize != layoutSize;
+        if (!selectionChanged && !localizationChanged && !statusChanged && !sizeChanged && state.CanCraft == pair.CanCraft && Time.unscaledTime < state.NextRefresh) return;
         state.NextRefresh = Time.unscaledTime + 0.25f;
         state.Tab = adapter.Kind;
         state.LocalizationVersion = _uiLocalizationVersion;
@@ -255,31 +244,38 @@ public sealed partial class InventorySlotsPlugin
             if (gemItem?.m_shared != null) state.GemIcons.AddRange(GetJewelcraftingGemIconData(gemItem));
             state.GemSignature = gemSignature;
         }
-        bool layoutChanged = selectionChanged || localizationChanged || gemsChanged || state.TitleText != title || state.BodyText != body;
+        bool styleVisible = pair.ItemData == null && !IsVeiledRecipeMasked(pair) && GetCraftingRecipeVariantCount(pair) > 1;
+        bool layoutChanged = selectionChanged || localizationChanged || gemsChanged || sizeChanged ||
+            state.StyleVisible != styleVisible || state.TitleText != title || state.BodyText != body;
+        state.LayoutSize = layoutSize;
+        state.StyleVisible = styleVisible;
         state.TitleText = title;
         state.BodyText = body;
         state.Title!.text = title;
         state.Body!.text = body;
         ApplyDefaultFontAsset(state.Title);
         ApplyDefaultFontAsset(state.Body);
-        ConfigureCraftingRecipeCellIcon(state.Icon, pair, 60f);
-        SetTopLeftRectLayout(root, state.Icon!.rectTransform, new Vector2(8f, -8f), new Vector2(52f, 52f));
-        SetTopLeftRectLayout(root, state.Title.rectTransform, new Vector2(68f, -6f), new Vector2(width - 80f, 62f));
-        bool styleVisible = pair.ItemData == null && !IsVeiledRecipeMasked(pair) && GetCraftingRecipeVariantCount(pair) > 1;
+        UpdateCraftingRecipeIconImage(state.Icon!, pair);
         state.Style!.gameObject.SetActive(styleVisible);
-        SetTopLeftRectLayout(root, state.Style, new Vector2(8f, -66f), new Vector2(52f, 22f));
         state.StyleLabel!.text = LocalizeUi("$inventoryslots_style", "Style");
         CraftingRecipeStyleButtonMarker marker = state.StyleMarker!;
         marker.Gui = gui;
         marker.Index = index;
         if (!layoutChanged) return;
-        float top = styleVisible ? 96f : 76f;
+
+        var header = MeasureCraftingListDetailHeader(state.Title, width, height, styleVisible, state.GemIcons.Count > 0);
+        RectTransform content = state.Scroll.Content!;
+        var headerParent = header.ScrollHeader ? content : root;
+        SetTopLeftRectLayout(headerParent, state.Icon!.rectTransform, new Vector2(8f, -8f), new Vector2(52f, 52f));
+        SetTopLeftRectLayout(headerParent, state.Title.rectTransform, new Vector2(68f, -6f), new Vector2(header.TitleWidth, header.TitleHeight));
+        SetTopLeftRectLayout(headerParent, state.Style, new Vector2(8f, -66f), new Vector2(52f, 22f));
         const float gemIconSize = 24f;
-        if (UpdateCraftingGemIconRow(root, state.GemIcons, ref state.GemRow, Vector2.zero,
+        if (state.GemRow != null && state.GemRow.parent != headerParent) state.GemRow.SetParent(headerParent, false);
+        if (UpdateCraftingGemIconRow(headerParent, state.GemIcons, ref state.GemRow, Vector2.zero,
                 gemIconSize, 5f, enableIconTooltips: false))
         {
             RectTransform row = state.GemRow!;
-            SetTopLeftRectLayout(root, row, new Vector2(12f, -top), row.sizeDelta);
+            SetTopLeftRectLayout(headerParent, row, new Vector2(12f, -header.GemsTop), row.sizeDelta);
             // The shared tooltip row offsets icons above its baseline. In this
             // header, center them inside the row so the body starts below it.
             for (int i = 0; i < state.GemIcons.Count; i++)
@@ -287,14 +283,31 @@ public sealed partial class InventorySlotsPlugin
                 RectTransform icon = (RectTransform)row.GetChild(i);
                 icon.anchoredPosition = new Vector2(icon.anchoredPosition.x, 0f);
             }
-            top += gemIconSize + 8f;
         }
-        float textWidth = width - 28f;
-        float contentHeight = Mathf.Max(1f, state.Body.GetPreferredValues(body, textWidth, 10000f).y);
-        float offset = selectionChanged || statusChanged ? 0f : state.Scroll.Content!.anchoredPosition.y;
+        float textWidth = Mathf.Max(1f, width - 28f);
+        float bodyHeight = Mathf.Max(1f, Mathf.Ceil(state.Body.GetPreferredValues(body, textWidth, 0f).y));
+        float offset = selectionChanged || statusChanged || state.ScrollHeader != header.ScrollHeader ? 0f : content.anchoredPosition.y;
+        state.ScrollHeader = header.ScrollHeader;
         state.Scroll.ScrollView!.gameObject.SetActive(true);
-        ScrollableTooltipBody.LayoutPixelScroll(state.Scroll, state.Body, textWidth, 12f, top, height - top - 12f,
+        float scrollTop = header.ScrollHeader ? 0f : header.BodyTop;
+        float contentHeight = bodyHeight + header.BodyTop - scrollTop;
+        ScrollableTooltipBody.LayoutPixelScroll(state.Scroll, state.Body, header.ScrollHeader ? width : textWidth,
+            header.ScrollHeader ? 0f : 12f, scrollTop, Mathf.Max(1f, height - scrollTop - 12f),
             contentHeight, offset, -8f, 4f, enableScrollRectWhenNeeded: true);
+        if (header.ScrollHeader)
+            SetTopLeftRectLayout(state.Body.rectTransform, new Vector2(12f, -header.BodyTop), new Vector2(textWidth, bodyHeight));
+    }
+
+    private static (float TitleWidth, float TitleHeight, float GemsTop, float BodyTop, bool ScrollHeader)
+        MeasureCraftingListDetailHeader(TMP_Text title, float width, float height, bool styleVisible, bool hasGems)
+    {
+        float titleWidth = Mathf.Max(1f, width - 80f);
+        float titleHeight = Mathf.Max(62f, Mathf.Ceil(title.GetPreferredValues(title.text, titleWidth, 0f).y));
+        float gemsTop = Mathf.Max(styleVisible ? 96f : 76f, 6f + titleHeight + 8f);
+        float bodyTop = gemsTop + (hasGems ? 32f : 0f);
+        // Keep ordinary headers pinned. An exceptionally long name shares the body scroll
+        // so every title line and the description remain reachable in the available panel.
+        return (titleWidth, titleHeight, gemsTop, bodyTop, height - bodyTop - 12f < 48f);
     }
 
     private static bool IsMouseOverCraftingListDetails() => _craftingListViewActive &&

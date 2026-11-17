@@ -47,6 +47,8 @@ inventoryslots_button_place_stacks: 스택 넣기
 inventoryslots_button_place_all: 모두 놓기
 inventoryslots_button_take_stacks: 묶음 갖기
 inventoryslots_trash_confirm_title: 아이템 삭제
+inventoryslots_trash_help: 아이템을 여기에 놓으면 삭제 확인창이 열립니다.
+inventoryslots_trash_help_immediate: 여기에 놓으면 손에 든 수량을 즉시 삭제합니다.
 inventoryslots_trash_confirm_format: "{item}을(를) 삭제할까요?"
 inventoryslots_trash_delete: 삭제
 inventoryslots_trash_no_item: 먼저 아이템을 집어 주세요.
@@ -65,8 +67,8 @@ inventoryslots_multi_user_chest_use_empty_slot: 빈 칸이나 같은 아이템 �
 inventoryslots_hold_to_restock: 누르고 있으면 보충
 inventoryslots_reclaim_blocked: 차단됨
 inventoryslots_hotbar_switch_hint: "전환 [{key}]"
-inventoryslots_feature_guide: "<b>InventorySlots 빠른 가이드</b>\n인벤토리·상자 아이템 또는 제작 레시피 위에서 <color=#FFA94D>[{tooltipKey}]</color>: 툴팁 고정\n인벤토리 칸 또는 제작 레시피 위에서 <color=#FFA94D>[{favoriteKey}]</color>: 즐겨찾기 등록/해제\n상자를 보며 <color=#FFA94D>[{useKey} 길게]</color>: 일치하는 아이템을 주변 상자에 보관 (즐겨찾기 스택별 활성 목표 초과분 포함)\n상자를 보며 <color=#FFA94D>[{restockKey} 길게]</color>: 기존 즐겨찾기 스택을 주변 상자에서 스택별 목표 수량까지 보충\n커스텀 슬롯·규칙: <color=#FFA94D>config/InventorySlots/InventorySlots.yml</color>"
-inventoryslots_feature_guide_controller: "<b>InventorySlots 빠른 가이드</b>\n선택한 칸에서 {menuAction} 짧게: 작업 메뉴 · ↑↓ 선택 · {modeAction} 실행 · {closeAction} 뒤로\nS 옆 칸(내 인벤토리 마지막 행 / 상자 첫 행)에서 S 방향키: S 선택 · {modeAction}: 정렬\n선택적 단축키: 선택한 플레이어 칸에서 <color=#FFA94D>[{favoriteAction}]</color>: 즐겨찾기 · <color=#FFA94D>[{sortAction}]</color>: 선택 중인 인벤토리/상자 정렬\n<color=#FFA94D>[{rulesAction}] / [{excludeAction}]</color>: 보충 대상 / 자동 줍기 제외 열기 (집어 든 내 아이템이 있으면 등록)\n보조키를 놓고 마지막 표시 플레이어 행에서 방향키 아래: 보충/제외/휴지통 버튼 · 왼쪽/오른쪽: 켜진 버튼 선택\nAuto: 게임패드에서도 평소 접힘 · 선택한 버튼만 펼침 · 좌우 이동/이탈 시 이전 버튼 접힘 · On: 항상 펼침 · Off: 숨김\n버튼에서 {modeAction}: 보충/제외 목록 열기 또는 집은 내 아이템 등록 · 휴지통: 집은 아이템 삭제 확인\n버튼에서 위: 플레이어 칸 · 아래: 열린 상자\n상자를 보며 <color=#FFA94D>[{useKey} 길게]</color>: 일치하는 아이템을 주변 상자에 보관 (즐겨찾기 스택별 활성 목표 초과분 포함)\n상자를 보며 <color=#FFA94D>[{restockKey} 길게]</color>: 스택별 목표 수량·빈 칸 보충 모드에 따라 즐겨찾기 보충\n규칙: ↑↓ 행 · ←→ 조작 선택 · {modeAction} 실행/편집 · {removeAction} 제거 · {closeAction} 닫기\n수량 편집: ↑ 증가 / ↓ 감소 · {modeAction}/{closeAction} 편집 종료 (자동 저장)\n커스텀 슬롯·규칙: <color=#FFA94D>config/InventorySlots/InventorySlots.yml</color>"
+inventoryslots_feature_guide: "<b>InventorySlots 빠른 가이드</b>\n인벤토리·상자 아이템 또는 제작 레시피 위에서 <color=#FFA94D>[{tooltipKey}]</color>: 툴팁 고정\n인벤토리 칸 또는 제작 레시피 위에서 <color=#FFA94D>[{favoriteKey}]</color>: 즐겨찾기 등록/해제\n상자를 보며 <color=#FFA94D>[{useKey} 길게]</color>: 일치하는 아이템을 주변 상자에 보관. 일반 즐겨찾기 칸은 기본 또는 개별 목표량을 남김 (끄기는 전량 유지)\n상자를 보며 <color=#FFA94D>[{restockKey} 길게]</color>: 기존 즐겨찾기 스택을 주변 상자에서 스택별 목표 수량까지 보충\n커스텀 슬롯·규칙: <color=#FFA94D>config/InventorySlots/InventorySlots.yml</color>"
+inventoryslots_feature_guide_controller: "<b>InventorySlots 빠른 가이드</b>\n선택한 칸에서 {menuAction} 짧게: 작업 메뉴 · ↑↓ 선택 · {modeAction} 실행 · {closeAction} 뒤로\nS 옆 칸(내 인벤토리 마지막 행 / 상자 첫 행)에서 S 방향키: S 선택 · {modeAction}: 정렬\n선택적 단축키: 선택한 플레이어 칸에서 <color=#FFA94D>[{favoriteAction}]</color>: 즐겨찾기 · <color=#FFA94D>[{sortAction}]</color>: 선택 중인 인벤토리/상자 정렬\n<color=#FFA94D>[{rulesAction}] / [{excludeAction}]</color>: 보충 대상 / 자동 줍기 제외 열기 (집어 든 내 아이템이 있으면 등록)\n보조키를 놓고 마지막 표시 플레이어 행에서 방향키 아래: 보충/제외/휴지통 버튼 · 왼쪽/오른쪽: 켜진 버튼 선택\nAuto: 게임패드에서도 평소 접힘 · 선택한 버튼만 펼침 · 좌우 이동/이탈 시 이전 버튼 접힘 · On: 항상 펼침 · Off: 숨김\n버튼에서 {modeAction}: 보충/제외 목록 열기 또는 집은 내 아이템 등록 · 휴지통: 집어 든 수량 삭제\n버튼에서 위: 플레이어 칸 · 아래: 열린 상자\n상자를 보며 <color=#FFA94D>[{useKey} 길게]</color>: 일치하는 아이템을 주변 상자에 보관. 일반 즐겨찾기 칸은 기본 또는 개별 목표량을 남김 (끄기는 전량 유지)\n상자를 보며 <color=#FFA94D>[{restockKey} 길게]</color>: 스택별 목표 수량·빈 칸 보충 모드에 따라 즐겨찾기 보충\n규칙: ↑↓ 행 · ←→ 조작 선택 · {modeAction} 실행/편집 · {removeAction} 제거 · {closeAction} 닫기\n수량 편집: ↑ 증가 / ↓ 감소 · {modeAction}/{closeAction} 편집 종료 (자동 저장)\n커스텀 슬롯·규칙: <color=#FFA94D>config/InventorySlots/InventorySlots.yml</color>"
 inventoryslots_quick_slot_format: "퀵 {index}"
 inventoryslots_clear_favorites_hint_format: "{key}: 즐겨찾기 해제"
 inventoryslots_inventory_limit_reached: "{item}: 최대 {max}개까지 지닐 수 있습니다."
@@ -77,12 +79,10 @@ inventoryslots_feature_guide_buttons: "인벤토리 오른쪽 아래: {buttons}"
 inventoryslots_feature_guide_buttons_hover: "접힌 버튼에 커서를 올리면 펼쳐집니다."
 inventoryslots_rules_restock_title: 보충 대상
 inventoryslots_rules_mode_off: "보충: 끄기"
-inventoryslots_rules_mode_existing: "보충: 남아 있는 스택"
-inventoryslots_rules_mode_includeempty: "보충: 빈 칸 포함"
+inventoryslots_rules_mode_includeempty: "보충: 빈 칸도 보충"
 inventoryslots_rules_mode_off_help: "이 아이템을 보충하지 않습니다. 설정한 목표 수량은 유지합니다."
-inventoryslots_rules_mode_existing_help: "이 아이템이 남아 있는 즐겨찾기 스택만 목표 수량까지 보충합니다."
-inventoryslots_rules_mode_includeempty_help: "이 아이템을 기억한 빈 즐겨찾기 칸도 보충합니다. 기억한 칸도 남아 있는 즐겨찾기 스택도 없으면 미지정 빈 즐겨찾기 칸 한 곳을 사용합니다. 다른 아이템은 덮어쓰지 않습니다."
-inventoryslots_rules_mode_cycle: "클릭하여 변경: 끄기 → 남아 있는 스택 → 빈 칸 포함."
+inventoryslots_rules_mode_includeempty_help: "즐겨찾기 스택을 목표 수량까지 채웁니다. 마지막으로 이 아이템을 담았던 빈 즐겨찾기 칸도 다시 채웁니다."
+inventoryslots_rules_mode_cycle: "클릭하여 끄기와 빈 칸도 보충을 전환합니다."
 inventoryslots_rules_exclude_title: 자동 줍기 제외
 inventoryslots_rules_exclusion_on: "자동 줍기: 제외"
 inventoryslots_rules_exclusion_off: "자동 줍기: 허용"
@@ -94,7 +94,6 @@ inventoryslots_rules_pad_empty: "{close}: 닫기"
 inventoryslots_rules_pad_edit: "편집"
 inventoryslots_rules_pad_change: "전환"
 inventoryslots_rules_quantity: 목표 수량
-inventoryslots_rules_quantity_scope: "목표 수량 · 1 이상"
 inventoryslots_controller_menu_title: "인벤토리 작업"
 inventoryslots_controller_menu_favorite: "칸 즐겨찾기 설정"
 inventoryslots_controller_menu_unfavorite: "칸 즐겨찾기 해제"
@@ -134,17 +133,84 @@ inventoryslots_pov_character: 캐릭터
 inventoryslots_pov_appearance: 외형
 inventoryslots_pov_skills: 스킬
 inventoryslots_pov_stats: 능력치
-inventoryslots_pov_select_target: 장착한 장비나 핫바 아이템을 클릭해 외형을 변경합니다.
-inventoryslots_pov_select_look: 적용할 외형을 선택하세요.
-inventoryslots_pov_look_ready: 변장 룬 1개를 사용해 선택한 외형을 적용합니다.
-inventoryslots_pov_runes: "변장 룬: {0}"
 inventoryslots_pov_original_look: 원래 외형
 inventoryslots_pov_apply_look: 외형 변경
 inventoryslots_pov_hidden: 숨김
-inventoryslots_pov_current_look: "현재 외형: {0}"
 inventoryslots_pov_current_marker: 적용 중
-inventoryslots_pov_already: 이미 적용된 외형입니다.
-inventoryslots_pov_locked_look: 해금되지 않았거나 이 아이템에 사용할 수 없는 외형입니다.
-inventoryslots_pov_no_rune: 변장 룬이 부족합니다.
-inventoryslots_pov_locked_preview: 최종 적용하려면 해당 외형의 아이템을 한 번 이상 분해해야 합니다.
-inventoryslots_pov_unavailable_look: 외형을 적용할 수 없습니다. 아이템을 다시 선택하세요.
+inventoryslots_transmog_invalid_target: 이 장비의 외형을 더 이상 변경할 수 없습니다.
+inventoryslots_transmog_replaces_target: "적용하면 {0}에 등록된 외형을 교체합니다."
+inventoryslots_transmog_registration_changed: 이 슬롯의 등록이 바뀌었습니다. 적용할 외형을 다시 선택하세요.
+inventoryslots_transmog_not_acquired: 이 외형을 사용하려면 해당 장비를 한 번 습득해야 합니다.
+inventoryslots_transmog_acquire_or_open: 이 장비를 습득하거나 장비가 들어 있는 상자를 열면 외형을 발견합니다.
+inventoryslots_appearance_command_unavailable: 외형 기능이 켜져 있고 월드에서 캐릭터를 조작할 수 있을 때 사용하세요.
+inventoryslots_appearance_command_pending: 서버 관리자 권한을 확인하고 있습니다. 잠시 후 명령을 다시 실행하세요.
+inventoryslots_appearance_command_denied: 호스트나 서버 관리자만 외형 해금을 관리할 수 있습니다.
+inventoryslots_appearance_command_unknown: "존재하지 않거나 외형을 지원하지 않는 프리팹입니다: {target}"
+inventoryslots_appearance_command_learn: "{target}에 추가한 관리자 외형 해금 수: {count}개"
+inventoryslots_appearance_command_unlearn: "{target}에서 회수한 관리자 외형 해금 수: {count}개"
+inventoryslots_transmog_need_coins: 코인이 부족합니다.
+inventoryslots_transmog_need_materials: 이 외형을 적용할 재료가 부족합니다.
+inventoryslots_transmog_payment_interrupted: 재료 결제를 완료하지 못했습니다. 다시 시도하세요.
+inventoryslots_transmog_invalid_material_cost: 이 외형의 재료 비용을 확인할 수 없습니다. 서버의 Transmog.yml을 확인하세요.
+inventoryslots_transmog_missing_pov_rune: PoV 비용 모드에는 Path of Valheiman의 변장 룬이 필요합니다. 현재 이 월드에서는 해당 룬을 사용할 수 없습니다.
+inventoryslots_transmog_price_changed: 비용이 변경되었습니다. 새 비용을 확인하고 다시 시도하세요.
+inventoryslots_stats_vitals: 기본 상태
+inventoryslots_stats_health: 체력
+inventoryslots_stats_stamina: 스태미나
+inventoryslots_stats_eitr: 에이트르
+inventoryslots_stats_weight: 휴대 중량
+inventoryslots_stats_equipment: 장비
+inventoryslots_stats_armor: 방어력
+inventoryslots_stats_weapon: 무기
+inventoryslots_stats_ammo: 탄약
+inventoryslots_stats_weapon_range: 무기 피해 범위
+inventoryslots_stats_resistances: 피해 저항 및 약점
+inventoryslots_stats_effects: 활성 상태 효과
+inventoryslots_transmog_pov_stats: "PoV 능력치"
+inventoryslots_transmog_base_stats: "기본 능력치"
+inventoryslots_transmog_original_button: "원본"
+inventoryslots_transmog_all_original: "전체 원본"
+inventoryslots_transmog_all_original_hint: "현재 장착한 모든 장비의 원본 외형을 미리 봅니다."
+inventoryslots_transmog_apply_all_original: "전체 원본 적용"
+inventoryslots_transmog_remote_originals_off: "다른 플레이어 원본 보기 (끔)"
+inventoryslots_transmog_remote_originals_on: "다른 플레이어 원본 보기 (켬)"
+inventoryslots_transmog_browse_empty_favorites: "착용 중인 장비에 맞는 즐겨찾기 외형이 없습니다."
+inventoryslots_transmog_browse_no_equipment: "무기, 방패, 방어구 또는 장신구를 착용하면 해당 장비의 외형을 볼 수 있습니다."
+inventoryslots_transmog_browse_no_results: "검색 조건에 맞는 외형이 없습니다."
+inventoryslots_transmog_choose_target: "장비 선택"
+inventoryslots_transmog_target_position: "인벤토리 {0}열 {1}행"
+inventoryslots_transmog_slot_helmet: "투구"
+inventoryslots_transmog_slot_chest: "상의"
+inventoryslots_transmog_slot_legs: "하의"
+inventoryslots_transmog_slot_cape: "망토"
+inventoryslots_transmog_slot_shield: "방패"
+inventoryslots_transmog_slot_buckler: "버클러"
+inventoryslots_transmog_slot_towershield: "타워 실드"
+inventoryslots_transmog_slot_sword: "한손검"
+inventoryslots_transmog_slot_greatsword: "대검"
+inventoryslots_transmog_slot_axe: "한손 도끼"
+inventoryslots_transmog_slot_battleaxe: "양손 전투도끼"
+inventoryslots_transmog_slot_pickaxe: "곡괭이"
+inventoryslots_transmog_slot_club: "한손 둔기"
+inventoryslots_transmog_slot_sledge: "양손 대형 망치"
+inventoryslots_transmog_slot_weapon: "무기"
+inventoryslots_transmog_slot_knife: "단검"
+inventoryslots_transmog_slot_spear: "창"
+inventoryslots_transmog_slot_warpike: "워파이크"
+inventoryslots_transmog_slot_dualsword: "쌍검"
+inventoryslots_transmog_slot_dualaxe: "쌍도끼"
+inventoryslots_transmog_slot_dualclub: "쌍둔기"
+inventoryslots_transmog_slot_dualknife: "쌍단검"
+inventoryslots_transmog_slot_utility: "유틸리티"
+inventoryslots_transmog_slot_trinket: "장신구"
+inventoryslots_transmog_slot_polearm: "폴암"
+inventoryslots_transmog_slot_bow: "활"
+inventoryslots_transmog_slot_crossbow: "석궁"
+inventoryslots_transmog_slot_elementalmagic: "원소 마법"
+inventoryslots_transmog_slot_bloodmagic: "혈마법"
+inventoryslots_transmog_cancel_preview: "미리보기 취소"
+inventoryslots_transmog_editing_mode: "편집 모드"
+inventoryslots_transmog_action_mode: "동작 모드"
+inventoryslots_transmog_action_mode_hint: "공격 행동 가능"
+inventoryslots_transmog_editing_mode_hint: "드래그와 스크롤로 시점 변경"
+inventoryslots_transmog_unavailable_look: "사용할 수 없는 외형"

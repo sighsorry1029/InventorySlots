@@ -5,15 +5,19 @@ using System.Linq;
 
 namespace InventoryActions;
 
-internal enum RestockRuleMode { Off, Existing, IncludeEmpty }
+internal enum RestockRuleMode { Off, IncludeEmpty }
 
 internal static class RestockTargetLimitCore
 {
     public static Dictionary<string, int> Parse(string? raw) => Parse(raw, out _);
 
-    public static Dictionary<string, int> Parse(string? raw, out List<string> refillEmptyKeys)
+    public static Dictionary<string, int> Parse(string? raw, out List<string> refillEmptyKeys) =>
+        Parse(raw, out refillEmptyKeys, out _);
+
+    public static Dictionary<string, int> Parse(string? raw, out List<string> refillEmptyKeys, out HashSet<string> invalidKeys)
     {
         refillEmptyKeys = new List<string>();
+        invalidKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         Dictionary<string, int> result = new(StringComparer.OrdinalIgnoreCase);
         if (string.IsNullOrWhiteSpace(raw))
         {
@@ -29,17 +33,15 @@ internal static class RestockTargetLimitCore
             }
 
             int separator = FindSeparator(trimmed);
-            if (separator <= 0 || separator >= trimmed.Length - 1)
+            string token = NormalizeResourceToken(separator < 0 ? trimmed : trimmed.Substring(0, separator));
+            if (token.Length == 0) continue;
+            if (separator < 0 || !TryParseRuleValue(trimmed.Substring(separator + 1), out string amountText, out RestockRuleMode mode))
             {
+                if (!result.ContainsKey(token)) invalidKeys.Add(token);
                 continue;
             }
 
-            string token = NormalizeResourceToken(trimmed.Substring(0, separator));
-            if (token.Length == 0 || !TryParseRuleValue(trimmed.Substring(separator + 1), out string amountText, out RestockRuleMode mode))
-            {
-                continue;
-            }
-
+            invalidKeys.Remove(token);
             result[token] = mode == RestockRuleMode.Off ? 0 : int.Parse(amountText, CultureInfo.InvariantCulture);
             // Last valid duplicate wins for both quantity and mode.
             refillEmptyKeys.Remove(token);
@@ -53,14 +55,13 @@ internal static class RestockTargetLimitCore
     {
         int separator = value.IndexOf('|');
         amount = "";
-        mode = RestockRuleMode.Existing;
-        // A rule always declares a positive target and one of the three modes.
-        // No numeric-only, zero-as-Off, or old checkbox-suffix compatibility.
+        mode = RestockRuleMode.IncludeEmpty;
         if (separator <= 0 || !TryParseAmount(value.Substring(0, separator), out int parsed)) return false;
         string name = value.Substring(separator + 1).Trim();
         if (string.Equals(name, "Off", StringComparison.OrdinalIgnoreCase)) mode = RestockRuleMode.Off;
-        else if (string.Equals(name, "Existing", StringComparison.OrdinalIgnoreCase)) mode = RestockRuleMode.Existing;
-        else if (string.Equals(name, "IncludeEmpty", StringComparison.OrdinalIgnoreCase)) mode = RestockRuleMode.IncludeEmpty;
+        // Earlier Existing entries keep their explicit target and surplus limit.
+        else if (string.Equals(name, "IncludeEmpty", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(name, "Existing", StringComparison.OrdinalIgnoreCase)) mode = RestockRuleMode.IncludeEmpty;
         else return false;
         amount = parsed.ToString(CultureInfo.InvariantCulture);
         return true;
@@ -68,37 +69,42 @@ internal static class RestockTargetLimitCore
 
     internal static string FormatRuleValue(string amount, RestockRuleMode mode) => amount + " | " + mode;
 
-    internal static RestockRuleMode NextMode(RestockRuleMode mode) => mode switch
-    {
-        RestockRuleMode.Off => RestockRuleMode.Existing,
-        RestockRuleMode.Existing => RestockRuleMode.IncludeEmpty,
-        _ => RestockRuleMode.Off
-    };
+    internal static RestockRuleMode NextMode(RestockRuleMode mode) =>
+        mode == RestockRuleMode.Off ? RestockRuleMode.IncludeEmpty : RestockRuleMode.Off;
 
-    public static int ResolveTargetStackLimit(Dictionary<string, int>? limits, IEnumerable<string?> lookupTokens, int itemMaxStack)
+    internal static int DefaultTarget(int itemMaxStack, int percent)
     {
-        int fallback = Math.Max(0, itemMaxStack);
-        if (fallback == 0 || limits == null || limits.Count == 0)
-        {
-            return fallback;
-        }
-
-        string? key = ResolveConfiguredKey(limits, lookupTokens);
-        return key == null ? fallback : Math.Min(fallback, Math.Max(0, limits[key]));
+        if (itemMaxStack <= 0) return 0;
+        long scaled = (long)itemMaxStack * Math.Min(100, Math.Max(0, percent));
+        return Math.Max(1, (int)((scaled + 50) / 100));
     }
 
-    // Only explicitly enabled targets relax favorite protection. Off is stored
-    // as zero by Parse; absent rules and Off must never mean "deposit everything".
+    public static int ResolveTargetStackLimit(Dictionary<string, int>? limits, IEnumerable<string?> lookupTokens,
+        int itemMaxStack, int defaultPercent = 50)
+    {
+        if (itemMaxStack <= 0) return 0;
+        string? key = limits != null && limits.Count > 0 ? ResolveConfiguredKey(limits, lookupTokens) : null;
+        return key == null ? DefaultTarget(itemMaxStack, defaultPercent) : Math.Min(itemMaxStack, limits![key]);
+    }
+
     internal static int ResolveQuickStackAmount(Dictionary<string, int> limits, IEnumerable<string?> lookupTokens,
-        int itemMaxStack, int count)
+        int itemMaxStack, int count, int defaultPercent = 50, HashSet<string>? invalidKeys = null)
     {
-        string? key = ResolveConfiguredKey(limits, lookupTokens);
-        if (key == null || limits[key] <= 0 || itemMaxStack <= 0) return 0;
-        return Math.Max(0, count - Math.Min(itemMaxStack, limits[key]));
+        if (itemMaxStack <= 0 || count <= 1) return 0;
+        string? key = ResolveConfiguredKey(limits, lookupTokens, invalidKeys, out bool invalidMatch);
+        if (key == null && (invalidMatch || itemMaxStack == 1)) return 0;
+        int target = key == null ? DefaultTarget(itemMaxStack, defaultPercent) : Math.Min(itemMaxStack, limits[key]);
+        return target > 0 && count > target ? count - target : 0;
     }
 
-    internal static string? ResolveConfiguredKey(Dictionary<string, int> limits, IEnumerable<string?> lookupTokens)
+    internal static string? ResolveConfiguredKey(Dictionary<string, int> limits, IEnumerable<string?> lookupTokens) =>
+        ResolveConfiguredKey(limits, lookupTokens, null, out _);
+
+    private static string? ResolveConfiguredKey(Dictionary<string, int> limits, IEnumerable<string?> lookupTokens,
+        HashSet<string>? invalidKeys, out bool invalidMatch)
     {
+        invalidMatch = false;
+        if (limits.Count == 0 && (invalidKeys == null || invalidKeys.Count == 0)) return null;
         foreach (string? lookupToken in lookupTokens)
         {
             string token = NormalizeResourceToken(lookupToken);
@@ -106,6 +112,9 @@ internal static class RestockTargetLimitCore
             {
                 return token;
             }
+
+            // A valid alias still wins. An invalid rule on its own protects a favorite from deposit.
+            if (invalidKeys?.Contains(token) == true) invalidMatch = true;
         }
 
         return null;
@@ -136,14 +145,14 @@ internal static class RestockTargetLimitCore
         return string.IsNullOrWhiteSpace(name) ? "" : name.Replace("(Clone)", "").Trim();
     }
 
-    internal static string NormalizeAmountForEditor(string? value)
+    internal static string NormalizeAmountForEditor(string? value, int maximum = int.MaxValue)
     {
         if (!long.TryParse(value?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out long parsed))
         {
             return "";
         }
 
-        long clamped = Math.Min(Math.Max(1L, parsed), int.MaxValue);
+        long clamped = Math.Min(Math.Max(1L, parsed), maximum);
         return clamped.ToString(CultureInfo.InvariantCulture);
     }
 

@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.Serialization;
 using BepInEx.Configuration;
 using HarmonyLib;
 using ItemData = ItemDrop.ItemData;
@@ -160,27 +161,38 @@ internal static partial class Program
     private static bool WalletLoadShared(ref ItemData.SharedData __result)
     { __result = _walletLoadShared!; return false; }
 
-    private static void WalletLoadPrefabIdentity(ref int __result) => __result = 123;
+    private static UnityEngine.GameObject? _savedCoinsPrefab;
+    private static UnityEngine.GameObject? _savedWoodPrefab;
+
+    private static bool WalletPrefabName(UnityEngine.Object __instance, ref string __result)
+    {
+        if (ReferenceEquals(__instance, _savedCoinsPrefab)) __result = "Coins";
+        else if (ReferenceEquals(__instance, _savedWoodPrefab)) __result = "Wood";
+        else return true;
+        return false;
+    }
 
     // Substitute only prefab creation: original Inventory.Load, ItemData.Load,
     // native max-lift/finalizer and the actual patched positional AddItem run.
-    private static bool WalletLoadPrefab(Inventory __instance, ItemData itemData, ref bool __result)
+    private static bool WalletLoadPrefab(Inventory __instance, int __0, ItemData itemData, ref bool __result)
     {
         Action? nested = _walletNestedLoad; _walletNestedLoad = null; nested?.Invoke();
         _walletLoadMax = _walletLoadShared!.m_maxStackSize;
-        itemData.m_shared = _walletLoadShared;
-        itemData.m_stack = Math.Min(itemData.m_stack, _walletLoadMax);
+        itemData.m_shared = __0 == "Coins".GetStableHashCode() ? _walletLoadShared :
+            new ItemData.SharedData { m_name = "Wood", m_maxStackSize = 50 };
+        itemData.m_stack = Math.Min(itemData.m_stack, itemData.m_shared.m_maxStackSize);
         __result = (bool)AccessTools.DeclaredMethod(typeof(Inventory), "AddItem", new[] {
             typeof(ItemData), typeof(int), typeof(int), typeof(int), typeof(bool) }).Invoke(__instance,
             new object[] { itemData, itemData.m_stack, itemData.m_gridPos.x, itemData.m_gridPos.y, true });
         return false;
     }
 
-    private static ZPackage WalletInventoryPackage(int count)
+    private static ZPackage WalletInventoryPackage(int count, bool coins = true)
     {
         var saved = new Inventory("SavedCoins", null, 8, 15);
         var item = new ItemData { m_stack = count, m_gridPos = new Vector2i(3, 14),
-            m_shared = new ItemData.SharedData { m_name = "Coins", m_maxStackSize = 999 } };
+            m_dropPrefab = coins ? _savedCoinsPrefab : _savedWoodPrefab,
+            m_shared = new ItemData.SharedData { m_name = coins ? "Coins" : "Wood", m_maxStackSize = coins ? 999 : 50 } };
         item.m_customData["foreign"] = "preserve";
         ((List<ItemData>)AccessTools.Field(typeof(Inventory), "m_inventory").GetValue(saved)).Add(item);
         var package = new ZPackage(); saved.Save(package);
@@ -192,16 +204,20 @@ internal static partial class Program
     {
         var fixture = new Harmony("smoke.pov.wallet.load-prefab");
         _walletLoadShared = new ItemData.SharedData { m_name = "Coins", m_maxStackSize = 999 };
+        _savedCoinsPrefab = (UnityEngine.GameObject)FormatterServices.GetUninitializedObject(typeof(UnityEngine.GameObject));
+        _savedWoodPrefab = (UnityEngine.GameObject)FormatterServices.GetUninitializedObject(typeof(UnityEngine.GameObject));
         fixture.Patch(AccessTools.DeclaredPropertyGetter(pov.GetType("PassiveTree.Gear.Wallet", true)!, "CoinShared"),
             prefix: new HarmonyMethod(typeof(Program), nameof(WalletLoadShared)));
-        // No Unity prefab exists in the fixture. Supply only its identity after
-        // reading the original unmodified payload, allowing the AddItem branch.
-        fixture.Patch(AccessTools.GetDeclaredMethods(typeof(ItemData)).Single(m => m.Name == "Load" && m.ReturnType == typeof(int)),
-            postfix: new HarmonyMethod(typeof(Program), nameof(WalletLoadPrefabIdentity)));
+        // Supply names at save time so the original wire payload and both
+        // native load postfixes see the actual prefab identity.
+        fixture.Patch(AccessTools.DeclaredPropertyGetter(typeof(UnityEngine.Object), "name"),
+            prefix: new HarmonyMethod(typeof(Program), nameof(WalletPrefabName)));
         fixture.Patch(AccessTools.DeclaredMethod(typeof(Inventory), "AddItem", new[] { typeof(int), typeof(ItemData), typeof(bool) }),
             prefix: new HarmonyMethod(typeof(Program), nameof(WalletLoadPrefab)));
         try
         {
+            Type wallet = pov.GetType("PassiveTree.Gear.Wallet", true)!;
+            bool liftsByPrefab = AccessTools.DeclaredMethod(wallet, "LiftFor", new[] { typeof(int), typeof(ItemData) }) != null;
             foreach (bool flagged in new[] { false, true })
             {
                 var container = new Inventory("Tombstone", null, 8, 15);
@@ -212,16 +228,28 @@ internal static partial class Program
                 Check(container.GetItemAt(3, 14)?.m_stack == 123456 && nested.GetItemAt(3, 14)?.m_stack == 70000 &&
                       container.GetItemAt(3, 14)?.m_customData["foreign"] == "preserve",
                     "original container load retains large stacks through nested load and positional insertion; flag=" + flagged);
-                Check(_walletLoadMax == int.MaxValue && _walletLoadShared.m_maxStackSize == 999,
+                Check(_walletLoadMax >= 123456 && _walletLoadShared.m_maxStackSize == 999,
                     "native load raises and restores ordinary Coins maximum; flag=" + flagged);
+                container.Load(WalletInventoryPackage(20));
+                Check(container.GetItemAt(3, 14)?.m_stack == 20 && (!liftsByPrefab || _walletLoadMax == 999) &&
+                      _walletLoadShared.m_maxStackSize == 999, "ordinary coin stack retains its quantity and limit");
+                container.Load(WalletInventoryPackage(70000, coins: false));
+                Check(container.GetItemAt(3, 14)?.m_stack == 50 && (!liftsByPrefab || _walletLoadMax == 999) &&
+                      _walletLoadShared.m_maxStackSize == 999, "non-coin prefab never inherits the wallet limit");
+                _walletNestedLoad = () => throw new InvalidOperationException("fixture: interrupted after lifting the coin limit");
                 bool threw = false;
-                try { if (flagged) container.Load(new ZPackage(), true); else container.Load(new ZPackage()); }
+                var interrupted = WalletInventoryPackage(70000);
+                try { if (flagged) container.Load(interrupted, true); else container.Load(interrupted); }
                 catch { threw = true; }
                 Check(threw && _walletLoadShared.m_maxStackSize == 999 &&
                       plugin.GetField("_walletLoadingInventory", Statics)!.GetValue(null) == null,
                     "failed container load restores native maximum and IS load scope; flag=" + flagged);
             }
         }
-        finally { fixture.UnpatchSelf(); _walletLoadShared = null; _walletNestedLoad = null; }
+        finally
+        {
+            fixture.UnpatchSelf(); _walletLoadShared = null; _walletNestedLoad = null;
+            _savedCoinsPrefab = null; _savedWoodPrefab = null;
+        }
     }
 }

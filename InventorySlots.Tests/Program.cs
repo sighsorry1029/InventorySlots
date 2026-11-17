@@ -1,5 +1,7 @@
 using InventorySlots;
 using InventoryPersistence;
+using YamlDotNet.Serialization;
+using YamlDotNet.Serialization.NamingConventions;
 
 TestRunner.Run(
     ("Character previews preserve native storage while live players and occupied Quick rows stay protected", PlayerInitializationTests.Run),
@@ -63,6 +65,17 @@ TestRunner.Run(
     ("Group sort mode prioritizes configured group order", Tests.GroupSortModePrioritizesConfiguredGroupOrder),
     ("Tier sort mode clusters equipment sets by slot", Tests.TierSortModeClustersEquipmentSetsBySlot),
     ("Sort key fallback uses localized name", Tests.SortKeyFallbackUsesLocalizedName),
+    ("Sort dividers use the active tier or group key", SortBoundaryTests.SectionKeys),
+    ("List and grid row breaks span the occupied width", SortBoundaryTests.RowBreaks),
+    ("Mid-row dividers take a connected step through cell gutters", SortBoundaryTests.MidRowBreaks),
+    ("Divider geometry tracks the visible page, including the last 8x8 cell", SortBoundaryTests.ViewportChanges),
+    ("Only ordinary-to-ordinary transitions draw a green divider", SortBoundaryTests.FavoriteTransitions),
+    ("Adjacent favorites trim only the affected portion of a divider", SortBoundaryTests.ClipNearFavorites),
+    ("Green dividers clear merged and individual favorite outlines", SortBoundaryTests.OutlinesAndDividersDoNotIntersect),
+    ("Favorite outlines join list rows and leave isolated favorites separate", FavoriteOutlineTests.List),
+    ("Favorite outlines follow stepped grid shapes across gutters", FavoriteOutlineTests.SteppedGrid),
+    ("Favorite outlines keep diagonal items separate and preserve holes", FavoriteOutlineTests.DiagonalsAndHoles),
+    ("Favorite outlines follow the visible page and clip to its bounds", FavoriteOutlineTests.PageAndClip),
     ("Crafting view favorites sort before craftable", Tests.CraftingViewFavoritesSortBeforeCraftable),
     ("Crafting view craftable sort before original order", Tests.CraftingViewCraftableSortBeforeOriginalOrder),
     ("Crafting view sort key falls back to original order", Tests.CraftingViewSortKeyFallsBackToOriginalOrder),
@@ -129,7 +142,7 @@ TestRunner.Run(
     ("Action cell policy keeps quickslots out of container action sources", Tests.ActionCellPolicyKeepsQuickslotsOutOfContainerActionSources),
     ("Action cell policy restock targets include hotbar and quickslots", Tests.ActionCellPolicyRestockTargetsIncludeHotbarAndQuickslots),
     ("Action cell policy trash allows regular inventory only", Tests.ActionCellPolicyTrashAllowsRegularInventoryOnly),
-    ("Inventory trash rejects quest items through final confirmation", Tests.InventoryTrashRejectsQuestItemsThroughFinalConfirmation),
+    ("Inventory trash validates held stacks in both deletion modes", InventoryTrashDeletionTests.Run),
     ("InventoryActions uses loaded player rows including pockets", Tests.InventoryActionsUsesLoadedPlayerCellPolicyDirectly),
     ("InventoryActions tooltip guard owns only its buttons", Tests.InventoryActionsTooltipGuardOwnsOnlyItsButtons),
     ("Keep-on-death equipment prefers regular cell before unrelated special slot", Tests.KeepOnDeathEquipmentPrefersRegularCellBeforeUnrelatedSpecialSlot),
@@ -894,11 +907,6 @@ internal static class Tests
             tooltipRows,
             "private static string GetCraftingTooltipRecipeRowSignature(",
             "private static bool ApplyCraftingTooltipOverlayWidth(");
-        string selection = ReadSourceSection(
-            tooltipRows,
-            "private static bool TryGetCraftingTooltipRequirement(",
-            "private static RectTransform EnsureCraftingTooltipRecipeRow(");
-
         Assert.True(
             policy.Contains("station.m_upgrader == requirement.m_upgraderResource", StringComparison.Ordinal) &&
             policy.Contains(": !requirement.m_upgraderResource;", StringComparison.Ordinal),
@@ -907,10 +915,10 @@ internal static class Tests
             visibility.Contains("IsCraftingRequirementActiveForStation(requirement, currentStation)", StringComparison.Ordinal),
             "the bottom requirement strip must exclude inactive upgrader resources");
         Assert.True(
-            signature.Contains("IsCraftingRequirementActiveForStation(requirement, currentStation)", StringComparison.Ordinal),
+            signature.Contains("GetCraftingTooltipRequirementAmount(requirement, quality, currentStation)", StringComparison.Ordinal),
             "the tooltip signature must track only requirements visible at the current station");
         Assert.True(
-            selection.Contains("IsCraftingRequirementActiveForStation(candidate, currentStation)", StringComparison.Ordinal),
+            tooltipRows.Contains("IsCraftingRequirementActiveForStation(requirement, currentStation)", StringComparison.Ordinal),
             "pinned and hover tooltip rows must use the same station policy");
     }
 
@@ -1056,10 +1064,10 @@ internal static class Tests
         int canAttempt = guard.IndexOf("CanAttemptJewelcraftingSocket(gui.m_selectedRecipe)", StringComparison.Ordinal);
         Assert.True(
             guard.Contains("if (!IsJewelcraftingSocketTabActive(gui))", StringComparison.Ordinal) &&
-            guard.Contains("return true;", StringComparison.Ordinal) &&
+            guard.Contains("MatchesVanillaRecipeKind(gui.m_selectedRecipe.ItemData != null)", StringComparison.Ordinal) &&
             guard.Contains("return TryRefreshSelectedJewelcraftingSocketRecipePair(gui)", StringComparison.Ordinal) &&
             guardRefresh >= 0 && canAttempt > guardRefresh,
-            "normal crafting must remain unchanged while socket attempts fail closed against the latest pair");
+            "normal crafting must respect the active tab while socket attempts check the latest pair");
         int completionRefresh = completionGuard.IndexOf("TryFindLatestJewelcraftingSocketRecipePair(", StringComparison.Ordinal);
         int completionAttempt = completionGuard.IndexOf("CanAttemptJewelcraftingSocket(pair)", StringComparison.Ordinal);
         Assert.True(
@@ -1170,6 +1178,7 @@ internal static class Tests
                 {
                     FavoriteSlots = null!,
                     CraftingFavorites = null!,
+                    AppearanceFavorites = null!,
                     UpgradeFavorites = null!
                 },
                 ["NullValue"] = null!
@@ -1192,8 +1201,21 @@ internal static class Tests
         Assert.True(normalized.Players.ContainsKey("playerone"), "players dictionary should stay case-insensitive");
         Assert.True(normalized.Players["PlayerOne"].FavoriteSlots != null, "favorite slot list should be recreated");
         Assert.True(normalized.Players["PlayerOne"].CraftingFavorites != null, "crafting favorites list should be recreated");
+        Assert.True(normalized.Players["PlayerOne"].AppearanceFavorites != null, "existing players can add their first appearance favorite");
         Assert.True(normalized.Players["PlayerOne"].UpgradeFavorites != null, "upgrade favorites list should be recreated");
         Assert.True(normalized.Players["NullValue"].FavoriteSlots != null, "null player state should be recreated");
+
+        normalized.Players["PlayerOne"].AppearanceFavorites!.Add("LootCape");
+        normalized.Players["PlayerOne"].CraftingFavorites!.Add("IronNails");
+        string saved = new SerializerBuilder().WithNamingConvention(CamelCaseNamingConvention.Instance)
+            .Build().Serialize(normalized);
+        var reloaded = ClientStateCore.Normalize(new DeserializerBuilder().WithNamingConvention(CamelCaseNamingConvention.Instance)
+            .Build().Deserialize<InventorySlotsClientState>(saved));
+        Assert.True(reloaded.Players["PlayerOne"].AppearanceFavorites.SetEquals(new[] { "LootCape" }),
+            "the saved appearance bookmark is keyed by look");
+        Assert.True(reloaded.Players["PlayerOne"].CraftingFavorites.SequenceEqual(new[] { "IronNails" })
+            && reloaded.Players["NullValue"].AppearanceFavorites.Count == 0,
+            "appearance favorites are isolated from crafting favorites and other characters");
     }
 
     public static void ClientStateNormalizeRepairsNonFiniteLayoutValues()
@@ -2874,34 +2896,6 @@ internal static class Tests
         Assert.False(InventoryActionCellPolicyCore.CanTrashSlot(InventoryCellKind.ExternalReserved), "external reserved cells should not be trashable");
     }
 
-    public static void InventoryTrashRejectsQuestItemsThroughFinalConfirmation()
-    {
-        string source = File.ReadAllText(
-            Path.Combine(FindRepositoryRoot(), "InventoryTrashPanel.cs"));
-        string policy = ReadSourceSection(
-            source,
-            "private static bool CanTrashInventoryItem",
-            "private static bool CanTrashInventoryCell");
-        Assert.True(
-            policy.Contains("item.m_shared.m_questItem", StringComparison.Ordinal) &&
-            policy.Contains("$inventoryslots_trash_quest_item", StringComparison.Ordinal),
-            "the shared trash policy must reject quest items with a dedicated message");
-
-        string confirmation = ReadSourceSection(
-            source,
-            "private static void ConfirmInventoryTrashDelete",
-            "private static void ShowInventoryTrashMessage");
-        int policyCheck = confirmation.IndexOf(
-            "CanTrashInventoryItem(player, inventory, item, showMessage: true)",
-            StringComparison.Ordinal);
-        int fullStackRemoval = confirmation.IndexOf(
-            "bool fullStack = amount >= item.m_stack;",
-            StringComparison.Ordinal);
-        Assert.True(
-            policyCheck >= 0 && fullStackRemoval > policyCheck,
-            "confirmation must rerun the quest-aware policy before deleting any amount");
-    }
-
     public static void InventoryActionsUsesLoadedPlayerCellPolicyDirectly()
     {
         string repositoryRoot = FindRepositoryRoot();
@@ -3510,9 +3504,12 @@ internal static class Tests
         Assert.True(
             lifecycle.Contains("RefreshActiveDynamicTooltipText();", StringComparison.Ordinal) &&
             pinned.Contains("panel.gameObject.activeInHierarchy", StringComparison.Ordinal) &&
-            CountSourceOccurrences(pinned, "if (!SetPinnedTooltipContent(panel, text, topic, nextText))") == 2 &&
+            pinned.Contains("if (!SetPinnedTooltipContent(panel, text, topic, nextText))", StringComparison.Ordinal) &&
+            pinned.Contains("bool recipeChanged = UpdatePinnedCraftingRecipeGrid(cache, pair);", StringComparison.Ordinal) &&
+            pinned.Contains("if (textChanged || recipeChanged ||", StringComparison.Ordinal) &&
+            pinned.Contains("!Mathf.Approximately(cache.CraftingPanelHeight, GetPinnedTooltipPanelSize(panel.parent as RectTransform).y)", StringComparison.Ordinal) &&
             CountSourceOccurrences(pinned, "resetScroll: false") >= 2,
-            "only visible changed pinned text should be applied without resetting scroll");
+            "visible pins should refresh changed text or recipe requirements without resetting scroll");
         Assert.True(
             quickHud.Contains("marker.NextTooltipRefreshTime", StringComparison.Ordinal) &&
             quickHud.Contains("now >= marker.NextTooltipRefreshTime", StringComparison.Ordinal) &&
@@ -5101,6 +5098,9 @@ internal static class Tests
         Assert.Equal("7", RestockTargetLimitCore.NormalizeAmountForEditor(" +7 "));
         Assert.Equal("", RestockTargetLimitCore.NormalizeAmountForEditor("invalid"));
         Assert.Equal("2147483647", RestockTargetLimitCore.NormalizeAmountForEditor("2147483648"));
+        Assert.Equal("50", RestockTargetLimitCore.NormalizeAmountForEditor("9999999999", 50));
+        Assert.Equal("50", InventoryActions.RestockTargetLimitCore.NormalizeAmountForEditor("9999999999", 50));
+        Assert.Equal("1", RestockTargetLimitCore.NormalizeAmountForEditor("25", 1));
         foreach (string target in new[] { "50", "100", "230", "2147483647" })
         {
             Assert.Equal(target, RestockTargetLimitCore.NormalizeAmountForEditor(target));
@@ -5141,7 +5141,7 @@ internal static class Tests
 
         Assert.Equal(99, stoneLimit);
         Assert.Equal(500, coinLimit);
-        Assert.Equal(50, fallbackLimit);
+        Assert.Equal(25, fallbackLimit);
     }
 
     public static void RestockTargetLimitResolvesLocalizedItemNames()

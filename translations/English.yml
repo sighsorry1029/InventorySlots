@@ -47,6 +47,8 @@ inventoryslots_button_place_stacks: Place stacks
 inventoryslots_button_place_all: Place all
 inventoryslots_button_take_stacks: Take stacks
 inventoryslots_trash_confirm_title: Delete item
+inventoryslots_trash_help: Drop an item here to confirm deletion.
+inventoryslots_trash_help_immediate: Drop an item here to immediately delete the quantity you are holding.
 inventoryslots_trash_confirm_format: "Delete {item}?"
 inventoryslots_trash_delete: Delete
 inventoryslots_trash_no_item: Pick up an item first.
@@ -65,8 +67,8 @@ inventoryslots_multi_user_chest_use_empty_slot: Use an empty slot or a matching 
 inventoryslots_hold_to_restock: Hold to restock
 inventoryslots_reclaim_blocked: Blocked
 inventoryslots_hotbar_switch_hint: "Switch [{key}]"
-inventoryslots_feature_guide: "<b>InventorySlots quick guide</b>\n<color=#FFA94D>[{tooltipKey}]</color> over an inventory or chest item, or a crafting recipe: Pin tooltip\n<color=#FFA94D>[{favoriteKey}]</color> over an inventory slot or crafting recipe: Toggle favorite\nWhile looking at a chest, <color=#FFA94D>[Hold {useKey}]</color>: Store matching items nearby, including surplus above each favorite stack's enabled target\nWhile looking at a chest, <color=#FFA94D>[Hold {restockKey}]</color>: Refill existing favorite stacks from nearby chests up to each stack's target\nCustom slots and rules: <color=#FFA94D>config/InventorySlots/InventorySlots.yml</color>"
-inventoryslots_feature_guide_controller: "<b>InventorySlots quick guide</b>\nTap {menuAction} on a selected slot: actions menu; ↑↓ select, {modeAction} apply, {closeAction} back\nFrom the slot beside S (player bottom row / chest top row), press toward S to select it; {modeAction}: sort\nOptional shortcuts on the selected player slot, <color=#FFA94D>[{favoriteAction}]</color>: Favorite · <color=#FFA94D>[{sortAction}]</color>: Sort focused inventory/chest\n<color=#FFA94D>[{rulesAction}] / [{excludeAction}]</color>: Restock targets / pickup exclusions (register a picked-up player item)\nRelease modifier; D-pad down from the last visible player row: Restock / Exclude / Trash; left/right: enabled buttons\nAuto stays collapsed on gamepad: only the selected button expands; moving away retracts it. On: always expanded; Off: hidden\n{modeAction}: Open Restock/Exclude or register a held player item; Trash: confirm held item deletion\nOn buttons, up: player inventory; down: open chest\nLook at a chest, <color=#FFA94D>[Hold {useKey}]</color>: Store matching items nearby, including surplus above each favorite stack's enabled target\nLook at a chest, <color=#FFA94D>[Hold {restockKey}]</color>: Refill favorites using per-stack targets and empty-slot modes\nRules: ↑↓ rows; ←→ controls; {modeAction} use/edit; {removeAction} remove; {closeAction} close\nQuantity edit: ↑ increase / ↓ decrease; {modeAction}/{closeAction} finish (auto-saved)\nCustom slots and rules: <color=#FFA94D>config/InventorySlots/InventorySlots.yml</color>"
+inventoryslots_feature_guide: "<b>InventorySlots quick guide</b>\n<color=#FFA94D>[{tooltipKey}]</color> over an inventory or chest item, or a crafting recipe: Pin tooltip\n<color=#FFA94D>[{favoriteKey}]</color> over an inventory slot or crafting recipe: Toggle favorite\nWhile looking at a chest, <color=#FFA94D>[Hold {useKey}]</color>: Store matching items nearby. Regular favorites keep their default or item target (Off keeps all)\nWhile looking at a chest, <color=#FFA94D>[Hold {restockKey}]</color>: Refill existing favorite stacks from nearby chests up to each stack's target\nCustom slots and rules: <color=#FFA94D>config/InventorySlots/InventorySlots.yml</color>"
+inventoryslots_feature_guide_controller: "<b>InventorySlots quick guide</b>\nTap {menuAction} on a selected slot: actions menu; ↑↓ select, {modeAction} apply, {closeAction} back\nFrom the slot beside S (player bottom row / chest top row), press toward S to select it; {modeAction}: sort\nOptional shortcuts on the selected player slot, <color=#FFA94D>[{favoriteAction}]</color>: Favorite · <color=#FFA94D>[{sortAction}]</color>: Sort focused inventory/chest\n<color=#FFA94D>[{rulesAction}] / [{excludeAction}]</color>: Restock targets / pickup exclusions (register a picked-up player item)\nRelease modifier; D-pad down from the last visible player row: Restock / Exclude / Trash; left/right: enabled buttons\nAuto stays collapsed on gamepad: only the selected button expands; moving away retracts it. On: always expanded; Off: hidden\n{modeAction}: Open Restock/Exclude or register a held player item; Trash: delete the held quantity\nOn buttons, up: player inventory; down: open chest\nLook at a chest, <color=#FFA94D>[Hold {useKey}]</color>: Store matching items nearby. Regular favorites keep their default or item target (Off keeps all)\nLook at a chest, <color=#FFA94D>[Hold {restockKey}]</color>: Refill favorites using per-stack targets and empty-slot modes\nRules: ↑↓ rows; ←→ controls; {modeAction} use/edit; {removeAction} remove; {closeAction} close\nQuantity edit: ↑ increase / ↓ decrease; {modeAction}/{closeAction} finish (auto-saved)\nCustom slots and rules: <color=#FFA94D>config/InventorySlots/InventorySlots.yml</color>"
 inventoryslots_quick_slot_format: "Quick {index}"
 inventoryslots_clear_favorites_hint_format: "{key}: clear favorites"
 inventoryslots_inventory_limit_reached: "{item}: you can carry at most {max}."
@@ -77,12 +79,10 @@ inventoryslots_feature_guide_buttons: "Bottom right of your inventory: {buttons}
 inventoryslots_feature_guide_buttons_hover: "Hover over a collapsed button to expand it."
 inventoryslots_rules_restock_title: Restock targets
 inventoryslots_rules_mode_off: "Restock: Off"
-inventoryslots_rules_mode_existing: "Restock: Existing stacks"
 inventoryslots_rules_mode_includeempty: "Restock: Include empty slots"
 inventoryslots_rules_mode_off_help: "Do not restock this item. Keep the configured target quantity."
-inventoryslots_rules_mode_existing_help: "Only top up this item's existing favorite stacks to the target quantity."
-inventoryslots_rules_mode_includeempty_help: "Also restore remembered empty favorite slots. If no slot is remembered and no favorite stack remains, use one unassigned empty favorite slot. Occupied slots are never replaced."
-inventoryslots_rules_mode_cycle: "Click to change: Off → Existing → Include empty."
+inventoryslots_rules_mode_includeempty_help: "Fill favorite stacks up to the target and refill empty favorites that last held this item."
+inventoryslots_rules_mode_cycle: "Click to switch between Off and Include empty."
 inventoryslots_rules_exclude_title: Auto pickup exclusions
 inventoryslots_rules_exclusion_on: "Automatic pickup: Excluded"
 inventoryslots_rules_exclusion_off: "Automatic pickup: Allowed"
@@ -94,7 +94,6 @@ inventoryslots_rules_pad_empty: "{close}: close"
 inventoryslots_rules_pad_edit: "edit"
 inventoryslots_rules_pad_change: "change"
 inventoryslots_rules_quantity: Target quantity
-inventoryslots_rules_quantity_scope: "Target quantity · 1 or more"
 inventoryslots_controller_menu_title: "Inventory actions"
 inventoryslots_controller_menu_favorite: "Favorite slot"
 inventoryslots_controller_menu_unfavorite: "Remove favorite"
@@ -134,17 +133,84 @@ inventoryslots_pov_character: Character
 inventoryslots_pov_appearance: Appearance
 inventoryslots_pov_skills: Skills
 inventoryslots_pov_stats: Stats
-inventoryslots_pov_select_target: "Click an equipped item or a hotbar item to change its appearance."
-inventoryslots_pov_select_look: Select an appearance.
-inventoryslots_pov_look_ready: Apply the selected appearance for one Rune of Guise.
-inventoryslots_pov_runes: "Runes of Guise: {0}"
 inventoryslots_pov_original_look: Original look
 inventoryslots_pov_apply_look: Transmog
 inventoryslots_pov_hidden: Hidden
-inventoryslots_pov_current_look: "Current appearance: {0}"
 inventoryslots_pov_current_marker: Applied
-inventoryslots_pov_already: This appearance is already applied.
-inventoryslots_pov_locked_look: This appearance is locked or cannot be used on this item.
-inventoryslots_pov_no_rune: Not enough Runes of Guise.
-inventoryslots_pov_locked_preview: Dismantle an item with this appearance at least once to apply it permanently.
-inventoryslots_pov_unavailable_look: This appearance cannot be applied. Select the item again.
+inventoryslots_transmog_invalid_target: This item can no longer be changed.
+inventoryslots_transmog_replaces_target: "Applying this look replaces the appearance registered for {0}."
+inventoryslots_transmog_registration_changed: The registration for this slot changed. Select the look again to review it.
+inventoryslots_transmog_not_acquired: Acquire this item to use its appearance.
+inventoryslots_transmog_acquire_or_open: Pick up this item or open a container holding it to discover its appearance.
+inventoryslots_appearance_command_unavailable: Appearance must be enabled and your character ready in the world.
+inventoryslots_appearance_command_pending: Verifying server admin access. Run the command again in a moment.
+inventoryslots_appearance_command_denied: Only the host or a server admin can manage appearance unlocks.
+inventoryslots_appearance_command_unknown: "Unknown or unsupported appearance prefab: {target}"
+inventoryslots_appearance_command_learn: "Admin appearance grants added for {target}: {count}."
+inventoryslots_appearance_command_unlearn: "Admin appearance grants removed for {target}: {count}."
+inventoryslots_transmog_need_coins: Not enough coins.
+inventoryslots_transmog_need_materials: You need more materials to apply this appearance.
+inventoryslots_transmog_payment_interrupted: The material payment could not be completed. Try again.
+inventoryslots_transmog_invalid_material_cost: This appearance's material cost is unavailable. Check the server's Transmog.yml.
+inventoryslots_transmog_missing_pov_rune: PoV cost mode requires the Rune of Guise from Path of Valheiman. The rune is unavailable in this world.
+inventoryslots_transmog_price_changed: The cost has changed. Review it and try again.
+inventoryslots_stats_vitals: Vitals
+inventoryslots_stats_health: Health
+inventoryslots_stats_stamina: Stamina
+inventoryslots_stats_eitr: Eitr
+inventoryslots_stats_weight: Carry weight
+inventoryslots_stats_equipment: Equipment
+inventoryslots_stats_armor: Armor
+inventoryslots_stats_weapon: Weapon
+inventoryslots_stats_ammo: Ammunition
+inventoryslots_stats_weapon_range: Weapon damage range
+inventoryslots_stats_resistances: Damage resistances and weaknesses
+inventoryslots_stats_effects: Active effects
+inventoryslots_transmog_pov_stats: "PoV Stats"
+inventoryslots_transmog_base_stats: "Base stats"
+inventoryslots_transmog_original_button: "Original"
+inventoryslots_transmog_all_original: "All original"
+inventoryslots_transmog_all_original_hint: "Preview every equipped item with its original appearance."
+inventoryslots_transmog_apply_all_original: "Restore all originals"
+inventoryslots_transmog_remote_originals_off: "Other players' originals (Off)"
+inventoryslots_transmog_remote_originals_on: "Other players' originals (On)"
+inventoryslots_transmog_browse_empty_favorites: "No favorite looks for your equipped items."
+inventoryslots_transmog_browse_no_equipment: "Equip a weapon, shield, armor piece or accessory to browse its looks."
+inventoryslots_transmog_browse_no_results: "No matching looks."
+inventoryslots_transmog_choose_target: "Choose equipment"
+inventoryslots_transmog_target_position: "Inventory column {0}, row {1}"
+inventoryslots_transmog_slot_helmet: "Helmet"
+inventoryslots_transmog_slot_chest: "Chest armor"
+inventoryslots_transmog_slot_legs: "Leg armor"
+inventoryslots_transmog_slot_cape: "Cape"
+inventoryslots_transmog_slot_shield: "Shield"
+inventoryslots_transmog_slot_buckler: "Buckler"
+inventoryslots_transmog_slot_towershield: "Tower shield"
+inventoryslots_transmog_slot_sword: "One-handed sword"
+inventoryslots_transmog_slot_greatsword: "Greatsword"
+inventoryslots_transmog_slot_axe: "One-handed axe"
+inventoryslots_transmog_slot_battleaxe: "Battleaxe"
+inventoryslots_transmog_slot_pickaxe: "Pickaxe"
+inventoryslots_transmog_slot_club: "One-handed club"
+inventoryslots_transmog_slot_sledge: "Sledge"
+inventoryslots_transmog_slot_weapon: "Weapon"
+inventoryslots_transmog_slot_knife: "Knife"
+inventoryslots_transmog_slot_spear: "Spear"
+inventoryslots_transmog_slot_warpike: "Warpike"
+inventoryslots_transmog_slot_dualsword: "Dual swords"
+inventoryslots_transmog_slot_dualaxe: "Dual axes"
+inventoryslots_transmog_slot_dualclub: "Dual clubs"
+inventoryslots_transmog_slot_dualknife: "Dual knives"
+inventoryslots_transmog_slot_utility: "Utility"
+inventoryslots_transmog_slot_trinket: "Trinket"
+inventoryslots_transmog_slot_polearm: "Polearm"
+inventoryslots_transmog_slot_bow: "Bow"
+inventoryslots_transmog_slot_crossbow: "Crossbow"
+inventoryslots_transmog_slot_elementalmagic: "Elemental magic"
+inventoryslots_transmog_slot_bloodmagic: "Blood magic"
+inventoryslots_transmog_cancel_preview: "Cancel preview"
+inventoryslots_transmog_editing_mode: "Editing mode"
+inventoryslots_transmog_action_mode: "Action mode"
+inventoryslots_transmog_action_mode_hint: "Attack actions available"
+inventoryslots_transmog_editing_mode_hint: "Drag and scroll to adjust the camera"
+inventoryslots_transmog_unavailable_look: "Unavailable appearance"

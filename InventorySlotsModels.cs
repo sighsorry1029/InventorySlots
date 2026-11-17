@@ -75,6 +75,10 @@ internal sealed class PinnedTooltipPanelUiCache : MonoBehaviour
     public Image? HeaderIcon { get; set; }
     public TMP_Text? HeaderHint { get; set; }
     public RectTransform? HeaderAction { get; set; }
+    public RectTransform? CraftingFooter { get; set; }
+    public string CraftingRecipeSignature { get; set; } = "";
+    public float CraftingRecipeGridHeight { get; set; }
+    public float CraftingPanelHeight { get; set; }
     public ScrollableTooltipBodyState TextScrollBody { get; } = new();
     public float TextWidth { get; set; }
     public float TextContentHeight { get; set; }

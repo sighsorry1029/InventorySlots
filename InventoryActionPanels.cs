@@ -501,7 +501,8 @@ public sealed partial class InventorySlotsPlugin
         if (!buttonMarker.Initialized)
         {
             RemoveClonedControllerShortcuts(button);
-            button.onClick.RemoveAllListeners();
+            if (name == InventoryTrashButtonName) button.onClick = new Button.ButtonClickedEvent();
+            else button.onClick.RemoveAllListeners();
             button.onClick.AddListener(action);
             buttonMarker.Initialized = true;
         }

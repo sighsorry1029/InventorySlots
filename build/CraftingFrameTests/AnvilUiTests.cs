@@ -46,6 +46,8 @@ public static class Host
     private static bool IsInventoryPanelClosing(InventoryGui gui) => gui.Closing;
     private static bool IsInventoryClosingLayoutPending(InventoryGui gui) => gui.Closing;
     private static bool IsJewelcraftingSocketTabActive(InventoryGui gui) => false;
+    private static CraftingTabAdapterState GetCraftingTabAdapterState(InventoryGui gui) => new();
+    private struct CraftingTabAdapterState { public bool MatchesVanillaRecipeKind(bool hasItem) => true; }
     private static bool TryRefreshSelectedJewelcraftingSocketRecipePair(InventoryGui gui) => true;
     private static bool CanAttemptJewelcraftingSocket(object pair) => true;
     private static void UpdateCraftingPanelRedesign(InventoryGui gui, CraftingPanelUpdateReason reason)
@@ -115,7 +117,8 @@ public class InventoryGui
     public static bool IsVisible() => true;
     public Container m_currentContainer;
     public bool Closing;
-    public object m_selectedRecipe;
+    public RecipeDataPair m_selectedRecipe;
+    public struct RecipeDataPair { public object ItemData; }
 }
 public class Container { public bool Anvil, Cache, Viewable = true; }
 """;

@@ -4,7 +4,7 @@ param(
     [Parameter(Mandatory = $true)][string]$OptionalDependencyDirectory,
     [string]$GamePath,
     [string]$ModDll,
-    [ValidateSet('cold', 'warm')][string]$Mode = 'cold'
+    [ValidateSet('cold', 'warm', 'character', 'metadata')][string]$Mode = 'cold'
 )
 
 $ErrorActionPreference = 'Stop'

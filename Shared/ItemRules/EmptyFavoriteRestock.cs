@@ -12,6 +12,7 @@ public sealed partial class InventoryActionsPlugin
 #endif
 {
     private static List<string> _emptyFavoriteRestockKeys = new();
+    private static HashSet<string> _invalidRestockTargetKeys = new(StringComparer.OrdinalIgnoreCase);
 
     // Called only by the area-transfer executor, after access/ownership and
     // inventory refresh. This adds targets; it does not bypass the transfer policy.
@@ -76,29 +77,22 @@ public sealed partial class InventoryActionsPlugin
         return movedAmount;
     }
 
-    private static bool HasExistingFavoriteRestockItem(Player player, Inventory inventory, ItemData source)
-    {
-        // Existing stacks suppress anonymous fallback, but do not erase the
-        // player's choice to keep this item in several remembered favorite slots.
-        return inventory.GetAllItems().Any(item => item?.m_shared != null && item.m_stack > 0 &&
-            string.Equals(item.m_shared.m_name, source.m_shared.m_name, StringComparison.OrdinalIgnoreCase) &&
-            IsEligibleFavoriteRestockCell(player, inventory, item.m_gridPos));
-    }
-
     private static bool TryFindEmptyFavoriteRestockCell(Player player, Inventory inventory, ItemData source, out Vector2i cell)
     {
         List<Vector2i> orderedFavorites = RememberedFavoriteCells.OrderBy(pos => pos.y).ThenBy(pos => pos.x).ToList();
         return FavoriteSlotMemoryCore.TrySelect(orderedFavorites, FavoriteSlotItems, GetFavoriteMemoryPrefab(source),
-            HasExistingFavoriteRestockItem(player, inventory, source), candidate =>
-        {
-            if (candidate.x < 0 || candidate.y < 0 || candidate.x >= inventory.GetWidth() || candidate.y >= inventory.GetHeight() ||
-                !IsEligibleFavoriteRestockCell(player, inventory, candidate) || inventory.GetItemAt(candidate.x, candidate.y) != null) return false;
+            candidate => CanRestoreFavoriteAt(player, inventory, source, candidate), out cell);
+    }
+
+    private static bool CanRestoreFavoriteAt(Player player, Inventory inventory, ItemData source, Vector2i cell)
+    {
+        if (!IsEligibleFavoriteRestockCell(player, inventory, cell) || inventory.GetItemAt(cell.x, cell.y) != null)
+            return false;
 #if INVENTORY_SLOTS
-            // Quick slots can restrict which item types they accept.
-            if (!CanUseCell(player, inventory, source, candidate)) return false;
+        return CanUseCell(player, inventory, source, cell);
+#else
+        return !IsPathOfValheimanProtectedCell(inventory, cell);
 #endif
-            return true;
-        }, out cell);
     }
 
     private static bool IsEligibleFavoriteRestockCell(Player player, Inventory inventory, Vector2i cell)

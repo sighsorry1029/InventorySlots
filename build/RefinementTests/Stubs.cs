@@ -72,7 +72,7 @@ public class InventoryGui
 namespace InventorySlots
 {
     public enum SlotKind { Quick, BuiltIn, CustomEquipment }
-    public class SlotDefinition { public string Id = "quick"; public SlotKind Kind; }
+    public class SlotDefinition { public string Id = "quick"; public SlotKind Kind; public string? PovCell { get; set; } }
     public enum InventoryStateEnsureReason { InventoryChanged }
     public enum InventoryStateAuditLevel { FullIntegrity }
     public enum CraftingPanelUpdateReason { StateChanged }
@@ -129,6 +129,11 @@ namespace InventorySlots
         private static bool CellContainsOnly(Inventory inventory, Vector2i position, ItemData item) =>
             inventory.m_inventory.Where(i => i.m_gridPos == position).All(i => ReferenceEquals(i, item));
         private static bool IsRecycleNReclaimReclaimTabActive(InventoryGui? gui) => false;
+        // The isolated upgrade fixture runs without optional PoV equipment or salvage tabs.
+        private static bool IsPathOfValheimanTrinketSlot(SlotDefinition? slot) => false;
+        private static bool IsPathOfValheimanTrinketProjected(Player player, Inventory inventory, ItemData item) => false;
+        private static bool RestorePathOfValheimanTrinket(Player player, Inventory inventory, ItemData item) => false;
+        private static bool IsPathOfValheimanSalvageTab(InventoryGui? gui) => false;
         private static bool IsFavoriteModifierHeld() => false;
         private static bool TryGetCraftingRecipePair(InventoryGui gui, int index, out InventoryGui.RecipeDataPair pair) { pair = default; return false; }
         private static void InvalidateCraftingRecipeView() { }

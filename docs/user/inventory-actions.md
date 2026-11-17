@@ -22,7 +22,7 @@ When updating from a version that saved the guide in ClientState YAML, select Hi
 
 Hold **Left Alt** and left-click a player inventory cell to toggle its blue favorite border. The favorite belongs to the **slot**, so it remains when that slot becomes empty. The modifier is configurable.
 
-Favorite slots are protected from player sorting movement and trash. Quick Stack protects them too, except surplus above an explicitly enabled restock target in eligible regular cells. They are also the targets for favorite restock. InventorySlots permits favorites in regular rows, the hotbar, and quick slots. InventoryActions permits them in supported player rows, including the hotbar; the external-slot integrations described in the compatibility guide apply.
+Favorite slots are protected from player sorting movement and trash. Favorite restock fills occupied stacks up to their target, and Quick Stack can store the excess from eligible regular cells. InventorySlots permits favorites in regular rows, the hotbar, and quick slots. InventoryActions permits them in supported player rows, including the hotbar; the external-slot integrations described in the compatibility guide apply.
 
 Press the player's **S** button to sort. Sorting first fills existing favorite stacks from compatible non-favorite stacks outside the hotbar, then merges and sorts the remaining ordinary stacks. It fills favorites from top to bottom, left to right, up to their current maximum stack size. Favorite stacks stay in place, never donate to one another, and empty favorite slots remain empty. This filling step is always enabled and does not use restock target quantities.
 
@@ -36,7 +36,7 @@ Local Quick Stack, Restock and other native transfers can merge stacks with iden
 
 | Control | Effect |
 | --- | --- |
-| Hold **Use** while looking at a chest; **E** by default | Quick stack matching, eligible items into that chest and nearby eligible chests, including favorite surplus above enabled targets. |
+| Hold **Use** while looking at a chest; **E** by default | Quick stack matching items into that chest and nearby eligible chests. Eligible favorite stacks keep their default or item-specific target quantity. |
 | Hold **Alt + E** by default while looking at a chest | Refill favorite stacks from that chest and nearby eligible chests. |
 | **Place stacks** in an open chest | The same Quick Stack rules, into that chest only. |
 | **Take stacks** in an open chest | Fill matching non-favorite partial player stacks from that chest only. |
@@ -50,33 +50,32 @@ Nearby-container ranges are centered on the chest you interact with. A range of 
 
 ## Restock targets
 
-Pick up an item from your player inventory and drop it on **Restock targets** to register its type. The item stays in your inventory. Enter a quantity; valid changes save immediately. Incomplete or invalid input returns to the last saved quantity when editing ends.
+Drop a player-inventory item on **Restock targets** to open the full list at its entry. The item stays in your inventory. Press Enter or leave the quantity field to save your edit. A quantity above the item's known stack maximum is reduced to that maximum. Empty or invalid input restores the saved quantity.
 
-The small mode button beside the quantity cycles through:
+The mode button beside each quantity switches between two settings.
 
-| Mode | Favorite-restock behavior |
+| Mode | Favorite stack behavior |
 | --- | --- |
-| **Off** | Do not restock this item; retain its saved quantity. |
-| **Existing** | Top up favorite stacks that still contain this item. New entries use this mode. |
-| **IncludeEmpty** | Also restore the item to its remembered empty favorite slots. |
+| **Off** | Skip this item during favorite restock and protect its entire favorite stack during Quick Stack. Keep its saved quantity. |
+| **IncludeEmpty** | Use the item's fixed quantity for restock and Quick Stack. Restock also refills empty favorites that last held this item. New targets use this mode. |
 
-Quantities apply **per favorite slot**, from `1` to the item's current maximum stack. For example, `Wood: 30 | IncludeEmpty` can restore up to 30 wood to each remembered wood slot after you consume it. Occupied slots are never replaced. An item with no valid rule uses Existing behavior up to its normal maximum stack.
+Quantities apply **per favorite slot**, from `1` to the item's current maximum stack. For example, `Wood: 30 | IncludeEmpty` can restore up to 30 wood to each remembered wood slot after you consume it. Occupied slots are never replaced. For an unlisted item, Alt+E tops up only favorite stacks that still contain it. **Default Restock Percentage** sets their target to 0–100% of the live maximum (default 50%), rounded to the nearest item with halves rounded up and a minimum target of one. Dropping an item onto Restock targets starts its fixed quantity at that value. Subsequent percentage changes affect unlisted items.
 
-**Quick Stack stores only the excess from favorites with an enabled target.** Both Existing and IncludeEmpty protect the target quantity in each eligible favorite stack. With 150 Stone and a target of 100, Hold E or Place stacks can store 50; with two favorite stacks of 150 and 80, it leaves 100 and 80. This is not a total-inventory limit. Saved targets are capped by the item's current maximum stack, just as for restock. Off, unlisted, or invalid rules keep favorite stacks fully protected from Quick Stack. Hotbar, equipment, and quick-slot protections remain unchanged. A matching item must already be present in the destination chest, and capacity, access, and metadata restrictions still apply; surplus stays with you if it cannot be stored.
+**Hold E and Place stacks use the same per-stack target as Alt+E.** For unlisted wood with a maximum stack of 50, the default 50% gives a target of 25. Alt+E can add 15 to a favorite stack of 10. Quick Stack can store 15 from a favorite stack of 40. Each eligible regular slot is counted separately, even when several favorites hold the same item. The destination chest must already contain a matching item and have room for the transfer. Hotbar, equipment, quick slots and non-stackable favorites stay protected.
 
 In Configuration Manager, find **Restock Target Stack Limits** under **7 - Inventory Buttons** in InventorySlots or **3 - Inventory Buttons** in InventoryActions:
 
 ```text
-Stone: 10 | Existing, Coins: 500 | IncludeEmpty, Wood: 30 | Off
+Stone: 10 | IncludeEmpty, Coins: 500 | IncludeEmpty, Wood: 30 | Off
 ```
 
-Use prefab, internal, or localized item names. Separate entries with commas, semicolons, or new lines. Use the explicit positive-quantity-and-mode format above: numeric-only rules, zero quantities, and `| refill` are not accepted or converted. An ignored rule behaves like an unlisted item. Removing one entry can expose another matching internal/localized-name entry, so check the remaining list if a limit persists.
+Earlier `Existing` entries retain their quantity and now use `IncludeEmpty`. Use prefab, internal, or localized item names. Separate entries with commas, semicolons, or new lines. Use the explicit positive-quantity-and-mode format above. If an item has a named entry with an invalid quantity or mode and no valid matching rule, Alt+E uses the default percentage and Quick Stack protects the full favorite stack. Removing one entry can expose another matching internal/localized-name entry, so check the remaining list if a limit persists.
 
 ### Remembered empty slots
 
 Each eligible favorite slot remembers the last item type observed there. Emptying it keeps that memory; replacing its item updates it; removing its favorite clears it. An item consumed before the mod observed it cannot be recovered from memory.
 
-Remembered slots are reserved for their own item during restock, regardless of chest order. Locked, removed, incompatible, or occupied slots are skipped. Several slots for one item refill in row/column order. If IncludeEmpty has neither a remembered slot nor an existing favorite stack for an item, it may use **one unassigned empty favorite slot**. It never uses ordinary empty cells or another item's remembered slot.
+Remembered slots are reserved for their own item during restock, regardless of chest order. Locked, removed, incompatible, or occupied slots are skipped. Several slots for one item refill in row/column order. A favorite slot with no remembered item stays empty. A remembered empty slot shows a translucent gray item icon with a parcel badge at the lower left when IncludeEmpty applies. An occupied favorite with an Off rule shows a minus badge in the same corner. You can place another item over the gray icon.
 
 Target rules are client settings shared across characters. Slot memory is character-specific:
 
@@ -101,7 +100,9 @@ The **Auto Pickup Excluded Items** setting accepts `Wood` or `Wood | On` to excl
 
 ## Trash
 
-Pick up an item from an eligible regular player inventory slot and drop it on **Trash**, then confirm the amount to delete. Items held from a chest cannot be trashed directly. Favorite slots, the hotbar, and protected special slots are excluded. InventorySlots additionally blocks quest items.
+Drop an item from a regular player inventory slot on **Trash**. By default, a dialog asks you to confirm deletion. To delete immediately, turn **Confirm Trash Deletion** off directly below **Trash Button** in your client's **Inventory Buttons** section. Both modes delete only the held quantity. If you pick up 10 wood from a stack of 50, the other 40 stay in the slot.
+
+Items held from a chest cannot be trashed directly. Favorite slots, the hotbar, and protected special slots are excluded. InventorySlots additionally blocks quest items.
 
 The server-synced **1 - General → Enable Inventory Trash Panel** setting controls whether trash is allowed. A hidden Trash button does not grant permission to bypass these checks.
 
@@ -115,7 +116,7 @@ The **Restock Button**, **Auto Pickup Exclude Button**, and **Trash Button** set
 | **On** — default | Always shows the full button. |
 | **Off** | Hides the button and closes its editor. Saved restock and exclusion rules remain active. |
 
-Holding an item alone does not expand Auto buttons. Enabled buttons pack along the bottom in Restock, Exclude, Trash order from left to right. Hover Restock/Exclude for a preview or click to pin the editor. Long lists scroll, and valid edits save immediately.
+Holding an item alone does not expand Auto buttons. Enabled buttons pack along the bottom in Restock, Exclude, Trash order from left to right. Hover Restock/Exclude for a preview or click to pin the editor. In either list, drag an item's icon or name with the left mouse button and release at the insertion line. Hold near the top or bottom to scroll a long list. Each panel remembers its own display order. Restock uses the original rule priority.
 
 **Item Rule Panel Scroll Mode** applies to both Restock targets and Auto pickup
 exclusions. **Row** (default) moves one row per wheel unit; **Page** moves the number
@@ -126,4 +127,4 @@ and controller navigation retain their usual behavior. Find this client-only,
 live setting under **7 - Inventory Buttons** in InventorySlots or **3 - Inventory
 Buttons** in InventoryActions.
 
-**Show Rule Tooltips** controls help in the rule panels and F1 restock controls. It does not disable item-information tooltips or Configuration Manager descriptions. Rules and button settings are client-only; changing them in game applies immediately. Editing a `.cfg` file on disk requires a configuration reload or game restart.
+**Show Rule Tooltips** controls hover help for the Trash button, the rule panels, and F1 restock controls. Item-information tooltips and Configuration Manager descriptions remain available with this setting off. Rules and button settings are client-only and apply immediately when changed in game. Editing a `.cfg` file on disk requires a configuration reload or game restart.

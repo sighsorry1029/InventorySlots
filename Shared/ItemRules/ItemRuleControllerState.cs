@@ -24,7 +24,7 @@ internal sealed class ItemRuleControllerState
 
     internal void EndEditing() => EditingQuantity = false;
 
-    internal void Normalize(int rowCount, bool hasQuantity, bool hasRemove)
+    internal void Normalize(int rowCount, bool hasQuantity)
     {
         if (rowCount <= 0)
         {
@@ -36,14 +36,14 @@ internal sealed class ItemRuleControllerState
         else if (Row >= rowCount) Row = rowCount - 1;
 
         // A rebuilt row must never shift focus onto a destructive control.
-        if (Column == Control.Quantity && !hasQuantity || Column == Control.Remove && !hasRemove)
+        if (Column == Control.Quantity && !hasQuantity)
             Column = Control.Mode;
         if (Column != Control.Quantity) EndEditing();
     }
 
-    internal Effect Apply(Input input, int rowCount, bool hasQuantity, bool hasRemove)
+    internal Effect Apply(Input input, int rowCount, bool hasQuantity)
     {
-        Normalize(rowCount, hasQuantity, hasRemove);
+        Normalize(rowCount, hasQuantity);
         if (input == Input.Cancel)
         {
             if (!EditingQuantity) return Effect.Close;
@@ -86,7 +86,7 @@ internal sealed class ItemRuleControllerState
                 return Effect.FocusChanged;
             case Input.Right:
                 if (Column == Control.Mode && hasQuantity) Column = Control.Quantity;
-                else if (Column != Control.Remove && hasRemove) Column = Control.Remove;
+                else if (Column != Control.Remove) Column = Control.Remove;
                 else return Effect.None;
                 return Effect.FocusChanged;
             case Input.Submit:

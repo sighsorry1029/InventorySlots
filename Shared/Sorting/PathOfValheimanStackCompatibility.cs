@@ -21,7 +21,7 @@ internal static class PathOfValheimanStackCompatibility
     private static Harmony? patches;
     private static Func<ItemData?>? readIncoming;
     private static Func<ItemData, ItemData, bool>? nativeComparison;
-    private static bool canCompose;
+    private static string? comparisonWarning;
 
     internal readonly struct Scope : IDisposable
     {
@@ -69,7 +69,14 @@ internal static class PathOfValheimanStackCompatibility
         try
         {
             if (warning == null)
-                harmony.Patch(same, postfix: new HarmonyMethod(typeof(PathOfValheimanStackCompatibility), nameof(Compare)));
+            {
+                // Leave PoV's original predicate in place for FineDining's own rewrite.
+                var transpiler = new HarmonyMethod(typeof(PathOfValheimanStackCompatibility), nameof(RewriteComparison))
+                    { before = new[] { "sighsorry.FineDining.pov.stacking" } };
+                harmony.Patch(same, transpiler: transpiler,
+                    postfix: new HarmonyMethod(typeof(PathOfValheimanStackCompatibility), nameof(RestrictOwnedComparison)));
+                warning = comparisonWarning;
+            }
 #if INVENTORY_SLOTS
             // IS already decides destinations, including locked cells, cheat identity
             // and owner policies. PoV must not replace a rejected result by rescanning.
@@ -77,7 +84,6 @@ internal static class PathOfValheimanStackCompatibility
             harmony.Patch(space, prefix: new HarmonyMethod(typeof(PathOfValheimanStackCompatibility), nameof(StackSpace)));
 #endif
             patches = harmony;
-            canCompose = warning == null;
             Active = true;
         }
         catch { harmony.UnpatchSelf(); throw; }
@@ -89,32 +95,43 @@ internal static class PathOfValheimanStackCompatibility
         patches?.UnpatchSelf(); patches = null;
         Active = false; source = target = null;
         readIncoming = null;
-        nativeComparison = null; canCompose = false;
+        nativeComparison = null; comparisonWarning = null;
     }
 
     internal static bool MatchesIdentity(ItemData left, ItemData right)
     {
         if (!Active) return true;
-        if (left.m_variant != right.m_variant) return false;
-        // Run PoV first, including its normalization of obsolete implicit rolls,
-        // before callers inspect or snapshot metadata. Unknown comparison behavior
-        // retains its native gate in addition to our slot/owner policy.
-        try { bool matches = nativeComparison!(left, right); return canCompose || matches; }
+        if (left.m_variant != right.m_variant || left.m_cheated != right.m_cheated) return false;
+        // Queries from placement and transfer code also run before an AddItem scope
+        // exists. Authorize only this pair for the duration of that native comparison.
+        try
+        {
+            if (source != null) return nativeComparison!(left, right);
+            using var scope = Begin(right, left);
+            return nativeComparison!(left, right);
+        }
         catch { return false; }
     }
 
-    private static void Compare(ItemData __0, ItemData __1, ref bool __result)
+    private static bool OwnsPair(ItemData left, ItemData right)
     {
-        if (!Active || source == null || __0 == null || __1 == null ||
-            !(ReferenceEquals(__0, source) && (target == null || ReferenceEquals(__1, target)) ||
-              ReferenceEquals(__1, source) && (target == null || ReferenceEquals(__0, target))) ||
-            !StackMetadataPolicy.HasMergeMetadata(__0.m_customData) &&
-            !StackMetadataPolicy.HasMergeMetadata(__1.m_customData)) return;
-        // An untracked nested AddItem must not borrow its caller's permission.
+        if (!Active || source == null || left == null || right == null ||
+            !(ReferenceEquals(left, source) && (target == null || ReferenceEquals(right, target)) ||
+              ReferenceEquals(right, source) && (target == null || ReferenceEquals(left, target)))) return false;
         ItemData? incoming = readIncoming?.Invoke();
-        if (incoming != null && !ReferenceEquals(incoming, source)) return;
-        __result = __0.m_variant == __1.m_variant && __0.m_cheated == __1.m_cheated &&
-                   StackMetadataPolicy.AreCompatible(__0.m_customData, __1.m_customData);
+        return incoming == null || ReferenceEquals(incoming, source);
+    }
+
+    private static bool SkipRegisteredKey(string key, ItemData left, ItemData right) =>
+        OwnsPair(left, right) && StackMetadataPolicy.IsRegistered(key);
+
+    private static void RestrictOwnedComparison(ItemData __0, ItemData __1, ref bool __result)
+    {
+        if (!__result || !OwnsPair(__0, __1)) return;
+        if (__0.m_cheated != __1.m_cheated || __0.m_variant != __1.m_variant)
+            __result = false;
+        else if (StackMetadataPolicy.HasMergeMetadata(__0.m_customData) || StackMetadataPolicy.HasMergeMetadata(__1.m_customData))
+            __result = StackMetadataPolicy.AreCompatible(__0.m_customData, __1.m_customData);
     }
 
 #if INVENTORY_SLOTS
@@ -128,55 +145,75 @@ internal static class PathOfValheimanStackCompatibility
     }
 #endif
 
-    private static void ValidateMetadataComparison(MethodInfo method)
+    private static void ValidateMetadataComparison(MethodInfo method) =>
+        FindKeyBranches(PatchProcessor.GetOriginalInstructions(method).ToList(), method);
+
+    private static List<int> FindKeyBranches(List<CodeInstruction> code, MethodBase method)
     {
-        // Check the relevant behavior, not a DLL version/MVID. A future comparison
-        // using additional item state must not silently lose those checks here.
-        // This bounds the inputs/calls; it is not proof of semantic equivalence.
-        var code = PatchProcessor.GetOriginalInstructions(method).ToList();
-        var normalizedArguments = new HashSet<OpCode>();
-        var fields = code.Select(i => i.operand).OfType<FieldInfo>().ToArray();
-        if (!fields.Any(f => f.Name == "m_variant") || !fields.Any(f => f.Name == "m_customData") ||
-            fields.Any(f => f.DeclaringType != typeof(ItemData) || f.Name != "m_variant" && f.Name != "m_customData"))
-            throw new NotSupportedException("PoV metadata comparison uses additional item state");
-        foreach (var call in code.Select(i => i.operand).OfType<MethodInfo>().Distinct())
+        var predicate = AccessTools.DeclaredMethod(method.DeclaringType, "Bookkeeping", new[] { typeof(string) });
+        if (predicate?.IsStatic != true || predicate.ReturnType != typeof(bool))
+            throw new MissingMethodException(method.DeclaringType?.FullName, "Bookkeeping");
+        var key = AccessTools.PropertyGetter(typeof(KeyValuePair<string, string>), "Key");
+        var next = AccessTools.DeclaredMethod(typeof(Dictionary<string, string>.Enumerator), "MoveNext");
+        var branches = new List<int>(2);
+        for (int i = 0; i < code.Count; i++)
         {
-            // SameData still executes this complete native implementation. Do not
-            // emulate it or remove pt.implicit ourselves: corruption and prefab
-            // preview exclusions belong to PoV.
-            if (call.DeclaringType == method.DeclaringType!.Assembly.GetType("PassiveTree.Implicits") &&
-                call.Name == "Settle" && call.IsPublic && call.IsStatic && call.ReturnType == typeof(bool) &&
-                call.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { typeof(ItemData) }))
-            {
-                foreach (int index in Enumerable.Range(0, code.Count).Where(i => code[i].Calls(call)))
-                {
-                    if (index == 0 || index + 1 >= code.Count || code[index + 1].opcode != OpCodes.Pop ||
-                        code[index - 1].opcode != OpCodes.Ldarg_0 && code[index - 1].opcode != OpCodes.Ldarg_1 ||
-                        !normalizedArguments.Add(code[index - 1].opcode))
-                        throw new NotSupportedException("PoV metadata normalization flow changed");
-                }
-                continue;
-            }
-            if (call.DeclaringType == method.DeclaringType && call.Name == "Bookkeeping")
-            {
-                var helper = PatchProcessor.GetOriginalInstructions(call).ToList();
-                if (helper.Any(i => i.operand is FieldInfo) ||
-                    helper.Select(i => i.operand).OfType<MethodInfo>().Any(m => m.DeclaringType != typeof(string)) ||
-                    helper.Select(i => i.operand).OfType<string>().Any(s => s != "pt.work." && s != "pt.born" && s != "pt.bonus" &&
-                        s != "valheiman.equipment.v1.cell" && s != "pt.fish.caught"))
-                    throw new NotSupportedException("PoV metadata exclusions changed");
-                continue;
-            }
-            Type? declaring = call.DeclaringType;
-            bool collection = declaring != null && declaring.Namespace == "System.Collections.Generic" &&
-                              (declaring == typeof(Dictionary<string, string>) || declaring == typeof(KeyValuePair<string, string>) ||
-                               declaring == typeof(Dictionary<string, string>.Enumerator));
-            if (!(declaring == typeof(string) && (call.Name == "op_Equality" || call.Name == "op_Inequality")) &&
-                !(collection && new[] { "TryGetValue", "ContainsKey", "GetEnumerator", "MoveNext", "get_Current", "get_Key", "get_Value", "Dispose" }.Contains(call.Name)) &&
-                !(declaring == typeof(IDisposable) && call.Name == "Dispose"))
-                throw new NotSupportedException("PoV metadata comparison logic changed: " + call.Name);
+            if (!code[i].Calls(predicate)) continue;
+            if (i < 2 || i + 1 >= code.Count || code[i].opcode != OpCodes.Call ||
+                code[i - 2].opcode != OpCodes.Ldloca && code[i - 2].opcode != OpCodes.Ldloca_S ||
+                !code[i - 1].Calls(key) || code[i + 1].opcode != OpCodes.Brtrue && code[i + 1].opcode != OpCodes.Brtrue_S ||
+                !(code[i + 1].operand is Label skip) || code[i + 1].blocks.Count != 0)
+                throw new NotSupportedException("PoV metadata key predicate changed");
+            int resume = code.FindIndex(i + 2, instruction => instruction.labels.Contains(skip));
+            if (resume < 0 || resume + 1 >= code.Count ||
+                code[resume].opcode != OpCodes.Ldloca && code[resume].opcode != OpCodes.Ldloca_S ||
+                !code[resume + 1].Calls(next))
+                throw new NotSupportedException("PoV metadata exclusion no longer advances to the next key");
+            branches.Add(i + 1);
         }
-        if (normalizedArguments.Count == 1)
-            throw new NotSupportedException("PoV metadata normalization is asymmetric");
+        if (branches.Count != 2)
+            throw new NotSupportedException("PoV metadata comparison requires two key predicates");
+        return branches;
+    }
+
+    private static IEnumerable<CodeInstruction> RewriteComparison(IEnumerable<CodeInstruction> instructions, MethodBase __originalMethod)
+    {
+        var code = instructions.ToList();
+        List<int> branches;
+        try
+        {
+            branches = FindKeyBranches(code, __originalMethod);
+            comparisonWarning = null;
+        }
+        catch (Exception error)
+        {
+            string message = error.GetBaseException().Message;
+            if (Active && comparisonWarning != message)
+            {
+#if INVENTORY_SLOTS
+                InventorySlotsPlugin.Log.LogWarning("PoV metadata comparison changed; native restrictions remain: " + message);
+#else
+                InventoryActionsPlugin.Log.LogWarning("PoV metadata comparison changed; native restrictions remain: " + message);
+#endif
+            }
+            comparisonWarning = message;
+            return code;
+        }
+        var helper = AccessTools.DeclaredMethod(typeof(PathOfValheimanStackCompatibility), nameof(SkipRegisteredKey));
+        // Extend the false fall-through only. PoV keeps both of its skip predicates,
+        // normalization, value comparisons and any other reason for rejecting a pair.
+        for (int n = branches.Count - 1; n >= 0; n--)
+        {
+            int branch = branches[n];
+            code.InsertRange(branch + 1, new[]
+            {
+                new CodeInstruction(code[branch - 3].opcode, code[branch - 3].operand),
+                new CodeInstruction(code[branch - 2].opcode, code[branch - 2].operand),
+                new CodeInstruction(OpCodes.Ldarg_0), new CodeInstruction(OpCodes.Ldarg_1),
+                new CodeInstruction(OpCodes.Call, helper),
+                new CodeInstruction(OpCodes.Brtrue, code[branch].operand)
+            });
+        }
+        return code;
     }
 }

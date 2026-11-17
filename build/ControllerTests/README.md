@@ -39,7 +39,7 @@ not execute inventory transfers, deletion, or the rule editor. Client-state
 persistence is exercised separately as described above.
 
 It also compiles the shared `ItemRuleControllerState.cs` directly. Panel cases
-cover row/control navigation, absent Quantity or Remove controls, explicit
+cover row/control navigation, exclusion rows without quantity controls, explicit
 quantity editing, two-stage B behavior, A/X actions, empty lists and rebuilding
 or resetting selection. These tests check requested effects and focus state;
 the Unity editor executes the effects, saves quantities and renders highlights

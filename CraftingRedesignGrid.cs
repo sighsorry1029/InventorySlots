@@ -118,7 +118,8 @@ public sealed partial class InventorySlotsPlugin
         for (int i = 0; i < grid.childCount; i++)
         {
             Transform child = grid.GetChild(i);
-            if (!child.name.StartsWith(CraftingRecipeGridCellNamePrefix, StringComparison.Ordinal))
+            if (!CraftingGrid.SortBoundaries.Owns(child) && !CraftingGrid.FavoriteOutlines.Owns(child) &&
+                !child.name.StartsWith(CraftingRecipeGridCellNamePrefix, StringComparison.Ordinal))
             {
                 child.gameObject.SetActive(false);
             }

@@ -9,10 +9,11 @@ namespace UnityEngine
     {
         public GameObject gameObject = null!;
         public Transform transform => gameObject.transform;
+        public T? GetComponent<T>() where T : Component => gameObject.GetComponent<T>();
     }
     public class MonoBehaviour : Component { }
     public class Sprite { }
-    public readonly record struct Vector2(float x, float y)
+    public record struct Vector2(float x, float y)
     {
         public static Vector2 zero => new(0, 0);
         public static Vector2 one => new(1, 1);
@@ -24,13 +25,28 @@ namespace UnityEngine
     }
     public readonly record struct Quaternion(float x, float y, float z, float w)
     { public static Quaternion identity => new(0, 0, 0, 1); }
-    public readonly record struct Rect(float width, float height);
-    public readonly record struct Color(float r, float g, float b);
+    public readonly record struct Rect(float width, float height)
+    {
+        // Item rule rows and viewport have top-left pivots.
+        public float yMax => 0;
+        public bool Contains(Vector2 point) => point.x >= 0 && point.x < width && point.y >= -height && point.y < yMax;
+    }
+    public class Camera { }
+    public static class RectTransformUtility
+    {
+        // The harness uses viewport-local coordinates directly.
+        public static bool ScreenPointToLocalPointInRectangle(RectTransform rect, Vector2 point, Camera? camera, out Vector2 local)
+        { local = point; return true; }
+    }
+    public readonly record struct Color(float r, float g, float b, float a = 1f);
     public static class Mathf
     {
         public static int Clamp(int n, int min, int max) => Math.Clamp(n, min, max);
         public static float Clamp(float n, float min, float max) => Math.Clamp(n, min, max);
         public static float Max(float a, float b) => Math.Max(a, b);
+        public static float Min(float a, float b) => Math.Min(a, b);
+        public static float Clamp01(float n) => Math.Clamp(n, 0f, 1f);
+        public static int FloorToInt(float n) => (int)Math.Floor(n);
     }
     public class GameObject : Object
     {
@@ -61,6 +77,7 @@ namespace UnityEngine
         public void SetSiblingIndex(int index)
         { ++Writes; if (parent == null) return; parent.Children.Remove(this); parent.Children.Insert(Math.Clamp(index, 0, parent.Children.Count), this); }
         public void SetAsLastSibling() => SetSiblingIndex(parent!.childCount - 1);
+        public void SetAsFirstSibling() => SetSiblingIndex(0);
     }
     public class RectTransform : Transform
     {
@@ -78,8 +95,39 @@ namespace UnityEngine
 }
 namespace UnityEngine.UI
 {
-    public class Button : Component { public bool interactable; }
-    public class Image : Component { public Color color; }
+    public class Button : Component
+    {
+        public bool interactable;
+        public Image image => GetComponent<Image>()!;
+        public SpriteState spriteState;
+    }
+    public struct SpriteState { public Sprite? disabledSprite, highlightedSprite; }
+    public class Image : Component
+    {
+        public Sprite? sprite;
+        public Color color;
+        public bool raycastTarget = true;
+        public RectTransform rectTransform => (RectTransform)transform;
+        public readonly List<(float alpha, float duration, bool unscaled)> Fades = new();
+        public void CrossFadeAlpha(float alpha, float duration, bool ignoreTimeScale) => Fades.Add((alpha, duration, ignoreTimeScale));
+    }
+    public class ScrollRect { public void StopMovement() { } }
+}
+namespace UnityEngine.EventSystems
+{
+    public class PointerEventData
+    {
+        public enum InputButton { Left, Right }
+        public InputButton button;
+        public int pointerId;
+        public Vector2 position;
+        public Camera? pressEventCamera;
+    }
+    public interface IPointerDownHandler { void OnPointerDown(PointerEventData data); }
+    public interface IPointerUpHandler { void OnPointerUp(PointerEventData data); }
+    public interface IBeginDragHandler { void OnBeginDrag(PointerEventData data); }
+    public interface IDragHandler { void OnDrag(PointerEventData data); }
+    public interface IEndDragHandler { void OnEndDrag(PointerEventData data); }
 }
 namespace TMPro { public class TMP_Text { } }
 namespace HarmonyLib
@@ -115,6 +163,13 @@ public class InventoryGui
     public Container? m_currentContainer;
     public Button? m_takeAllButton, m_stackAllButton;
 }
+public class UITooltip : Component
+{
+    public string m_topic = "", m_text = "";
+    public GameObject? m_tooltipPrefab;
+    public bool enabled = true;
+    public void Set(string topic, string text) { m_topic = topic; m_text = text; }
+}
 public class InventoryElement : Component { }
 public class InventoryGrid
 {
@@ -137,6 +192,65 @@ namespace InventoryActions
 {
     public sealed partial class InventoryActionsPlugin
     {
+        private const string InventoryButtonLocalizationPrefix = "$inventoryactions_";
+        private static bool ShouldConfirmTrashDeletion = true;
+        private static bool ShowRuleTooltips = true;
+        private sealed partial class ItemRuleEditor
+        {
+            internal int Refreshes;
+            internal void RefreshRuleTooltipVisibility() => ++Refreshes;
+        }
+        private static ItemRuleEditor? _itemRuleEditor;
+        private enum InventorySlideButton { Trash, Restock, Exclude }
+        private static readonly Button?[] ControllerInventoryButtons = new Button?[3];
+        private static GameObject? _testTooltipPrefab;
+        private static void EnsureTooltipPrefab(UITooltip tooltip) => tooltip.m_tooltipPrefab ??= _testTooltipPrefab;
+        internal static void CheckTrashHover(Action<bool, string> check)
+        {
+            var trash = new GameObject("Trash").AddComponent<Button>();
+            var image = trash.gameObject.AddComponent<Image>();
+            var normal = new Sprite();
+            var muted = new Sprite();
+            var hover = new Sprite();
+            trash.spriteState = new SpriteState { disabledSprite = muted, highlightedSprite = hover };
+            trash.interactable = true;
+            SetInventoryActionButtonBackground(trash, normal, false);
+            check(image.sprite == muted && trash.interactable && trash.spriteState.highlightedSprite == hover,
+                "empty Trash keeps native hover feedback over its muted base");
+            SetInventoryActionButtonBackground(trash, normal, true);
+            check(image.sprite == normal, "held item restores normal Trash base");
+            trash.spriteState = new SpriteState { highlightedSprite = hover };
+            SetInventoryActionButtonBackground(trash, normal, false);
+            check(image.sprite == normal, "a template without a disabled sprite keeps its own base");
+
+            ConfigureInventoryTrashTooltip(trash);
+            var tooltip = trash.GetComponent<UITooltip>()!;
+            check(!tooltip.enabled, "Trash help waits for the native tooltip prefab");
+            _testTooltipPrefab = new GameObject("Tooltip");
+            ConfigureInventoryTrashTooltip(trash);
+            check(trash.GetComponent<UITooltip>() == tooltip && tooltip.enabled &&
+                tooltip.m_topic == "$inventoryactions_controller_trash" && tooltip.m_text == "$inventoryactions_trash_help",
+                "Trash reuses its tooltip and supplies localized title and instructions when the prefab is available");
+            ControllerInventoryButtons[(int)InventorySlideButton.Trash] = trash;
+            ShowRuleTooltips = false;
+            RefreshRuleTooltipVisibility(null, EventArgs.Empty);
+            check(!tooltip.enabled && trash.interactable && trash.spriteState.highlightedSprite == hover,
+                "Turning off rule tooltips disables Trash help and preserves button interaction and hover feedback");
+            ShouldConfirmTrashDeletion = false;
+            ConfigureInventoryTrashTooltip(trash);
+            check(!tooltip.enabled, "Immediate deletion also respects disabled rule tooltips");
+            ShowRuleTooltips = true;
+            _itemRuleEditor = new ItemRuleEditor();
+            RefreshRuleTooltipVisibility(null, EventArgs.Empty);
+            check(_itemRuleEditor.Refreshes == 1, "Changing rule tooltips also refreshes the open rule editor");
+            _itemRuleEditor = null;
+            ControllerInventoryButtons[(int)InventorySlideButton.Trash] = null;
+            check(trash.GetComponent<UITooltip>() == tooltip && tooltip.enabled && tooltip.m_text == "$inventoryactions_trash_help_immediate",
+                "Re-enabling rule tooltips restores the current immediate-deletion hint on the same button");
+            ShouldConfirmTrashDeletion = true;
+            ConfigureInventoryTrashTooltip(trash);
+            check(tooltip.m_text == "$inventoryactions_trash_help", "Trash restores its confirmation hint after enabling confirmation");
+        }
         internal static InventoryActionRuntimeState Runtime = new();
         internal static int PermissionChecks, Captions, Tooltips, ControllerRegistrations, AllowedRows = 100;
         internal static readonly HashSet<InventoryElement> Shown = new();
@@ -172,6 +286,7 @@ namespace InventoryActions
         private static void RegisterControllerSortButton(InventoryGui gui, bool container, Button? button) => ++ControllerRegistrations;
         private static bool IsUnityNull(UnityEngine.Object value) => value.Destroyed || value is Component c && c.gameObject.Destroyed;
         private static Inventory GetPlayerInventory(Player player) => player.Inventory;
+        private static void UpdateRestockSlotMark(RectTransform border, InventoryElement element, Player player, Inventory inventory, Vector2i pos) { }
         private static void EnsureFavoritesLoaded(Player player) { }
         private static bool CanFavoriteCell(Inventory inventory, Vector2i pos) => pos.x >= 0 && pos.y >= 0 && pos.y < AllowedRows;
         private static void HideFavoriteBorder(InventoryElement element) => Shown.Remove(element);

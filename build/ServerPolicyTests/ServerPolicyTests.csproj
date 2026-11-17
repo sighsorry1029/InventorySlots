@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Shared/ItemRules/OptionalServerSupport.cs" Link="OptionalServerSupport.cs" />
+    <Compile Include="../../AppearanceCommandAccess.cs" Link="AppearanceCommandAccess.cs" Condition="'$(PolicyTarget)' == 'InventorySlots'" />
   </ItemGroup>
 </Project>

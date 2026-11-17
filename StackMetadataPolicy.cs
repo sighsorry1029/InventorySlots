@@ -73,6 +73,10 @@ internal static class StackMetadataPolicy
         return true;
     }
 
+    internal static bool HasRegisteredPolicies => GetPoliciesSnapshot().Count != 0;
+
+    internal static bool IsRegistered(string key) => GetPoliciesSnapshot().ContainsKey(key);
+
     internal static bool HasMergeMetadata(
         IDictionary<string, string>? customData)
     {

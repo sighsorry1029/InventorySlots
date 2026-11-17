@@ -41,12 +41,13 @@ public sealed partial class InventorySlotsPlugin
         Color color = new(0.1f, 0.55f, 1f, 0.95f);
 
         InventoryGridElementUiCache? cache = GetInventoryGridElementUiCache(element);
-        Image[] images = cache?.FavoriteBorderImages ?? border.GetComponentsInChildren<Image>(true);
+        Image[] images = cache?.FavoriteBorderImages ?? GetFavoriteBorderEdges(border);
         foreach (Image image in images)
         {
             image.color = color;
         }
 
+        UpdateRestockSlotMark(border, element, player, inventory, pos);
         border.gameObject.SetActive(true);
         border.SetAsLastSibling();
     }
@@ -91,7 +92,7 @@ public sealed partial class InventorySlotsPlugin
             cache.FavoriteBorder = border;
             if (cache.FavoriteBorderImages.Length == 0)
             {
-                cache.FavoriteBorderImages = border.GetComponentsInChildren<Image>(true);
+                cache.FavoriteBorderImages = GetFavoriteBorderEdges(border);
             }
         }
 

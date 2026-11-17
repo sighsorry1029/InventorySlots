@@ -4,6 +4,7 @@ using UnityEngine;
 CraftingEntryTests.Run();
 CraftingQueueTests.Run();
 CraftingScrollInputTests.Run();
+AppearanceStyleDialogTests.Run();
 ScrollGraphicTests.Run();
 ClosingLayoutTests.Run();
 RecipeRebuildTests.Run();
@@ -17,6 +18,7 @@ CraftingTabLayoutTests.Run();
 CraftingCellLayerTests.Run();
 PinnedTooltipLayerTests.Run();
 PinnedTooltipHeaderTests.Run();
+CraftingTooltipMaterialTests.Run();
 PanelDragTests.Run();
 InventorySlotsPlugin.CheckFrames();
 
@@ -95,6 +97,13 @@ namespace InventorySlots
             Check(Repairs == 0, "No pin repair without visible pins");
             Check(Calls.Take(4).SequenceEqual(new[] { "lifecycle", "residue", "sockets", "bottom" }),
                 "Progress cleanup and optional socket suppression precede bottom controls");
+            gui.m_selectedRecipe = (new object(), new object());
+            Check(!TryRunCraftingPanelFrameFastPath(gui, vanilla), "Matching frame stamp cannot retain an upgrade selection on Craft");
+            gui.m_selectedRecipe = (new object(), null);
+            var upgrade = new CraftingTabAdapterState(CraftingTabAdapterKind.Vanilla, true);
+            StoreCraftingFrameFastPathSignature(gui, upgrade);
+            Check(!TryRunCraftingPanelFrameFastPath(gui, upgrade), "Matching frame stamp cannot retain a craft selection on Upgrade");
+            StoreCraftingFrameFastPathSignature(gui, vanilla);
 
             foreach (var kind in new[] { CraftingTabAdapterKind.JewelcraftingSocket, CraftingTabAdapterKind.RecycleNReclaim, CraftingTabAdapterKind.Foreign })
                 Check(!TryRunCraftingPanelFrameFastPath(gui, new(kind)), "Other tabs retain full update");
@@ -174,6 +183,7 @@ public sealed class InventoryGui
 {
     public RectTransform m_crafting = new();
     public int m_selectedVariant;
+    public (object? Recipe, object? ItemData) m_selectedRecipe;
     public int GetInstanceID() => GetHashCode();
 }
 

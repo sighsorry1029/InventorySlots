@@ -108,7 +108,7 @@ public sealed partial class InventoryActionsPlugin
 
     private sealed class RestockTargetLimitEditorRow
     {
-        public RestockTargetLimitEditorRow(string item, string amount, RestockRuleMode mode = RestockRuleMode.Existing)
+        public RestockTargetLimitEditorRow(string item, string amount, RestockRuleMode mode = RestockRuleMode.IncludeEmpty)
         {
             Item = item;
             Amount = amount;

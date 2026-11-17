@@ -9,12 +9,45 @@ build instructions in `build/PathOfValheimanSmoke/Run-MonoSmoke.ps1`):
 & $monoHost $originalMono $originalManaged $monoEtc $testExe $modDll $originalManaged $bepInExCore
 ```
 
-`GetCameraPosition(float, out Vector3, out Quaternion)` and `m_camera` must retain
-their original private access. The test installs the production hook before and
+`GetCameraPosition(float, out Vector3, out Quaternion)`, `m_camera` and the
+`Vector3 m_playerPos` follow position must retain their original private access.
+The test checks that the production postfix reads the follow position by value,
+installs the hook before and
 after a competing prefix, compiles field/out/ref/`__runOriginal` injection on
 game Mono, invokes the patched wrapper with the native engine body skipped,
 checks unchanged output and removes both owners. Loader/Unity startup services
 are fixtures; no game world, collision or rendered camera is exercised here.
+
+The movement fixture invokes the original `Player.SetControls` with the production
+Harmony prefix installed. It checks the player's movement and look vectors for
+W and D against a pitched preview camera, a stale pose, blocked UI and tab close,
+then verifies hook removal. Camera transforms, frame time, input focus and the
+animator use fixtures.
+
+The same process binds the Stats page's production ammo and blocker delegates,
+reads resources, weight, armor and resistances from an isolated original-game
+player, and checks an equipped ammo lookup leaves the stack intact. For each of
+the four armor channels the render fixture swaps the actual equipped reference,
+including a higher-quality copy and a different prefab. It checks the original visual setters, owner ZDO hash and
+mask, observer draw arguments, character custom-data reload, clearing a slot and
+local-only previews. Prefab identity, ownership and outbound replication are
+isolated engine boundaries in this fixture.
+
+The hand fixture exercises the original held and stowed setters for a sword
+and shield, the owner's ZDO and the observer's draw arguments. It checks shield
+pattern fallback, quality updates for the same mesh, and restoration after
+a refused backpack preview and a stowed-item preview. Mesh lookup and drawing use fixtures.
+The dual-weapon fixture checks both held models, their remote originals and the single
+sheathed pair. Append a ValheimArmory DLL path to the command above to also install
+its actual mirror postfix in the isolated host and verify its live registry. Additional
+arguments can name dependency directories such as the profile's Jotunn plugin directory.
+
+The equipped-gallery fixture clicks a cape and leg look, checks retained previews and
+scroll position, and verifies that taking gear off removes its looks and prevents
+payment. It covers search privacy, category availability, shared sorting rules,
+applied and favorite ordering, clearing bookmarks for unequipped pieces and
+restoring a saved hidden piece. The native preview and equipped-target paths run
+on Mono. The UI, prefab source and final payment use fixture boundaries.
 
 2026-11-11: passed with original Valheim 1.0.21 client build 26249040. The managed
 `CraftingFrameTests` also passed 106 camera checks. Logs/contract report and final

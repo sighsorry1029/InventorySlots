@@ -1,4 +1,8 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using System.Reflection.Emit;
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -159,6 +163,36 @@ internal static class InventoryGuiCraftingQueueCancelPatch
     private static void Postfix()
     {
         InventorySlotsPlugin.ClearCraftingQueue();
+    }
+}
+
+[HarmonyPatch(typeof(InventoryGui), "DoCrafting")]
+internal static class InventoryGuiCraftingQuantityCommitPatch
+{
+    internal static bool Ready { get; private set; }
+
+    private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+    {
+        List<CodeInstruction> code = instructions.ToList();
+        MethodInfo? refresh = typeof(InventoryGui).GetMethod("UpdateCraftingPanel",
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(bool) }, null);
+        int call = refresh == null ? -1 : code.FindIndex(instruction => instruction.Calls(refresh));
+        Ready = call >= 2 && code[call - 2].opcode == OpCodes.Ldarg_0 && code[call - 1].opcode == OpCodes.Ldc_I4_0 &&
+                code.FindLastIndex(instruction => instruction.Calls(refresh)) == call;
+        if (!Ready)
+        {
+            InventorySlotsPlugin.Log.LogWarning("Could not identify the successful crafting panel refresh. Remaining quantity tracking is unavailable.");
+            return code;
+        }
+
+        // Vanilla refreshes the panel after adding the item and settling its cost. Failed crafts skip this call.
+        code.InsertRange(call, new[]
+        {
+            new CodeInstruction(OpCodes.Ldarg_0).MoveLabelsFrom(code[call]),
+            new CodeInstruction(OpCodes.Call, typeof(InventorySlotsPlugin).GetMethod(nameof(InventorySlotsPlugin.ObserveSuccessfulCraft),
+                BindingFlags.Static | BindingFlags.NonPublic))
+        });
+        return code;
     }
 }
 

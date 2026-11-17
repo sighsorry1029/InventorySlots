@@ -13,6 +13,7 @@ public sealed partial class InventorySlotsPlugin
         // Scroll input belongs to the full path; never replay a step after
         // a fast-path input handler dirties the layout and falls through.
         if (adapter.Kind != CraftingTabAdapterKind.Vanilla ||
+            (gui.m_selectedRecipe.Recipe != null && !adapter.MatchesVanillaRecipeKind(gui.m_selectedRecipe.ItemData != null)) ||
             !CanRunCraftingPanelFrameFastPath() || HasUnconsumedUiScrollInput())
         {
             return false;

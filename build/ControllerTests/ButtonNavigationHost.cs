@@ -22,6 +22,7 @@ public sealed partial class InventoryActionsPlugin
     public static int TestTrashOpens, TestTrashCancels, TestTrashConfirms;
     public static bool TestTrashAcceptSelected;
     public static bool TestTrashAcceptOnRight;
+    public static bool TestSkipTrashConfirmation;
     public static string? TestFocusedButton => _controllerButtonFocus?.ToString();
     public static bool TestTrashDialogOpen => GetControllerTrashDialog()?.activeInHierarchy == true;
     public static bool TestButtonIsFocused(string kind) => IsControllerInventoryButtonFocused(Enum.Parse<InventorySlideButton>(kind));
@@ -36,6 +37,7 @@ public sealed partial class InventoryActionsPlugin
         TestTrashOpens = TestTrashCancels = TestTrashConfirms = 0;
         TestTrashAcceptSelected = false;
         TestTrashAcceptOnRight = true;
+        TestSkipTrashConfirmation = false;
     }
 
     private static TestButtonMask ButtonMask(InventorySlideButton kind) => kind switch
@@ -49,6 +51,10 @@ public sealed partial class InventoryActionsPlugin
     private static bool CanActivateControllerInventoryButton(InventorySlideButton kind) =>
         IsControllerInventoryButtonVisible(kind) && (TestInteractableButtons & ButtonMask(kind)) != 0;
     private static int GetControllerInventoryButtonRows(InventoryGui gui) => TestButtonRows;
+#if INVENTORY_SLOTS
+    private static bool NavigateWallet(InventoryGui gui, InventoryGrid grid, Vector2i cell, int rows,
+        bool up, bool down, bool left, bool right) => false;
+#endif
     private static bool HasControllerContainer(InventoryGui gui) => TestContainerOpen;
     private static void ShowControllerButtonFocus(InventorySlideButton? kind) => TestShownButton = kind?.ToString();
     private static void FocusControllerInventoryButtonRow(InventoryGui gui)
@@ -86,7 +92,7 @@ public sealed partial class InventoryActionsPlugin
     private static void TryClickInventoryTrashPanel()
     {
         TestTrashOpens++;
-        TestSetTrashDialog();
+        if (!TestSkipTrashConfirmation) TestSetTrashDialog();
     }
     private static void CloseInventoryTrashConfirmDialog()
     {

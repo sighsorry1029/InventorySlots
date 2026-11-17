@@ -253,6 +253,29 @@ public sealed partial class InventorySlotsPlugin
 
     private static void ConfigureCraftingGroupButton(InventoryGui gui, CraftingRecipeGroupButton button, CraftingRecipeGroupFilter filter, int position, float tabWidth, float tabHeight, bool hasRecipes)
     {
+        bool selected = string.Equals(_selectedCraftingGroupId, filter.Id, StringComparison.Ordinal);
+        bool isFavorite = string.Equals(filter.Id, "favorite", StringComparison.OrdinalIgnoreCase);
+        SetGroupButtonAppearance(button, filter, position, tabWidth, tabHeight, selected, hasRecipes || isFavorite,
+            GetCraftingGroupIcon(gui, filter));
+        button.Marker.FilterId = filter.Id;
+        if (!button.Marker.Initialized)
+        {
+            button.Input.m_onLeftClick += handler =>
+            {
+                string filterId = handler.GetComponent<CraftingGroupButtonMarker>()?.FilterId ?? "";
+                ToggleCraftingGroupFilter(filterId);
+            };
+            button.Marker.Initialized = true;
+        }
+
+        string tooltip = GetCraftingGroupTooltip(filter);
+        string tooltipText = isFavorite ? GetCraftingClearFavoritesTooltipText() : "";
+        ConfigureSimpleTooltip(button.Go, tooltip, tooltipText, enabled: true);
+    }
+
+    private static void SetGroupButtonAppearance(CraftingRecipeGroupButton button, CraftingRecipeGroupFilter filter,
+        int position, float tabWidth, float tabHeight, bool selected, bool visuallyAvailable, Sprite? icon)
+    {
         button.Go.SetActive(false);
         button.Rect.anchorMin = new Vector2(0f, 1f);
         button.Rect.anchorMax = new Vector2(0f, 1f);
@@ -262,9 +285,6 @@ public sealed partial class InventorySlotsPlugin
         button.Rect.localScale = Vector3.one;
         button.Rect.localRotation = Quaternion.identity;
 
-        bool selected = string.Equals(_selectedCraftingGroupId, filter.Id, StringComparison.Ordinal);
-        bool isFavorite = string.Equals(filter.Id, "favorite", StringComparison.OrdinalIgnoreCase);
-        bool visuallyAvailable = hasRecipes || isFavorite;
         if (button.Background != null)
         {
             button.Background.sprite = GetSolidUiSprite();
@@ -276,7 +296,6 @@ public sealed partial class InventorySlotsPlugin
 
         TMP_Text label = EnsureCraftingGroupButtonLabel(button.Rect);
         ApplyDefaultFontAsset(label);
-        Sprite? icon = GetCraftingGroupIcon(gui, filter);
         if (button.Icon != null)
         {
             button.Icon.gameObject.SetActive(icon != null);
@@ -334,20 +353,6 @@ public sealed partial class InventorySlotsPlugin
         }
 
         button.Go.SetActive(true);
-        button.Marker.FilterId = filter.Id;
-        if (!button.Marker.Initialized)
-        {
-            button.Input.m_onLeftClick += handler =>
-            {
-                string filterId = handler.GetComponent<CraftingGroupButtonMarker>()?.FilterId ?? "";
-                ToggleCraftingGroupFilter(filterId);
-            };
-            button.Marker.Initialized = true;
-        }
-
-        string tooltip = GetCraftingGroupTooltip(filter);
-        string tooltipText = isFavorite ? GetCraftingClearFavoritesTooltipText() : "";
-        ConfigureSimpleTooltip(button.Go, tooltip, tooltipText, enabled: true);
     }
 
     private static string GetCraftingGroupTooltip(CraftingRecipeGroupFilter filter)
@@ -405,7 +410,7 @@ public sealed partial class InventorySlotsPlugin
 
     private static void HandleCraftingGroupFavoriteClearShortcut()
     {
-        if (IsItemRuleInputBlocked()) return;
+        if (IsItemRuleInputBlocked() || IsCraftingSearchFocused() || IsPathOfValheimanCharacterActive(InventoryGui.instance)) return;
         if (!IsCraftingClearFavoritesHotkeyDown() ||
             !TryGetHoveredCraftingGroupButton(out CraftingRecipeGroupButton? button))
         {
@@ -523,7 +528,8 @@ public sealed partial class InventorySlotsPlugin
     {
         object? recipeListRef = gui.m_availableRecipes;
         int recipeCount = gui.m_availableRecipes?.Count ?? -1;
-        string contextSignature = GetCraftingRecipeListContextSignature(gui);
+        CraftingTabAdapterState adapter = GetCraftingTabAdapterState(gui);
+        string contextSignature = GetCraftingRecipeListContextSignature(gui, adapter);
         if (_craftingGroupAvailabilityBuiltVersion == _craftingGroupAvailabilityVersion &&
             ReferenceEquals(_craftingGroupAvailabilityRecipeListRef, recipeListRef) &&
             _craftingGroupAvailabilityRecipeCount == recipeCount &&
@@ -556,7 +562,8 @@ public sealed partial class InventorySlotsPlugin
         foreach (CraftingRecipeGroupFilter filter in CraftingRecipeGroupFilters)
         {
             bool isFavorite = string.Equals(filter.Id, "favorite", StringComparison.OrdinalIgnoreCase);
-            bool hasRecipes = gui.m_availableRecipes.Any(pair => RecipeMatchesCraftingGroup(pair, filter));
+            bool hasRecipes = gui.m_availableRecipes.Any(pair =>
+                adapter.MatchesVanillaRecipeKind(pair.ItemData != null) && RecipeMatchesCraftingGroup(pair, filter));
             CraftingRecipes.GroupHasRecipesCache[filter.Id] = hasRecipes;
             if (isFavorite || hasRecipes)
             {
@@ -644,9 +651,10 @@ public sealed partial class InventorySlotsPlugin
             return null;
         }
 
+        CraftingTabAdapterState adapter = GetCraftingTabAdapterState(gui);
         foreach (InventoryGui.RecipeDataPair pair in gui.m_availableRecipes)
         {
-            if (!RecipeMatchesCraftingGroup(pair, filter))
+            if (!adapter.MatchesVanillaRecipeKind(pair.ItemData != null) || !RecipeMatchesCraftingGroup(pair, filter))
             {
                 continue;
             }
@@ -742,7 +750,7 @@ public sealed partial class InventorySlotsPlugin
         }
 
         SetTopLeftRectLayout(gui.m_crafting, inputRect, position, size);
-        ConfigureCraftingSearchInputStyle(gui, inputRect);
+        ConfigurePanelSearchInputStyle(gui, inputRect, CraftingUi.SearchInput);
         CraftingController.StoreSearchInputStamp(stamp);
     }
 
@@ -790,49 +798,9 @@ public sealed partial class InventorySlotsPlugin
         CraftingUi.SearchInputRect = existing != null ? existing.GetComponent<RectTransform>() : null;
         if (CraftingUi.SearchInputRect == null)
         {
-            CraftingUi.SearchInputRect = new GameObject(CraftingSearchInputName, typeof(RectTransform), typeof(Image), typeof(TMP_InputField)).GetComponent<RectTransform>();
-            CraftingUi.SearchInputRect.SetParent(gui.m_crafting, false);
+            CraftingUi.SearchInput = CreatePanelSearchInput(gui.m_crafting, CraftingSearchInputName, UpdateCraftingSearchQuery);
+            CraftingUi.SearchInputRect = (RectTransform)CraftingUi.SearchInput.transform;
             CraftingController.MarkSearchInputDirty();
-
-            Image background = CraftingUi.SearchInputRect.GetComponent<Image>();
-            background.raycastTarget = true;
-
-            RectTransform viewport = new GameObject("Text Area", typeof(RectTransform), typeof(RectMask2D)).GetComponent<RectTransform>();
-            viewport.SetParent(CraftingUi.SearchInputRect, false);
-            viewport.anchorMin = Vector2.zero;
-            viewport.anchorMax = Vector2.one;
-            viewport.offsetMin = new Vector2(12f, 4f);
-            viewport.offsetMax = new Vector2(-12f, -4f);
-
-            RectTransform placeholderRect = CreateTextRect("Placeholder", viewport, out TMP_Text placeholder);
-            placeholder.text = GetCraftingSearchPlaceholderText();
-            placeholder.fontSize = 18f;
-            placeholder.color = new Color(1f, 0.86f, 0.52f, 0.55f);
-            placeholder.alignment = TextAlignmentOptions.MidlineLeft;
-            placeholderRect.anchorMin = Vector2.zero;
-            placeholderRect.anchorMax = Vector2.one;
-            placeholderRect.offsetMin = Vector2.zero;
-            placeholderRect.offsetMax = Vector2.zero;
-
-            RectTransform textRect = CreateTextRect("Text", viewport, out TMP_Text text);
-            text.fontSize = 18f;
-            text.color = Color.white;
-            text.alignment = TextAlignmentOptions.MidlineLeft;
-            textRect.anchorMin = Vector2.zero;
-            textRect.anchorMax = Vector2.one;
-            textRect.offsetMin = Vector2.zero;
-            textRect.offsetMax = Vector2.zero;
-
-            CraftingUi.SearchInput = CraftingUi.SearchInputRect.GetComponent<TMP_InputField>();
-            CraftingUi.SearchInput.textViewport = viewport;
-            CraftingUi.SearchInput.textComponent = text;
-            CraftingUi.SearchInput.placeholder = placeholder;
-            CraftingUi.SearchInput.targetGraphic = background;
-            CraftingUi.SearchInput.contentType = TMP_InputField.ContentType.Standard;
-            CraftingUi.SearchInput.lineType = TMP_InputField.LineType.SingleLine;
-            CraftingUi.SearchInput.characterLimit = 48;
-            CraftingUi.SearchInput.restoreOriginalTextOnEscape = false;
-            CraftingUi.SearchInput.onValueChanged.AddListener(UpdateCraftingSearchQuery);
         }
         else
         {
@@ -854,6 +822,53 @@ public sealed partial class InventorySlotsPlugin
         return CraftingUi.SearchInputRect;
     }
 
+    private static TMP_InputField CreatePanelSearchInput(RectTransform parent, string name, UnityEngine.Events.UnityAction<string> changed)
+    {
+        var rect = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(TMP_InputField)).GetComponent<RectTransform>();
+        rect.SetParent(parent, false);
+
+        Image background = rect.GetComponent<Image>();
+        background.raycastTarget = true;
+
+        RectTransform viewport = new GameObject("Text Area", typeof(RectTransform), typeof(RectMask2D)).GetComponent<RectTransform>();
+        viewport.SetParent(rect, false);
+        viewport.anchorMin = Vector2.zero;
+        viewport.anchorMax = Vector2.one;
+        viewport.offsetMin = new Vector2(12f, 4f);
+        viewport.offsetMax = new Vector2(-12f, -4f);
+
+        RectTransform placeholderRect = CreateTextRect("Placeholder", viewport, out TMP_Text placeholder);
+        placeholder.text = GetCraftingSearchPlaceholderText();
+        placeholder.fontSize = 18f;
+        placeholder.color = new Color(1f, 0.86f, 0.52f, 0.55f);
+        placeholder.alignment = TextAlignmentOptions.MidlineLeft;
+        placeholderRect.anchorMin = Vector2.zero;
+        placeholderRect.anchorMax = Vector2.one;
+        placeholderRect.offsetMin = Vector2.zero;
+        placeholderRect.offsetMax = Vector2.zero;
+
+        RectTransform textRect = CreateTextRect("Text", viewport, out TMP_Text text);
+        text.fontSize = 18f;
+        text.color = Color.white;
+        text.alignment = TextAlignmentOptions.MidlineLeft;
+        textRect.anchorMin = Vector2.zero;
+        textRect.anchorMax = Vector2.one;
+        textRect.offsetMin = Vector2.zero;
+        textRect.offsetMax = Vector2.zero;
+
+        var input = rect.GetComponent<TMP_InputField>();
+        input.textViewport = viewport;
+        input.textComponent = text;
+        input.placeholder = placeholder;
+        input.targetGraphic = background;
+        input.contentType = TMP_InputField.ContentType.Standard;
+        input.lineType = TMP_InputField.LineType.SingleLine;
+        input.characterLimit = 48;
+        input.restoreOriginalTextOnEscape = false;
+        input.onValueChanged.AddListener(changed);
+        return input;
+    }
+
     private static Vector2 GetCraftingSearchInputSize(InventoryGui gui)
     {
         float tabHeight = 32f;
@@ -865,7 +880,7 @@ public sealed partial class InventorySlotsPlugin
         return new Vector2(CraftingSearchInputWidth, tabHeight);
     }
 
-    private static void ConfigureCraftingSearchInputStyle(InventoryGui gui, RectTransform inputRect)
+    private static void ConfigurePanelSearchInputStyle(InventoryGui gui, RectTransform inputRect, TMP_InputField? input)
     {
         Image? background = inputRect.GetComponent<Image>();
         if (background != null)
@@ -884,15 +899,15 @@ public sealed partial class InventorySlotsPlugin
                 background.type = Image.Type.Sliced;
             }
 
-            background.color = CraftingUi.SearchInput != null && CraftingUi.SearchInput.isFocused
+            background.color = input != null && input.isFocused
                 ? new Color(0.18f, 0.12f, 0.07f, 0.96f)
                 : new Color(0.05f, 0.035f, 0.025f, 0.92f);
             background.raycastTarget = true;
         }
 
-        if (CraftingUi.SearchInput != null)
+        if (input != null)
         {
-            CraftingUi.SearchInput.targetGraphic = background;
+            input.targetGraphic = background;
         }
     }
 
@@ -1006,7 +1021,7 @@ public sealed partial class InventorySlotsPlugin
             return;
         }
 
-        GetCraftingHeaderButtonLayout(CraftingUi.SearchInputRect, right: true, out Vector2 position, out Vector2 size);
+        GetCraftingHeaderButtonLayout(CraftingUi.SearchInputRect, right: false, out Vector2 position, out Vector2 size);
         CraftingSortModeButtonsStamp stamp = GetCraftingSortModeButtonsStamp(gui, group, position, size, size.y);
 
         group.gameObject.SetActive(true);
@@ -1092,24 +1107,8 @@ public sealed partial class InventorySlotsPlugin
         TMP_Text? label = button.Find("Label")?.GetComponent<TMP_Text>();
         if (label != null)
         {
-            ApplyDefaultFontAsset(label);
+            ApplyCraftingHeaderButtonLabelStyle(label);
             label.text = GetCraftingSortModeButtonLabel(mode);
-            label.alignment = TextAlignmentOptions.Center;
-            label.enableAutoSizing = true;
-            label.fontSizeMin = 10f;
-            label.fontSizeMax = 15f;
-            label.textWrappingMode = TextWrappingModes.NoWrap;
-            label.overflowMode = TextOverflowModes.Truncate;
-            label.fontStyle = FontStyles.Normal;
-            label.color = new Color(1f, 0.86f, 0.52f, 0.95f);
-            label.raycastTarget = false;
-            RectTransform labelRect = label.rectTransform;
-            labelRect.anchorMin = Vector2.zero;
-            labelRect.anchorMax = Vector2.one;
-            labelRect.offsetMin = Vector2.zero;
-            labelRect.offsetMax = Vector2.zero;
-            labelRect.localScale = Vector3.one;
-            labelRect.localRotation = Quaternion.identity;
         }
 
         UITooltip? tooltip = button.GetComponent<UITooltip>();
@@ -1216,7 +1215,8 @@ public sealed partial class InventorySlotsPlugin
     internal static bool IsCraftingSearchFocused()
     {
         return CraftingUi.SearchInput != null && CraftingUi.SearchInput.isFocused ||
-               _craftingCountInput != null && _craftingCountInput.isFocused;
+               _craftingCountInput != null && _craftingCountInput.isFocused ||
+               _appearanceSearchInput != null && _appearanceSearchInput.isActiveAndEnabled && _appearanceSearchInput.isFocused;
     }
 
     private static bool RecipeMatchesCraftingSearch(InventoryGui.RecipeDataPair pair)

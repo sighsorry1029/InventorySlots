@@ -102,7 +102,8 @@ public sealed partial class InventorySlotsPlugin
             RegisterControllerInventoryButton(gui, InventorySlideButton.Trash, trashButton);
             ConfigureInventoryTrashButton(trashButton, buttonSize);
             bool canTrash = CanStartInventoryTrash(gui, player, showMessage: false);
-            SetButtonInteractable(trashButton, HasHeldTrashCandidate(gui));
+            SetButtonInteractable(trashButton, true);
+            SetInventoryActionButtonBackground(trashButton, gui.m_takeAllButton.image?.sprite, HasHeldTrashCandidate(gui));
             SetInventoryTrashButtonVisual(trashButton, canTrash);
         }
 
@@ -160,16 +161,7 @@ public sealed partial class InventorySlotsPlugin
             }
         }
 
-        // The template carries a UITooltip, but this icon communicates its state
-        // through the held-item highlight and the delete confirmation dialog.
-        UITooltip? tooltip = button.GetComponent<UITooltip>();
-        if (tooltip != null)
-        {
-            tooltip.m_topic = "";
-            tooltip.m_text = "";
-            tooltip.enabled = false;
-            Object.Destroy(tooltip);
-        }
+        ConfigureInventoryTrashTooltip(button);
 
         Sprite sprite = GetInventoryTrashIconSprite();
         float iconSize = Mathf.Max(18f, buttonSize * 0.58f);
@@ -305,13 +297,16 @@ public sealed partial class InventorySlotsPlugin
     {
         InventoryGui gui = InventoryGui.instance;
         Player player = Player.m_localPlayer;
-        if (!CanStartInventoryTrash(gui, player, showMessage: true))
+        if (GetControllerTrashDialog() != null || !CanStartInventoryTrash(gui, player, showMessage: true))
         {
             return;
         }
 
-        int amount = Mathf.Clamp(gui.m_dragAmount, 1, gui.m_dragItem.m_stack);
-        ShowInventoryTrashConfirmDialog(gui, gui.m_dragInventory, gui.m_dragItem, amount);
+        int amount = Mathf.Min(gui.m_dragAmount, gui.m_dragItem.m_stack);
+        if (ShouldConfirmTrashDeletion)
+            ShowInventoryTrashConfirmDialog(gui, gui.m_dragInventory, gui.m_dragItem, amount);
+        else
+            DeleteHeldInventoryItem(gui, player, gui.m_dragInventory, gui.m_dragItem, amount);
     }
 
     private static bool CanStartInventoryTrash(InventoryGui? gui, Player? player, bool showMessage)
@@ -331,15 +326,7 @@ public sealed partial class InventorySlotsPlugin
             return false;
         }
 
-        if (gui.m_dragGo == null || gui.m_dragItem == null || gui.m_dragInventory == null)
-        {
-            if (showMessage)
-            {
-                ShowInventoryTrashMessage(player, "$inventoryslots_trash_no_item", "Pick up an item first.");
-            }
-
-            return false;
-        }
+        if (!HasHeldTrashCandidate(gui) || gui.m_dragAmount <= 0 || gui.m_dragItem.m_stack <= 0) return false;
 
         Inventory playerInventory = ((Humanoid)player).GetInventory();
         if (playerInventory == null || gui.m_dragInventory != playerInventory)
@@ -498,14 +485,19 @@ public sealed partial class InventorySlotsPlugin
             return;
         }
 
-        Inventory playerInventory = ((Humanoid)player).GetInventory();
-        if (inventory != playerInventory || gui.m_dragInventory != inventory || gui.m_dragItem != item || !CanTrashInventoryItem(player, inventory, item, showMessage: true))
+        if (gui.m_dragInventory != inventory || gui.m_dragItem != item || !CanStartInventoryTrash(gui, player, showMessage: true))
         {
             gui.SetupDragItem(null, null, 0);
             return;
         }
 
-        amount = Mathf.Clamp(amount, 1, item.m_stack);
+        DeleteHeldInventoryItem(gui, player, inventory, item, amount);
+    }
+
+    private static void DeleteHeldInventoryItem(InventoryGui gui, Player player, Inventory inventory, ItemData item, int amount)
+    {
+        amount = Mathf.Min(amount, Mathf.Min(gui.m_dragAmount, item.m_stack));
+        if (amount <= 0) return;
         bool fullStack = amount >= item.m_stack;
         if (fullStack)
         {
@@ -543,6 +535,12 @@ public sealed partial class InventorySlotsPlugin
         _inventoryTrashPendingAmount = 0;
         if (_inventoryTrashConfirmDialog != null && !IsUnityNull(_inventoryTrashConfirmDialog))
         {
+            SplitDialog? dialog = _inventoryTrashConfirmDialog.GetComponent<SplitDialog>();
+            if (dialog != null)
+            {
+                dialog.SplitAccepted -= ConfirmInventoryTrashDelete;
+                dialog.SplitCanceled -= CloseInventoryTrashConfirmDialog;
+            }
             Object.Destroy(_inventoryTrashConfirmDialog);
         }
 

@@ -15,7 +15,8 @@ public sealed partial class InventorySlotsPlugin
             GetCraftingRecipeResourceTier(pair.Recipe),
             bigGroupId,
             localizedName,
-            groupOrders);
+            groupOrders,
+            craftingFamilies: true);
     }
 
     private static SortKey GetInventoryItemSortKey(ItemData item)
@@ -34,10 +35,10 @@ public sealed partial class InventorySlotsPlugin
     }
 
     private static SortKey CreateSortKey(ItemData? item, int resourceTier, string bigGroupId, string localizedName,
-        Dictionary<string, List<string>>? groupOrders = null)
+        Dictionary<string, List<string>>? groupOrders = null, bool craftingFamilies = false)
     {
         int bigGroupRank = GetItemBigGroupRank(bigGroupId);
-        int groupRank = GetItemPredefinedGroupRank(item, bigGroupId, bigGroupRank, groupOrders);
+        int groupRank = GetItemPredefinedGroupRank(item, bigGroupId, bigGroupRank, groupOrders, craftingFamilies);
         return new SortKey(
             resourceTier,
             groupRank,

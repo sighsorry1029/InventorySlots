@@ -12,12 +12,15 @@ internal enum CraftingTabAdapterKind
 
 internal readonly struct CraftingTabAdapterState
 {
-    public CraftingTabAdapterState(CraftingTabAdapterKind kind)
+    public CraftingTabAdapterState(CraftingTabAdapterKind kind, bool isUpgradeTab = false)
     {
         Kind = kind;
+        IsUpgradeTab = isUpgradeTab;
     }
 
     public CraftingTabAdapterKind Kind { get; }
+    public bool IsUpgradeTab { get; }
+    public bool MatchesVanillaRecipeKind(bool hasItem) => Kind != CraftingTabAdapterKind.Vanilla || hasItem == IsUpgradeTab;
     public bool IsRedesign => Kind is CraftingTabAdapterKind.Vanilla or CraftingTabAdapterKind.JewelcraftingSocket or CraftingTabAdapterKind.RecycleNReclaim or CraftingTabAdapterKind.PathOfValheimanSalvage;
     public bool IsPathOfValheimanSalvage => Kind == CraftingTabAdapterKind.PathOfValheimanSalvage;
     public bool IsForeign => Kind == CraftingTabAdapterKind.Foreign;

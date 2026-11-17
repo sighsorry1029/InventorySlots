@@ -69,6 +69,9 @@ public static class Runtime { public static Dictionary<string, int> RestockTarge
 public static class PathOfValheimanStackCompatibility { public static bool MatchesIdentity(ItemData a, ItemData b) => true; }
 public class Boundaries
 {
+    public sealed class PercentSetting { public int Value { get; set; } = 50; }
+    public static readonly PercentSetting _defaultRestockPercent = new();
+    public static HashSet<string> _invalidRestockTargetKeys = new(StringComparer.OrdinalIgnoreCase);
     protected static IEnumerable<string?> GetRestockTargetLookupTokens(ItemData item) => new[] { item.m_shared.m_name };
     protected static bool IsRegularActionItem(Inventory inventory, ItemData item) => !item.Special && item.m_gridPos.y > 0;
     protected static bool IsRegularActionItem(Player player, Inventory inventory, ItemData item) => IsRegularActionItem(inventory, item);
@@ -182,7 +185,8 @@ public static class Checks
         Console.WriteLine($"{Count} quick-stack checks passed for both mods; native transfer and MUC request boundaries are doubles, no game execution.");
     }
 
-    private static void Rules(string text) => InventoryDefinitions.RestockTargetStackLimits = RestockTargetLimitCore.Parse(text);
+    private static void Rules(string text) =>
+        InventoryDefinitions.RestockTargetStackLimits = RestockTargetLimitCore.Parse(text, out _, out Boundaries._invalidRestockTargetKeys);
     private static (Inventory From, Inventory To, ItemData Source) Surplus(int count = 150, int seed = 180)
     {
         var source = Item("Stone", 200, count); source.Favorite = true;
@@ -195,6 +199,22 @@ public static class Checks
         foreach (var (name, transfer, stale) in new (string, Func<Inventory, Inventory, int>, Func<Inventory, Inventory, int>)[]
             { ("Slots", Slots.Transfer, Slots.StaleTransfer), ("Actions", Actions.Transfer, Actions.StaleTransfer) })
         {
+            Rules("");
+            foreach (var (percent, count, kept) in new[] { (50, 150, 100), (50, 100, 100), (50, 75, 75), (0, 150, 1), (100, 150, 150) })
+            {
+                Boundaries._defaultRestockPercent.Value = percent;
+                var (from, to, source) = Surplus(count);
+                Check(transfer(from, to) == (count > kept ? 1 : 0) && source.m_stack == kept &&
+                    to.m_inventory.Sum(i => i.m_stack) == 180 + count - kept,
+                    name + ": default reserve per occupied favorite " + percent + "%, count " + count);
+                Check(stale(from, to) == 0 && source.m_stack == kept, name + ": repeated transfer preserves default reserve");
+            }
+            Boundaries._defaultRestockPercent.Value = 50;
+            var changingPercent = Surplus();
+            changingPercent.To.AfterMove = () => Boundaries._defaultRestockPercent.Value = 80;
+            Check(transfer(changingPercent.From, changingPercent.To) == 1 && changingPercent.Source.m_stack == 130 &&
+                changingPercent.To.MoveCalls == 1, name + ": updated percentage rechecked before moving the rest");
+
             foreach (string mode in new[] { "Existing", "IncludeEmpty" })
             {
                 Rules("Stone: 100 | " + mode);
@@ -205,11 +225,11 @@ public static class Checks
                 var nextChest = Surplus().To;
                 Check(transfer(from, nextChest) == 0 && source.m_stack == 100, name + ": subsequent chest preserves target");
             }
-            foreach (string rule in new[] { "", "Stone: 100 | Off", "Stone: invalid | Existing", "Stone: 0 | Existing" })
+            foreach (string rule in new[] { "Stone: 100 | Off", "Stone: invalid | Existing", "Stone: 0 | Existing" })
             {
                 Rules(rule); var (from, to, source) = Surplus();
                 Check(transfer(from, to) == 0 && stale(from, to) == 0 && source.m_stack == 150 && to.MoveCalls == 0,
-                    name + ": absent/Off/invalid target protects favorites even with stale candidates: " + rule);
+                    name + ": Off/invalid target protects favorites even with stale candidates: " + rule);
                 source.Favorite = false;
                 Check(transfer(from, to) == 1 && !from.m_inventory.Contains(source), name + ": nonfavorites unchanged: " + rule);
             }
@@ -221,11 +241,16 @@ public static class Checks
             }
             var pair = Surplus(); var other = Item("Stone", 200, 80, x: 1); other.Favorite = true; pair.From.m_inventory.Add(other);
             Check(transfer(pair.From, pair.To) == 1 && pair.Source.m_stack == 100 && other.m_stack == 80, name + ": each favorite protected independently, not inventory total");
-            foreach (Action<ItemData> protect in new Action<ItemData>[] { i => i.m_equipped = true, i => i.Special = true,
-                i => i.m_gridPos = new(0, 0), i => i.MetadataAllowed = false })
+            foreach (string rule in new[] { "", "Stone: 100 | IncludeEmpty" })
             {
-                pair = Surplus(); protect(pair.Source);
-                Check(stale(pair.From, pair.To) == 0 && pair.Source.m_stack == 150, name + ": enabled target cannot bypass source guard");
+                Rules(rule);
+                Boundaries._defaultRestockPercent.Value = 50;
+                foreach (Action<ItemData> protect in new Action<ItemData>[] { i => i.m_equipped = true, i => i.Special = true,
+                    i => i.m_gridPos = new(0, 0), i => i.MetadataAllowed = false })
+                {
+                    pair = Surplus(); protect(pair.Source);
+                    Check(stale(pair.From, pair.To) == 0 && pair.Source.m_stack == 150, name + ": favorite surplus cannot bypass source guard");
+                }
             }
             pair = Surplus(); pair.To.Width = 1; pair.To.Height = 1;
             Check(transfer(pair.From, pair.To) == 1 && pair.Source.m_stack == 130, name + ": partial first chest");
@@ -265,5 +290,13 @@ public static class Checks
         sent = Actions.Sent!.Value; muc.To.MoveItemToThis(muc.From, muc.Source, sent.Amount, sent.Cell.x, sent.Cell.y);
         Check(!Actions.Muc(muc.From, muc.To) && muc.Source.m_stack == 100, "MUC: response reaching target stops dispatch");
         Rules("");
+        Boundaries._defaultRestockPercent.Value = 65;
+        muc = Surplus(seed: 200);
+        Check(Actions.Muc(muc.From, muc.To) && Actions.Sent!.Value.Amount == 20 && muc.Source.m_stack == 150,
+            "MUC: unregistered favorite uses configured percentage on a free cell");
+        sent = Actions.Sent!.Value;
+        muc.To.MoveItemToThis(muc.From, muc.Source, sent.Amount, sent.Cell.x, sent.Cell.y);
+        Check(!Actions.Muc(muc.From, muc.To) && muc.Source.m_stack == 130, "MUC: unregistered favorite stops at the same reserve");
+        Boundaries._defaultRestockPercent.Value = 50;
     }
 }

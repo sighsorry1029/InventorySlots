@@ -61,6 +61,7 @@ public sealed partial class InventorySlotsPlugin
             }
         }
 
+        InitializeNativeTransmogYaml();
         StartYamlWatcher();
     }
 
@@ -74,6 +75,7 @@ public sealed partial class InventorySlotsPlugin
         Log.LogError($"Built-in InventorySlots YAML failed to parse. Falling back to built-in equipment slots only: {error}");
         _yamlConfig = new YamlRoot();
         RebuildPredefinedGroups();
+        _equipmentFamilySortRanks = null;
         RebuildInventoryLimits();
         RebuildSlotDefinitions();
         ClearCraftingRecipeCaches();
@@ -118,7 +120,7 @@ public sealed partial class InventorySlotsPlugin
             QueueYamlReloadForFile(args.OldFullPath);
             QueueYamlReloadForFile(args.FullPath);
         };
-        ErrorEventHandler queueErrorReload = (_, _) => QueueYamlReload(reloadYaml: true, reloadResourceMap: true);
+        ErrorEventHandler queueErrorReload = (_, _) => QueueYamlReload(reloadYaml: true, reloadResourceMap: true, reloadTransmog: true);
         _yamlWatcher.Changed += queueReload;
         _yamlWatcher.Created += queueReload;
         _yamlWatcher.Deleted += queueReload;
@@ -150,11 +152,15 @@ public sealed partial class InventorySlotsPlugin
         {
             QueueYamlReload(reloadYaml: false, reloadResourceMap: true);
         }
+        else if (string.Equals(fileName, NativeTransmogFileName, StringComparison.OrdinalIgnoreCase))
+        {
+            QueueYamlReload(reloadYaml: false, reloadResourceMap: false, reloadTransmog: true);
+        }
     }
 
-    private static void QueueYamlReload(bool reloadYaml, bool reloadResourceMap)
+    private static void QueueYamlReload(bool reloadYaml, bool reloadResourceMap, bool reloadTransmog = false)
     {
-        if (!reloadYaml && !reloadResourceMap)
+        if (!reloadYaml && !reloadResourceMap && !reloadTransmog)
         {
             return;
         }
@@ -163,6 +169,7 @@ public sealed partial class InventorySlotsPlugin
         {
             _yamlReloadQueued |= reloadYaml;
             _resourceMapReloadQueued |= reloadResourceMap;
+            _transmogYamlReloadQueued |= reloadTransmog;
             _yamlReloadAfterUtc = DateTime.UtcNow.AddMilliseconds(250);
         }
     }
@@ -171,9 +178,10 @@ public sealed partial class InventorySlotsPlugin
     {
         bool reloadYaml;
         bool reloadResourceMap;
+        bool reloadTransmog;
         lock (YamlReloadLock)
         {
-            if (!_yamlReloadQueued && !_resourceMapReloadQueued)
+            if (!_yamlReloadQueued && !_resourceMapReloadQueued && !_transmogYamlReloadQueued)
             {
                 return;
             }
@@ -185,8 +193,10 @@ public sealed partial class InventorySlotsPlugin
 
             reloadYaml = _yamlReloadQueued;
             reloadResourceMap = _resourceMapReloadQueued;
+            reloadTransmog = _transmogYamlReloadQueued;
             _yamlReloadQueued = false;
             _resourceMapReloadQueued = false;
+            _transmogYamlReloadQueued = false;
         }
 
         if (!CanApplyLocalYamlChanges())
@@ -203,6 +213,7 @@ public sealed partial class InventorySlotsPlugin
         {
             ProcessResourceMapYamlHotReload();
         }
+        if (reloadTransmog) ReloadNativeTransmogYaml();
     }
 
     private static void ProcessInventorySlotsYamlHotReload()
@@ -282,6 +293,41 @@ public sealed partial class InventorySlotsPlugin
         {
             File.WriteAllText(ResourceMapFilePath, DefaultResourceMapYaml);
         }
+        string transmogPath = Path.Combine(ConfigDirectoryPath, NativeTransmogFileName);
+        if (!File.Exists(transmogPath)) File.WriteAllText(transmogPath, DefaultTransmogYaml);
+        else RefreshStockTransmogInstructions(transmogPath);
+    }
+
+    private static void RefreshStockTransmogInstructions(string path)
+    {
+        const string original = "# Coin prices by appearance prefab. Uncomment and edit the example to override a tier price.\n# HelmetBronze: 25";
+        const string familyOnly = "# Copy appearance rules from Transmog.reference.yml and edit them here. Prefab IDs are case-sensitive.\n" +
+            "# DualAxeDemonic_TW: dualaxe, Iron:3, SurtlingCore:2, Bloodbag:2\n" +
+            "# HelmetBronze: auto, coins=25\n# auto keeps the detected family. Omit materials for recipe pricing, or use free.";
+        string previousDefaults = DefaultTransmogYaml.Replace(NativeTransmogPricing.DiscoveryExceptionNote + "\n", "").TrimEnd('\n');
+        string previousCosts = previousDefaults.Replace(TransmogFixedCostInstructions, "");
+        string previousFlags = previousCosts.Replace(TransmogDiscoveryInstructions,
+                "# 2. requireDiscovery: true requires acquiring the item once or an admin grant. With false its look is available immediately at its usual price.")
+            .Replace(TransmogDefaultInstructions,
+                "# The default is true, true. FW_ and SP_ prefixes and these individual looks default to false, true:").TrimEnd('\n');
+        try
+        {
+            // Replace only untouched comment templates, keeping user rules and notes intact.
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
+            if (stream.Length > 2 * previousCosts.Length + 4) return;
+            using var reader = new StreamReader(stream, System.Text.Encoding.UTF8, true, 1024, leaveOpen: true);
+            string contents = reader.ReadToEnd().Replace("\r\n", "\n").TrimEnd('\n');
+            if (contents != original && contents != familyOnly && contents != previousFlags && contents != previousCosts && contents != previousDefaults) return;
+            stream.Position = 0;
+            using var writer = new StreamWriter(stream, new System.Text.UTF8Encoding(false), 1024, leaveOpen: true);
+            writer.Write(DefaultTransmogYaml);
+            writer.Flush();
+            stream.SetLength(stream.Position);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Log.LogDebug($"Could not refresh the stock Transmog.yml instructions: {error.Message}");
+        }
     }
 
     private static bool ApplyYaml(string yaml, bool fromSync)
@@ -331,6 +377,13 @@ public sealed partial class InventorySlotsPlugin
             Log.LogWarning($"Applied {source} InventorySlots YAML, but crafting cache refresh failed: {ex}");
         }
 
+        if (PredefinedGroupOrders.Count != snapshot.PredefinedGroupOrders.Count ||
+            PredefinedGroupOrders.Any(entry => !snapshot.PredefinedGroupOrders.TryGetValue(entry.Key, out var previous) ||
+                                               !entry.Value.SequenceEqual(previous)))
+        {
+            _equipmentFamilySortRanks = null;
+            MarkNativeTransmogReferenceDirty();
+        }
         InvalidateCraftingRecipeView();
 
         try
@@ -372,6 +425,7 @@ public sealed partial class InventorySlotsPlugin
             {
                 ResourceTierByToken[entry.Key] = entry.Value;
             }
+            InvalidateNativeTransmogCatalog();
         }
         catch (Exception ex)
         {

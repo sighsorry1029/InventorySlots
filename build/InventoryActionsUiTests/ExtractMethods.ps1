@@ -5,6 +5,7 @@ $parts.Add('using System; using System.Reflection; using HarmonyLib; using Unity
 $sources = @{
     'Ui.cs' = @('UpdateContainerActionButtons','AlignContainerActionButtonRows','LayoutButtonPair','LayoutContainerSortButton','GetInventorySortPanelPosition','OnSortButtonSideChanged','LayoutButtonRect','CopyRectTransformFrame','HideContainerActionButtons','CaptureRectTransformSnapshot','RestoreContainerActionButtonLayout','ReleaseContainerActionButtonLayout','SetButtonActive','SetButtonInteractable','GetRectWidth','GetRectHeight')
     'Favorites.cs' = @('GetUnpatchedFavoriteGridWidth','UpdateFavoriteBorders')
+    '../Shared/ItemRules/ItemRuleUi.cs' = @('ConfigureInventoryTrashTooltip','RefreshRuleTooltipVisibility','SetInventoryActionButtonBackground')
 }
 foreach ($file in $sources.Keys) {
     $source = [IO.File]::ReadAllText((Join-Path $root "InventoryActions/$file"))

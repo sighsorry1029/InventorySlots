@@ -242,6 +242,7 @@ public sealed partial class InventorySlotsPlugin
         if (player != null && !player.m_isLoading)
         {
             EnsureInventoryState(player, InventoryStateEnsureReason.PlayerSpawned);
+            RecordCarriedNativeAppearances(player);
             ScheduleEpicLootRespawnRuntimeReload(player);
         }
     }
@@ -250,6 +251,7 @@ public sealed partial class InventorySlotsPlugin
     {
         if (player == Player.m_localPlayer && !player.m_isLoading)
         {
+            RecordCarriedNativeAppearances(player);
             NotifyPathOfValheimanStorageChanged();
             InvalidateInventoryPlacementCaches();
             InvalidateCustomEquipmentProjectionCache();
@@ -717,6 +719,7 @@ public sealed partial class InventorySlotsPlugin
 
     internal static void OnInventoryGuiUpdateContainer(InventoryGui gui, Player player)
     {
+        UpdateNativeContainerAppearanceDiscovery(gui, player);
         if (gui == null || player == null || gui.m_playerGrid == null || !InventoryGui.IsVisible())
         {
             return;
@@ -770,6 +773,7 @@ public sealed partial class InventorySlotsPlugin
 
     internal static void OnInventoryGuiShow(bool wasAlreadyVisible = false)
     {
+        ResetNativeContainerAppearanceDiscovery();
         if (!wasAlreadyVisible) ClosePathOfValheimanCharacterUi();
         OnRealInventoryGuiShown();
 
@@ -782,6 +786,7 @@ public sealed partial class InventorySlotsPlugin
 
     internal static void OnInventoryGuiHide()
     {
+        ResetNativeContainerAppearanceDiscovery();
         SuspendPathOfValheimanCharacterUi();
         OnInventoryGuiHidden();
         StopInventoryPanelDrag();
@@ -807,6 +812,7 @@ public sealed partial class InventorySlotsPlugin
 
     internal static void OnInventoryGuiCloseContainer()
     {
+        ResetNativeContainerAppearanceDiscovery();
         RestoreContainerUiState();
     }
 

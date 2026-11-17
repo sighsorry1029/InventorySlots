@@ -87,7 +87,8 @@ with game/physics/UI boundary doubles. It checks framing across aspect ratios,
 tab/player/GUI/camera replacement and closing/focus/freefly states, modal and
 item-drag cancellation, left-only rotation, panel-drag isolation, button release, single input consumption per frame, exact outside-drop
 surface exemption, exact native hover-label exemption and HUD replacement,
-other UI hits, wall constraints and feature-local failures.
+other UI hits, wall constraints and feature-local failures. Wheel zoom checks cover direction, fractional and large deltas, bounds and near-plane clearance, stable framing at different zooms, shared UI wheel ownership, item-drop timing, simultaneous orbit/zoom and session reset.
+The movement checks follow WASD through the production remapping and the game's horizontal direction calculation. They cover front and side views, drag release, diagonal input, camera fallback, tab closing and vanilla input boundaries.
 Harmony private-field/out-parameter binding runs separately in
 `build/AppearanceCameraSmoke` against the original game DLLs on game Mono.
 

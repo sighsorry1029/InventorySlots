@@ -62,6 +62,8 @@ public sealed partial class InventorySlotsPlugin
     private sealed class CraftingGridRuntimeState
     {
         public RectTransform? RecipeGrid;
+        public readonly SortBoundaryLines SortBoundaries = new();
+        public readonly SortBoundaryLines FavoriteOutlines = new(favoriteOutlines: true);
         public bool RecipeGridDirty = true;
         public int RecipePage;
         public CraftingRecipeGridStamp RecipeGridStamp;
@@ -81,7 +83,7 @@ public sealed partial class InventorySlotsPlugin
     private sealed class CraftingQueueRuntimeState
     {
         public bool ContinuingQueue;
-        public int QueueTotal;
+        public bool TracksRemainingCount;
         public int QueueRemaining;
         public int QueueVariant;
         public int ProgressLabelCount;

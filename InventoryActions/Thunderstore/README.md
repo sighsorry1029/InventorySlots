@@ -28,12 +28,12 @@ Choose a target quantity for each item and whether to restore its remembered emp
 
 | Feature | What it does |
 | --- | --- |
-| Favorite slots | Protect selected slots and mark their items for restock; Quick Stack can store surplus above enabled targets. |
+| Favorite slots | Mark items for restock. Quick Stack keeps each favorite stack's target quantity. |
 | Sorting | Top up existing favorite stacks, then merge and sort eligible ordinary stacks. Favorite slots stay in place and never donate to one another. |
 | Nearby chest actions | Hold the normal Use key at a chest to quick stack; add the restock modifier to refill favorites. |
-| Restock targets | Set a quantity per favorite stack and choose Off, Existing, or Include empty for each item. |
+| Restock targets | Set a quantity per favorite stack and choose Off or Include empty for each item. |
 | Pickup exclusions | Turn automatic pickup off for an item without blocking manual pickup. |
-| Trash | Delete a held player-inventory item after confirmation. |
+| Trash | Delete the quantity held from a player-inventory slot. |
 
 ## Start here
 
@@ -49,21 +49,18 @@ These are the default keyboard and mouse controls. In-game hints follow your con
 | Restock favorites nearby | Look at a chest and **hold Left Alt + E**. |
 | Set a restock target | Pick up an item and drop it on **Restock**. The item stays in your inventory. |
 | Exclude an item from auto pickup | Drop it on **Exclude**. Uncheck its entry to allow pickup again without removing it. |
-| Delete an item | Drop it on **Trash**, then confirm. |
+| Delete an item | Drop it on **Trash**. Confirmation is on by default. Turn **Confirm Trash Deletion** off for immediate deletion. |
 
 **On a controller:** open the inventory, select a slot without picking up its item, and briefly click and release the **right stick** to open the Favorite/Sort menu. Move down from the last inventory row to reach Restock, Exclude, and Trash. See the [controller guide](https://github.com/sighsorry1029/InventorySlots/blob/main/docs/user/controller.md) for panel navigation and optional shortcuts.
 
 ## Restock, your way
 
-Each target accepts a **positive whole-number quantity** and one of three modes. Actual restocking is capped by the item's current maximum stack size, including changes from other mods:
+**Default Restock Percentage** sets the target for each occupied favorite stack without an item rule (50% of its maximum by default, rounded to the nearest item, minimum one). Hold **Alt+E** to fill up to the target. Hold **E** or use **Place stacks** to store the excess from eligible regular slots. For wood with a maximum stack of 50, the default keeps 25. Hotbar and supported special slots stay protected from Quick Stack.
 
 | Mode | Behavior |
 | --- | --- |
-| **Off** | Disable restocking for this item while keeping its target quantity. |
-| **Existing** | Refill favorite stacks that still contain the item. The default for new targets. |
-| **Include empty** | Also restore the item to its remembered empty favorite slots. Occupied slots are never replaced. |
-
-Quick Stack stores only surplus above an explicitly enabled target from eligible favorite stacks. With 150 Stone and a target of 100, it can store 50. Targets apply **per favorite stack**; Off or unlisted targets keep favorites fully protected. Hotbar and supported special slots remain excluded from Quick Stack.
+| **Off** | Skip restocking and keep the entire favorite stack during Quick Stack. The target quantity stays saved. |
+| **Include empty** | Use the item's fixed quantity as its target and refill empty favorites that last held it. A gray item icon marks these empty slots. |
 
 Favorites do **not** stop crafting, building, or other normal item consumption. Include empty helps restore a favorite slot after its stack runs out. **Restock Leave One Item**, enabled by default, keeps one item of each kind in each source chest so future quick stack can still recognize it.
 

@@ -102,7 +102,7 @@ public sealed partial class InventorySlotsPlugin
         _craftingRecipeScrollbar = existing != null ? existing.GetComponent<RectTransform>() : null;
         if (_craftingRecipeScrollbar == null)
         {
-            _craftingRecipeScrollbar = CreateCraftingRecipeScrollbar(gui);
+            _craftingRecipeScrollbar = CreateCraftingRecipeScrollbar(gui, gui.m_crafting, CraftingRecipeScrollbarName);
         }
 
         _craftingRecipeScrollbar.SetParent(gui.m_crafting, false);
@@ -110,19 +110,19 @@ public sealed partial class InventorySlotsPlugin
         return _craftingRecipeScrollbar;
     }
 
-    private static RectTransform CreateCraftingRecipeScrollbar(InventoryGui gui)
+    private static RectTransform CreateCraftingRecipeScrollbar(InventoryGui gui, RectTransform parent, string name)
     {
         RectTransform rect;
         if (gui.m_recipeListScroll != null && !IsUnityNull(gui.m_recipeListScroll))
         {
-            GameObject clone = UnityEngine.Object.Instantiate(gui.m_recipeListScroll.gameObject, gui.m_crafting, false);
-            clone.name = CraftingRecipeScrollbarName;
+            GameObject clone = UnityEngine.Object.Instantiate(gui.m_recipeListScroll.gameObject, parent, false);
+            clone.name = name;
             rect = clone.GetComponent<RectTransform>() ?? clone.AddComponent<RectTransform>();
         }
         else
         {
-            rect = new GameObject(CraftingRecipeScrollbarName, typeof(RectTransform), typeof(Image), typeof(Scrollbar)).GetComponent<RectTransform>();
-            rect.SetParent(gui.m_crafting, false);
+            rect = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Scrollbar)).GetComponent<RectTransform>();
+            rect.SetParent(parent, false);
             Image background = rect.GetComponent<Image>();
             background.sprite = GetSolidUiSprite();
             background.color = new Color(0.06f, 0.035f, 0.015f, 0.88f);
@@ -130,7 +130,8 @@ public sealed partial class InventorySlotsPlugin
         }
 
         Scrollbar scrollbar = rect.GetComponent<Scrollbar>() ?? rect.gameObject.AddComponent<Scrollbar>();
-        scrollbar.onValueChanged.RemoveAllListeners();
+        // A cloned control must also drop any serialized listeners on the source.
+        scrollbar.onValueChanged = new Scrollbar.ScrollEvent();
         scrollbar.direction = Scrollbar.Direction.BottomToTop;
 
         if (scrollbar.handleRect == null)

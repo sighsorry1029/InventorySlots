@@ -114,5 +114,8 @@ internal static class Program
         ZNet.instance = new ZNet { Server = true, Connected = true };
         Check(!Plugin.UsesVanillaContainerProtocol, "Single player uses local protocol");
         Console.WriteLine($"PASS: {_checks} {typeof(Plugin).Namespace} server policy checks");
+#if INVENTORY_SLOTS
+        AppearanceCommandAccessTests.Run();
+#endif
     }
 }

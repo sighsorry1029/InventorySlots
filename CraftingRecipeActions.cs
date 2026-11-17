@@ -42,6 +42,11 @@ public sealed partial class InventorySlotsPlugin
             return 1;
         }
 
+        if (MatchesTrackedCraftSelection(gui))
+        {
+            return Mathf.Max(1, CraftingQueue.ProgressLabelCount);
+        }
+
         if (IsVanillaMultiCraftModifierHeld())
         {
             return Mathf.Max(1, gui.m_multiCraftAmount);
@@ -205,7 +210,7 @@ public sealed partial class InventorySlotsPlugin
         if (IsInventoryClosingLayoutPending(gui) || IsPathOfValheimanAnvilActive(gui)) return false;
         if (!IsJewelcraftingSocketTabActive(gui))
         {
-            return true;
+            return GetCraftingTabAdapterState(gui).MatchesVanillaRecipeKind(gui.m_selectedRecipe.ItemData != null);
         }
 
         return TryRefreshSelectedJewelcraftingSocketRecipePair(gui) &&

@@ -16,6 +16,7 @@ public sealed partial class InventorySlotsPlugin
             BindConfigs();
             BindItemLinksConfig();
             BindItemRuleConfigs();
+            BindNativeTransmogConfig();
             if (!InitializePathOfValheimanStorage()) return;
             InitializePathOfValheimanActionGate();
             EnsureDefaultYamlFiles();
@@ -29,6 +30,12 @@ public sealed partial class InventorySlotsPlugin
 
             InitializeValheimPlusCompatibility();
             _harmony.PatchAll();
+            if (!IsDedicatedServer)
+            {
+                InitializeNativeAppearanceRendering();
+                RegisterAppearanceCommand();
+            }
+            InitializeCharacterAppearanceCamera(_harmony);
             InitializePathOfValheimanCompatibility();
             ApplyMyLittleUICraftingCompatibility();
             Config.Save();
@@ -41,9 +48,15 @@ public sealed partial class InventorySlotsPlugin
         Log.LogInfo($"{ModName} loaded.");
     }
 
+    private void Start()
+    {
+        if (_nativeHandAppearanceHarmony != null) InitializeCopiedSpearAppearance();
+    }
+
     private void Update()
     {
         ProcessYamlHotReload();
+        UpdateNativeTransmogReference();
         ApplySharedContainerConfigurationChange();
 
         if (IsDedicatedServer)
@@ -63,6 +76,8 @@ public sealed partial class InventorySlotsPlugin
         }
 
         Player? player = Player.m_localPlayer;
+        RetryPendingAppearanceAcquisition(player);
+        ProcessNativeTransmogConfigChange(player);
         UpdateContainerAreaTransfer(player!);
         if (IsUnityNull(player) || player!.m_isLoading)
         {
@@ -182,6 +197,9 @@ public sealed partial class InventorySlotsPlugin
 
     private void OnDestroy()
     {
+        ResetNativeContainerAppearanceDiscovery();
+        UnregisterAppearanceCommand();
+        ShutdownNativeAppearanceRendering();
         CraftingRecipeRowReuse.Clear();
         RestoreCraftingStationLevelLayout();
         _pov?.Unregister();

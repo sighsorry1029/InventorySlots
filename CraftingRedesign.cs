@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using HarmonyLib;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -104,7 +105,7 @@ public sealed partial class InventorySlotsPlugin
 
         bool viewChanged = UpdateCraftingRecipeView(gui);
         if (viewChanged) _craftingListRevealedSelection = int.MinValue;
-        EnsureSelectedCraftingRecipeVisible(gui);
+        EnsureSelectedCraftingRecipeVisible(gui, adapter);
         bool recipeWheelHandled = HandleCraftingRecipeWheelInput(gui, grid);
         if (!recipeWheelHandled)
         {
@@ -113,7 +114,7 @@ public sealed partial class InventorySlotsPlugin
 
         ClampCraftingRecipePage(gui);
         UpdateCraftingGridLayering(gui, grid);
-        LayoutCraftingRecipeGrid(gui, grid);
+        LayoutCraftingRecipeGrid(gui, grid, adapter);
         UpdateCraftingRecipeScrollbar(gui, grid);
         UpdateCraftingTooltipRecipeOverlay(gui);
         LayoutCraftingTabAdapterBottomControls(gui, grid, adapter);
@@ -168,6 +169,7 @@ public sealed partial class InventorySlotsPlugin
             _craftingPanelRootSnapshot = new RectTransformSnapshot(panel);
             _craftingPanelOriginalSizeDelta = panel.sizeDelta;
             originalSize = _craftingPanelOriginalSizeDelta;
+            RememberAppearancePanelBaseline(panel, originalSize.y);
             targetSize = new Vector2(originalSize.x, originalSize.y + extension);
             CraftingPanelResizeProtectedSnapshots.Clear();
             CaptureCraftingPanelResizeProtectedSnapshots(gui);
@@ -527,6 +529,33 @@ public sealed partial class InventorySlotsPlugin
         HideCraftingSocketWarning();
     }
 
+    private static readonly AccessTools.FieldRef<InventoryGui, Recipe> QueueCraftRecipe =
+        AccessTools.FieldRefAccess<InventoryGui, Recipe>("m_craftRecipe");
+    private static readonly AccessTools.FieldRef<InventoryGui, ItemDrop.ItemData> QueueCraftUpgradeItem =
+        AccessTools.FieldRefAccess<InventoryGui, ItemDrop.ItemData>("m_craftUpgradeItem");
+    private static readonly AccessTools.FieldRef<InventoryGui, int> QueueCraftVariant =
+        AccessTools.FieldRefAccess<InventoryGui, int>("m_craftVariant");
+
+    private static bool MatchesTrackedCraftSelection(InventoryGui gui) =>
+        CraftingQueue.TracksRemainingCount &&
+        gui.m_selectedRecipe.ItemData == null &&
+        gui.m_selectedRecipe.Recipe == CraftingQueue.ProgressLabelRecipe &&
+        CraftingFrameSelectedVariant(gui) == CraftingQueue.ProgressLabelVariant;
+
+    internal static void ObserveSuccessfulCraft(InventoryGui gui)
+    {
+        if (!MatchesTrackedCraftSelection(gui) || gui.m_craftTimer < 0f ||
+            QueueCraftRecipe(gui) != CraftingQueue.ProgressLabelRecipe || QueueCraftUpgradeItem(gui) != null ||
+            QueueCraftVariant(gui) != CraftingQueue.ProgressLabelVariant)
+        {
+            return;
+        }
+
+        // QueueRemaining counts unstarted singles. A native bulk craft completes in one operation.
+        CraftingQueue.ProgressLabelCount = CraftingQueue.QueueRemaining;
+        SetCraftingCount(Mathf.Max(1, CraftingQueue.ProgressLabelCount));
+    }
+
     internal static void PrepareCraftingQueue(InventoryGui gui)
     {
         if (CraftingQueue.ContinuingQueue)
@@ -535,13 +564,16 @@ public sealed partial class InventorySlotsPlugin
         }
 
         ClearCraftingQueue();
-        if (!ShouldShowCraftingPanelRedesign(gui) || gui.m_selectedRecipe.Recipe == null || gui.m_selectedRecipe.ItemData != null)
+        CraftingTabAdapterState adapter = GetCraftingTabAdapterState(gui);
+        if (!ShouldShowCraftingPanelRedesign(gui, adapter) || gui.m_selectedRecipe.Recipe == null || gui.m_selectedRecipe.ItemData != null)
         {
             return;
         }
 
         bool vanillaMultiCraft = IsVanillaMultiCraftModifierHeld();
         int count = vanillaMultiCraft ? Mathf.Max(1, gui.m_multiCraftAmount) : GetCraftingCount();
+        CraftingQueue.TracksRemainingCount = InventoryGuiCraftingQuantityCommitPatch.Ready &&
+                                            adapter.Kind == CraftingTabAdapterKind.Vanilla && !adapter.IsUpgradeTab;
         CaptureCraftingProgressLabelCount(gui, count);
         if (vanillaMultiCraft)
         {
@@ -554,16 +586,25 @@ public sealed partial class InventorySlotsPlugin
         }
 
         CraftingQueue.QueueRemaining = count - 1;
-        CraftingQueue.QueueTotal = count;
         CraftingQueue.QueueRecipe = gui.m_selectedRecipe.Recipe;
         CraftingQueue.QueueVariant = gui.m_selectedVariant;
     }
 
     internal static void ValidateCraftingQueueStarted(InventoryGui gui)
     {
-        if (!CraftingQueue.ContinuingQueue && CraftingQueue.QueueRemaining > 0 && gui.m_craftTimer < 0f)
+        if (CraftingQueue.ContinuingQueue) return;
+
+        if (gui.m_craftTimer < 0f)
         {
-            ClearCraftingQueue(clearProgressLabel: false);
+            ClearCraftingQueue();
+        }
+        else if (MatchesTrackedCraftSelection(gui) && gui.m_multiCrafting)
+        {
+            // Native also supports touch long-press, which is only resolved inside OnCraftPressed.
+            CraftingQueue.QueueRecipe = null;
+            CraftingQueue.QueueRemaining = 0;
+            CaptureCraftingProgressLabelCount(gui, gui.m_multiCraftAmount);
+            SetCraftingCount(CraftingQueue.ProgressLabelCount);
         }
     }
 
@@ -577,7 +618,8 @@ public sealed partial class InventorySlotsPlugin
         int originalMultiCraftAmount = gui.m_multiCraftAmount;
         try
         {
-            if (!CanContinueCraftingQueue(gui))
+            if ((CraftingQueue.TracksRemainingCount && CraftingQueue.ProgressLabelCount > CraftingQueue.QueueRemaining) ||
+                !CanContinueCraftingQueue(gui))
             {
                 ClearCraftingQueue();
                 return;
@@ -611,16 +653,12 @@ public sealed partial class InventorySlotsPlugin
         }
     }
 
-    internal static void ClearCraftingQueue(bool clearProgressLabel = true)
+    internal static void ClearCraftingQueue()
     {
-        CraftingQueue.QueueTotal = 0;
         CraftingQueue.QueueRemaining = 0;
         CraftingQueue.QueueRecipe = null;
         CraftingQueue.QueueVariant = 0;
-        if (clearProgressLabel)
-        {
-            ClearCraftingProgressLabelCount();
-        }
+        ClearCraftingProgressLabelCount();
     }
 
     private static void UpdateCraftingQueueLifecycle(InventoryGui gui)
@@ -646,7 +684,7 @@ public sealed partial class InventorySlotsPlugin
 
     private static void CaptureCraftingProgressLabelCount(InventoryGui gui, int count)
     {
-        if (count <= 1 || gui.m_selectedRecipe.Recipe == null || gui.m_selectedRecipe.ItemData != null)
+        if ((count <= 1 && !CraftingQueue.TracksRemainingCount) || gui.m_selectedRecipe.Recipe == null || gui.m_selectedRecipe.ItemData != null)
         {
             ClearCraftingProgressLabelCount();
             return;
@@ -659,6 +697,7 @@ public sealed partial class InventorySlotsPlugin
 
     private static void ClearCraftingProgressLabelCount()
     {
+        CraftingQueue.TracksRemainingCount = false;
         CraftingQueue.ProgressLabelCount = 0;
         CraftingQueue.ProgressLabelRecipe = null;
         CraftingQueue.ProgressLabelVariant = 0;
