@@ -10,10 +10,12 @@ namespace InventorySlots;
 
 public sealed partial class InventorySlotsPlugin
 {
-    private static void UpdateCraftingRequirementStrip(InventoryGui gui, Vector2 requirementPosition, List<Requirement> visibleRequirements)
+    private static void UpdateCraftingRequirementStrip(InventoryGui gui, Vector2 requirementPosition, List<int> visibleRequirements)
     {
         int quality = GetSelectedCraftingQuality(gui);
         int craftMultiplier = GetEffectiveCraftingCount(gui);
+        bool noCost = HasNoCraftCost();
+        var craftFrom = GetCraftFromRecipeRows(noCost);
         HideCraftingVanillaRequirementSlots(gui);
 
         int slotCount = Mathf.Max(CraftingVisibleRequirementSlots, CraftingRequirements.OwnedSlots.Count);
@@ -39,7 +41,7 @@ public sealed partial class InventorySlotsPlugin
 
             rect.gameObject.SetActive(true);
             SetTopLeftRectLayout(gui.m_crafting, rect, requirementPosition + new Vector2(i * CraftingRecipeGridCellSpace, 0f), new Vector2(CraftingRecipeGridCellSize, CraftingRecipeGridCellSize));
-            ConfigureCompactCraftingRequirement(gui, rect, visibleRequirements[i], quality, craftMultiplier);
+            ConfigureCompactCraftingRequirement(gui, rect, visibleRequirements[i], quality, craftMultiplier, noCost, craftFrom);
         }
     }
 
@@ -153,8 +155,10 @@ public sealed partial class InventorySlotsPlugin
         }
     }
 
-    private static void ConfigureCompactCraftingRequirement(InventoryGui gui, RectTransform rect, Requirement requirement, int quality, int craftMultiplier)
+    private static void ConfigureCompactCraftingRequirement(InventoryGui gui, RectTransform rect, int index, int quality, int craftMultiplier,
+        bool noCost, CraftFromRecipeRow? craftFrom)
     {
+        Requirement requirement = gui.m_selectedRecipe.Recipe.m_resources[index];
         CraftingRequirementUiMarker marker = GetCraftingRequirementUiMarker(rect);
         HideCraftingRequirementSlotBackground(marker);
         string layoutSignature = $"{CraftingRecipeGridCellSize:0.###}";
@@ -210,11 +214,11 @@ public sealed partial class InventorySlotsPlugin
             {
                 TMP_Text text = marker.AmountText;
                 int required = Mathf.Max(0, requirement.GetAmount(quality) * Mathf.Max(1, craftMultiplier));
-                int available = requirementKnown ? GetAvailableCraftingRequirementAmount(requirement, gui.m_selectedRecipe.Recipe) : 0;
-                bool noCost = HasNoCraftCost();
+                int available = GetDisplayedRequirementAmount(gui.m_selectedRecipe, index, quality, craftMultiplier, requirementKnown,
+                    craftFrom, ref required, out bool unselected);
                 bool availableEnough = requirementKnown && (noCost || available >= required);
                 string label = requirementKnown ? FormatCompactRequirementAmount(available, required) : GetVeiledRecipeUnknownRequirementText();
-                Color color = requirementKnown ? GetCompactRequirementAmountColor(availableEnough) : Color.white;
+                Color color = unselected ? Color.gray : requirementKnown ? GetCompactRequirementAmountColor(availableEnough) : Color.white;
                 string amountSignature = $"{label}|{color}";
                 if (!string.Equals(marker.AmountSignature, amountSignature, StringComparison.Ordinal) ||
                     !RequirementAmountTextMatches(text, label, color))
@@ -410,6 +414,54 @@ public sealed partial class InventorySlotsPlugin
                 state.Stamp = default;
             }
         }
+    }
+
+    private delegate bool CraftFromRecipeRow(Player player, Recipe recipe, ItemDrop.ItemData? upgrade,
+        int quality, int multiplier, int requirementIndex, out int available, out int needed, out bool unselectedAlternative);
+
+    private static readonly CompatApiRuntimeState<CraftFromRecipeRow> CraftFromRecipeRowRuntime = new();
+    private const string CraftFromRecipeRowWarning = "CraftFrom recipe display integration disabled";
+
+    private static CraftFromRecipeRow? GetCraftFromRecipeRows(bool noCost)
+    {
+        if (noCost || !TryGetCompatApi(NativeCraftFromGuid, "CraftFrom recipe display", CraftFromRecipeRowRuntime,
+                BindCraftFromRecipeRow, CraftFromRecipeRowWarning, out var provider)) return null;
+        return GetCraftingTabAdapterState(InventoryGui.instance).Kind == CraftingTabAdapterKind.Vanilla ? provider : null;
+    }
+
+    private static bool BindCraftFromRecipeRow(System.Reflection.Assembly assembly, out CraftFromRecipeRow? provider, out string detail)
+    {
+        provider = BindCraftFromMethod<CraftFromRecipeRow>(assembly.GetType("CraftFrom.API", true)!, "TryGetRecipeRequirement");
+        detail = string.Empty;
+        return true;
+    }
+
+    private static int GetDisplayedRequirementAmount(InventoryGui.RecipeDataPair pair, int index, int quality, int multiplier,
+        bool known, CraftFromRecipeRow? provider, ref int required, out bool unselected)
+    {
+        unselected = false;
+        if (!known) return 0;
+        Player? player = Player.m_localPlayer;
+        if (provider != null && player != null)
+        {
+            try
+            {
+                if (provider(player, pair.Recipe, pair.ItemData, quality, multiplier, index, out int available,
+                        out int needed, out bool alternative))
+                {
+                    required = needed;
+                    unselected = alternative;
+                    return available;
+                }
+            }
+            catch (Exception error)
+            {
+                CraftFromRecipeRowRuntime.Api = null;
+                if (!CraftFromRecipeRowRuntime.ReflectionFailed)
+                    MarkCompatReflectionFailed(CraftFromRecipeRowRuntime, error.GetBaseException().Message, CraftFromRecipeRowWarning);
+            }
+        }
+        return GetAvailableCraftingRequirementAmount(pair.Recipe.m_resources[index], pair.Recipe);
     }
 
     private static int GetAvailableCraftingRequirementAmount(Requirement requirement, Recipe? recipe)

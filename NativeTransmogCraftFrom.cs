@@ -18,6 +18,17 @@ public sealed partial class InventorySlotsPlugin
         return api;
     }
 
+    private static T BindCraftFromMethod<T>(Type api, string name) where T : Delegate
+    {
+        var signature = typeof(T).GetMethod("Invoke")!;
+        var arguments = signature.GetParameters().Select(p => p.ParameterType).ToArray();
+        var method = api.GetMethod(name, BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly,
+            null, arguments, null);
+        if (method == null || method.ReturnType != signature.ReturnType)
+            throw new MissingMethodException(api.FullName, name);
+        return (T)Delegate.CreateDelegate(typeof(T), method);
+    }
+
     private sealed class NativeCraftFromMaterials
     {
         private delegate int CountUnits(Player player, string[] names, int[] amounts, int maximum,
@@ -33,14 +44,14 @@ public sealed partial class InventorySlotsPlugin
         private NativeCraftFromMaterials(Type api, Func<int> contract)
         {
             _contract = contract;
-            _count = Bind<CountUnits>(api, "GetAvailableMaterialUnits");
-            _request = Bind<RequestUnits>(api, "RequestMaterialUse");
+            _count = BindCraftFromMethod<CountUnits>(api, "GetAvailableMaterialUnits");
+            _request = BindCraftFromMethod<RequestUnits>(api, "RequestMaterialUse");
         }
 
         internal static bool TryCreate(Assembly assembly, out NativeCraftFromMaterials? result, out string detail)
         {
             var api = assembly.GetType("CraftFrom.API", true)!;
-            var contract = Bind<Func<int>>(api, "get_MaterialContractVersion");
+            var contract = BindCraftFromMethod<Func<int>>(api, "get_MaterialContractVersion");
             if (contract() != 1)
             {
                 result = null;
@@ -50,17 +61,6 @@ public sealed partial class InventorySlotsPlugin
             result = new NativeCraftFromMaterials(api, contract);
             detail = string.Empty;
             return true;
-        }
-
-        private static T Bind<T>(Type api, string name) where T : Delegate
-        {
-            var signature = typeof(T).GetMethod("Invoke")!;
-            var arguments = signature.GetParameters().Select(p => p.ParameterType).ToArray();
-            var method = api.GetMethod(name, BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly,
-                null, arguments, null);
-            if (method == null || method.ReturnType != signature.ReturnType)
-                throw new MissingMethodException(api.FullName, name);
-            return (T)Delegate.CreateDelegate(typeof(T), method);
         }
 
         internal int Count(Player player, ItemData? target, string prefab, int required, out bool atLeast)

@@ -27,7 +27,9 @@ internal static class CraftingTooltipMaterialTests
             "GetCraftingTooltipRecipeGridHeight", "GetCraftingTooltipRecipeRowSignature", "ConfigureCraftingTooltipRecipeRow",
             "EnsureCraftingTooltipRecipeSlot", "HideUnusedCraftingTooltipRecipeSlots",
             "LayoutCraftingHoverTooltipPanel", "GetCraftingHoverTooltipLayoutSignature") +
-            Production("CraftingBottomControls.cs", "GetVisibleCraftingRequirements", "GetRequirementPageStart", "IsCraftingRequirementActiveForStation") +
+            Production("CraftingRequirementStrip.cs", "GetDisplayedRequirementAmount") +
+            Production("CraftingTooltipRecipeRows.cs", "GetCraftFromTooltipMultiplier") +
+            Production("CraftingBottomControls.cs", "GetVisibleCraftingRequirementIndices", "GetRequirementPageStart", "IsCraftingRequirementActiveForStation") +
             Production("PinnedTooltipCrafting.cs", "ShouldScrollPinnedCraftingFooter", "UpdatePinnedCraftingRecipeGrid");
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
             .Select(path => MetadataReference.CreateFromFile(path));
@@ -52,6 +54,15 @@ public static class Host
 {
     /* PRODUCTION */
     private static bool Salvage, Masked, NoCost;
+    private delegate bool CraftFromRecipeRow(Player player, Recipe recipe, ItemData upgrade, int quality, int multiplier, int index,
+        out int available, out int required, out bool alternative);
+    private static CraftFromRecipeRow Rows;
+    private static CraftFromRecipeRow GetCraftFromRecipeRows(bool noCost) => noCost ? null : Rows;
+    private static int GetEffectiveCraftingCount(InventoryGui gui) => 3;
+    private class RowState { public object Api; public bool ReflectionFailed; }
+    private static readonly RowState CraftFromRecipeRowRuntime = new();
+    private const string CraftFromRecipeRowWarning = "test";
+    private static void MarkCompatReflectionFailed(RowState state, string detail, string prefix) => throw new Exception(detail);
     private static bool IsPathOfValheimanSalvageTab(InventoryGui gui) => Salvage;
     private static bool IsJewelcraftingSocketTabActive(InventoryGui gui) => false;
     private static bool ShouldHideJewelcraftingSocketRequirements(InventoryGui.RecipeDataPair pair) => false;
@@ -88,7 +99,7 @@ public static class Host
     private static string GetCraftingStationDisplayName(CraftingStation station) => station.m_name;
     private static class CraftingRequirements
     {
-        public static readonly List<Requirement> VisibleRequirements = new(), VisibleRequirementCandidates = new();
+        public static readonly List<int> VisibleRequirementIndices = new();
     }
     private static RectTransform EnsureCraftingTooltipRecipeRow(RectTransform owner) => owner;
     private static void ConfigureCraftingTooltipRecipeSlot(RectTransform row, int index, object icon, string amount,
@@ -98,6 +109,7 @@ public static class Host
         slot.gameObject.SetActive(true);
         slot.Label = tooltipTopic;
         slot.Amount = amount;
+        slot.DimAmount = amountColor == Color.gray;
     }
     private static void ConfigurePathOfValheimanReturnRow(RectTransform row, InventoryGui.RecipeDataPair pair,
         float slotSize, float gap, bool tooltips)
@@ -147,8 +159,40 @@ public static class Host
         for (int tick = 0; tick < 4; tick++)
         {
             Time.fixedTime = tick;
-            Expect(GetVisibleCraftingRequirements(gui).SequenceEqual(materials.Skip((tick % 3) * 4).Take(4)), "Footer page at " + tick);
+            Expect(GetVisibleCraftingRequirementIndices(gui).Select(i => recipe.m_resources[i]).SequenceEqual(materials.Skip((tick % 3) * 4).Take(4)), "Footer page at " + tick);
         }
+        bool alternative = true;
+        int quoted = 0;
+        var quotedPair = pair;
+        int expectedMultiplier = 3;
+        Rows = (Player player, Recipe queried, ItemData upgrade, int quality, int multiplier, int index,
+            out int available, out int required, out bool other) =>
+        {
+            Expect(queried == quotedPair.Recipe && upgrade == quotedPair.ItemData &&
+                quality == (upgrade?.m_quality + 1 ?? 1) && multiplier == expectedMultiplier, "Exact recipe price context");
+            if (Masked && queried.m_resources[index].m_resItem.name == "fish9") throw new Exception("Masked row queried");
+            available = 0; required = 4 * multiplier; other = alternative;
+            if (index != Array.IndexOf(queried.m_resources, materials[8])) return false;
+            quoted++;
+            return true;
+        };
+        string alt = GetCraftingTooltipRecipeRowSignature(pair, out _);
+        ConfigureCraftingTooltipRecipeRow(row, pair, default, 20f, 3f);
+        var quotedCell = row.Children.Single(c => c.Label == "fish9");
+        Expect(quoted == 2 && quotedCell.Amount == "0/12" && quotedCell.DimAmount, "Quoted zero, batch and alternative colour survive row filtering");
+        alternative = false;
+        Expect(alt != GetCraftingTooltipRecipeRowSignature(pair, out _), "Alternative changes invalidate the same-count tooltip");
+        Masked = true;
+        GetCraftingTooltipRecipeRowSignature(pair, out _);
+        ConfigureCraftingTooltipRecipeRow(row, pair, default, 20f, 3f);
+        Masked = false;
+        quotedPair = new InventoryGui.RecipeDataPair { Recipe = recipe, ItemData = new ItemData { m_quality = 2 } };
+        expectedMultiplier = 1;
+        ConfigureCraftingTooltipRecipeRow(row, quotedPair, default, 20f, 3f);
+        Expect(row.Children.Single(c => c.Label == "fish9").Amount == "0/4", "Pinned upgrade prices its own target");
+        Rows = null;
+        recipe.m_resources = new[] { materials[0], null, materials[0] };
+        Expect(GetVisibleCraftingRequirementIndices(gui).SequenceEqual(new[] { 0, 2 }), "Repeated requirements retain original row indices");
         recipe.m_resources = materials.Take(1).ToArray();
         ConfigureCraftingTooltipRecipeRow(row, pair, default, 20f, 3f);
         Expect(row.Children.Count(c => c.gameObject.activeSelf) == 5 && row.sizeDelta.y == 20, "Reused grid clears wrapped slots");
@@ -217,7 +261,7 @@ public static class Time { public static float fixedTime; }
 public record struct Vector2(float x, float y) { public static Vector2 zero => default; }
 public record struct Vector3 { public static Vector3 one => default; }
 public record struct Quaternion { public static Quaternion identity => default; }
-public record struct Color { public static Color black => default; public static Color white => default; }
+public record struct Color(int Value) { public static Color black => new(0); public static Color white => new(1); public static Color gray => new(2); }
 public class Image { }
 public class PinnedTooltipPanelUiCache { public RectTransform CraftingFooter = new(); public float CraftingRecipeGridHeight; public string CraftingRecipeSignature; }
 public class GameObject
@@ -229,7 +273,7 @@ public class GameObject
 }
 public class RectTransform
 {
-    public string name, Label, Amount; public GameObject gameObject = new();
+    public bool DimAmount; public string name, Label, Amount; public GameObject gameObject = new();
     public enum Axis { Horizontal, Vertical }
     public void SetSizeWithCurrentAnchors(Axis axis, float size) { }
     public RectTransform parent;

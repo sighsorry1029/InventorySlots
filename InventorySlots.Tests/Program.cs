@@ -897,7 +897,7 @@ internal static class Tests
         string tooltipRows = File.ReadAllText(Path.Combine(repositoryRoot, "CraftingTooltipRecipeRows.cs"));
         string visibility = ReadSourceSection(
             bottomControls,
-            "private static List<Requirement> GetVisibleCraftingRequirements(",
+            "private static List<int> GetVisibleCraftingRequirementIndices(",
             "private static bool IsCraftingRequirementActiveForStation(");
         string policy = ReadSourceSection(
             bottomControls,

@@ -38,7 +38,7 @@ public sealed partial class InventorySlotsPlugin
         Vector2 requiredStationPosition = GetCraftingGridCellPosition(grid, 7, CraftingBottomControlRow) + offset;
         RectTransform? countRect = jewelcraftingSocketTab ? null : EnsureCraftingCountInput(gui);
         RectTransform? upgradeProgressionRect = jewelcraftingSocketTab ? null : EnsureCraftingUpgradeProgression(gui);
-        List<Requirement> visibleRequirements = GetVisibleCraftingRequirements(gui);
+        List<int> visibleRequirements = GetVisibleCraftingRequirementIndices(gui);
         string layoutSignature = GetCraftingBottomControlsLayoutSignature(gui, grid, countRect, upgradeProgressionRect, visibleRequirements.Count);
         bool updateLayout = CraftingController.NeedsBottomControlsLayout(layoutSignature);
 
@@ -178,26 +178,27 @@ public sealed partial class InventorySlotsPlugin
         return $"{gui.m_crafting.GetInstanceID()}|{grid.GetInstanceID()}|{grid.anchoredPosition.x:0.###}|{grid.anchoredPosition.y:0.###}|{GetUnityObjectId(gui.m_craftButton)}|{GetUnityObjectId(gui.m_craftProgressPanel as UnityEngine.Object)}|{GetUnityObjectId(countRect)}|{GetUnityObjectId(upgradeProgressionRect)}|{GetUnityObjectId(gui.m_minStationLevelIcon)}|{GetUnityObjectId(gui.m_minStationLevelText)}|{visibleRequirementCount}|ownedReq={CraftingRequirements.OwnedSlots.Count}|{CraftingRecipeGridCellSize:0.###}|{CraftingRecipeGridCellSpace:0.###}|socket={IsJewelcraftingSocketTabActive(gui)}";
     }
 
-    private static List<Requirement> GetVisibleCraftingRequirements(InventoryGui gui)
+    private static List<int> GetVisibleCraftingRequirementIndices(InventoryGui gui)
     {
-        CraftingRequirements.VisibleRequirements.Clear();
-        CraftingRequirements.VisibleRequirementCandidates.Clear();
+        var indices = CraftingRequirements.VisibleRequirementIndices;
+        indices.Clear();
         Recipe? recipe = gui.m_selectedRecipe.Recipe;
         int quality = GetSelectedCraftingQuality(gui);
         if (recipe == null || recipe.m_resources == null)
         {
-            return CraftingRequirements.VisibleRequirements;
+            return indices;
         }
 
         if (IsJewelcraftingSocketTabActive(gui) && ShouldHideJewelcraftingSocketRequirements(gui.m_selectedRecipe))
         {
-            return CraftingRequirements.VisibleRequirements;
+            return indices;
         }
 
         Player? player = Player.m_localPlayer;
         CraftingStation? currentStation = player != null ? player.GetCurrentCraftingStation() : null;
-        foreach (Requirement requirement in recipe.m_resources)
+        for (int i = 0; i < recipe.m_resources.Length; i++)
         {
+            Requirement requirement = recipe.m_resources[i];
             if (requirement == null ||
                 requirement.m_resItem == null ||
                 requirement.GetAmount(quality) <= 0 ||
@@ -214,17 +215,15 @@ public sealed partial class InventorySlotsPlugin
                 continue;
             }
 
-            CraftingRequirements.VisibleRequirementCandidates.Add(requirement);
+            indices.Add(i);
         }
 
-        int startIndex = GetRequirementPageStart(CraftingRequirements.VisibleRequirementCandidates.Count);
+        int startIndex = GetRequirementPageStart(indices.Count);
+        if (startIndex > 0) indices.RemoveRange(0, startIndex);
+        if (indices.Count > CraftingVisibleRequirementSlots)
+            indices.RemoveRange(CraftingVisibleRequirementSlots, indices.Count - CraftingVisibleRequirementSlots);
 
-        for (int i = startIndex; i < CraftingRequirements.VisibleRequirementCandidates.Count && CraftingRequirements.VisibleRequirements.Count < CraftingVisibleRequirementSlots; i++)
-        {
-            CraftingRequirements.VisibleRequirements.Add(CraftingRequirements.VisibleRequirementCandidates[i]);
-        }
-
-        return CraftingRequirements.VisibleRequirements;
+        return indices;
     }
 
     private static int GetRequirementPageStart(int count)

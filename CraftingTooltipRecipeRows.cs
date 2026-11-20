@@ -656,6 +656,13 @@ public sealed partial class InventorySlotsPlugin
 
     private const int CraftingTooltipMaterialColumns = CraftingTooltipRecipeSlotCount - 1;
 
+    private static int GetCraftFromTooltipMultiplier(InventoryGui.RecipeDataPair pair, CraftFromRecipeRow? provider)
+    {
+        var gui = InventoryGui.instance;
+        return provider != null && gui != null && gui.m_selectedRecipe.Recipe == pair.Recipe &&
+               ReferenceEquals(gui.m_selectedRecipe.ItemData, pair.ItemData) ? GetEffectiveCraftingCount(gui) : 1;
+    }
+
     private static string GetCraftingTooltipRecipeRowSignature(InventoryGui.RecipeDataPair pair, out int rowCount)
     {
         if (IsPathOfValheimanSalvageTab(InventoryGui.instance) && pair.ItemData != null)
@@ -668,6 +675,8 @@ public sealed partial class InventorySlotsPlugin
         int quality = pair.ItemData == null ? 1 : pair.ItemData.m_quality + 1;
         bool veiledMasked = IsVeiledRecipeMasked(pair);
         bool noCost = HasNoCraftCost();
+        var craftFrom = GetCraftFromRecipeRows(noCost);
+        int multiplier = GetCraftFromTooltipMultiplier(pair, craftFrom);
         StringBuilder builder = new();
         builder.Append(GetCraftingHoverTooltipContentKey(pair)).Append('|').Append(noCost);
         CraftingStation? currentStation = Player.m_localPlayer != null ? Player.m_localPlayer.GetCurrentCraftingStation() : null;
@@ -675,8 +684,9 @@ public sealed partial class InventorySlotsPlugin
         int materialCount = 0;
         if (recipe?.m_resources != null)
         {
-            foreach (Requirement requirement in recipe.m_resources)
+            for (int i = 0; i < recipe.m_resources.Length; i++)
             {
+                Requirement requirement = recipe.m_resources[i];
                 int required = GetCraftingTooltipRequirementAmount(requirement, quality, currentStation);
                 if (required <= 0)
                 {
@@ -690,9 +700,9 @@ public sealed partial class InventorySlotsPlugin
                     continue;
                 }
 
+                int available = GetDisplayedRequirementAmount(pair, i, quality, multiplier, true, craftFrom, ref required, out bool unselected);
                 builder.Append('|').Append(requirement.m_resItem.name)
-                    .Append(':').Append(GetAvailableCraftingRequirementAmount(requirement, recipe))
-                    .Append('/').Append(required);
+                    .Append(':').Append(available).Append('/').Append(required).Append(':').Append(unselected);
             }
         }
 
@@ -822,10 +832,14 @@ public sealed partial class InventorySlotsPlugin
         int quality = pair.ItemData == null ? 1 : pair.ItemData.m_quality + 1;
         bool veiledMasked = IsVeiledRecipeMasked(pair);
         bool noCost = HasNoCraftCost();
+        var craftFrom = GetCraftFromRecipeRows(noCost);
+        int multiplier = GetCraftFromTooltipMultiplier(pair, craftFrom);
         CraftingStation? currentStation = Player.m_localPlayer != null ? Player.m_localPlayer.GetCurrentCraftingStation() : null;
         int materialCount = 0;
-        foreach (Requirement requirement in recipe?.m_resources ?? Array.Empty<Requirement>())
+        var resources = recipe?.m_resources ?? Array.Empty<Requirement>();
+        for (int i = 0; i < resources.Length; i++)
         {
+            Requirement requirement = resources[i];
             int required = GetCraftingTooltipRequirementAmount(requirement, quality, currentStation);
             if (required <= 0) continue;
 
@@ -833,7 +847,7 @@ public sealed partial class InventorySlotsPlugin
             int slot = materialCount < CraftingTooltipMaterialColumns ? materialCount : materialCount + 1;
             materialCount++;
             bool requirementKnown = !veiledMasked || IsVeiledRecipeRequirementKnown(requirement);
-            int available = requirementKnown ? GetAvailableCraftingRequirementAmount(requirement, recipe) : 0;
+            int available = GetDisplayedRequirementAmount(pair, i, quality, multiplier, requirementKnown, craftFrom, ref required, out bool unselected);
             string requirementName = requirementKnown ? GetRequirementDisplayName(requirement) : GetVeiledRecipeUnknownNameText();
             ConfigureCraftingTooltipRecipeSlot(
                 row,
@@ -845,7 +859,7 @@ public sealed partial class InventorySlotsPlugin
                 requirementName,
                 enableSlotTooltips,
                 requirementKnown ? null : Color.black,
-                requirementKnown ? null : Color.white);
+                unselected ? Color.gray : requirementKnown ? null : Color.white);
         }
 
         for (int i = materialCount; i < CraftingTooltipMaterialColumns; i++)

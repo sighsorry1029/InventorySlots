@@ -34,8 +34,7 @@ public sealed partial class InventorySlotsPlugin
     private sealed class CraftingRequirementRuntimeState
     {
         public readonly Dictionary<string, CraftingRequirementAvailabilityCacheEntry> AvailabilityCache = new(StringComparer.OrdinalIgnoreCase);
-        public readonly List<Piece.Requirement> VisibleRequirements = new();
-        public readonly List<Piece.Requirement> VisibleRequirementCandidates = new();
+        public readonly List<int> VisibleRequirementIndices = new();
         public readonly List<RectTransform?> OwnedSlots = new();
         public int AvailabilityVersion;
     }
