@@ -20,7 +20,7 @@ internal static class CraftingQueueTests
             .Replace("/* METHODS */", Methods("CraftingRedesign.cs", "PrepareCraftingQueue", "ValidateCraftingQueueStarted",
                     "TryContinueCraftingQueue", "ClearCraftingQueue", "CaptureCraftingProgressLabelCount", "ClearCraftingProgressLabelCount",
                     "UpdateCraftingQueueLifecycle", "UpdateCraftingProgressLabelLifecycle", "MatchesTrackedCraftSelection", "ObserveSuccessfulCraft") +
-                Methods("CraftingRecipeActions.cs", "CanContinueCraftingQueue", "BeginCraftingInventoryLimitNotice", "EndCraftingInventoryLimitNotice",
+                Methods("CraftingRecipeActions.cs", "CanContinueCraftingQueue", "IsCraftFromPaymentPending", "BeginCraftingInventoryLimitNotice", "EndCraftingInventoryLimitNotice",
                     "SetCraftingCount", "GetCraftingCount", "ParseCraftingCount", "GetEffectiveCraftingCount") +
                 Methods("CraftingBottomControls.cs", "TryGetCraftingProgressLabelCount"));
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
@@ -47,7 +47,15 @@ public static class QueueHost
     private static readonly TestLog Log = new();
     private static readonly CountInput _craftingCountInput = new();
     private const int CraftingQueueMaxCount = 999;
-    private static bool ModifierHeld;
+    private static bool ModifierHeld, ProviderActive, ProviderWaiting;
+    private static int ProviderOutput, ProviderCalls;
+    private static bool TryGetCraftFromQueueOutput(InventoryGui gui, out int output, out bool awaiting)
+    {
+        ProviderCalls++;
+        output = ProviderOutput;
+        awaiting = ProviderActive && ProviderWaiting;
+        return ProviderActive;
+    }
     private static bool IsVanillaMultiCraftModifierHeld() => ModifierHeld;
     private static int CraftingFrameSelectedVariant(InventoryGui gui) => gui.m_selectedVariant;
     private static Recipe? QueueCraftRecipe(InventoryGui gui) => gui.m_craftRecipe;
@@ -66,6 +74,8 @@ public static class QueueHost
     {
         Player.m_localPlayer = new Player();
         ZoneSystem.instance = new ZoneSystem();
+        ProviderActive = ProviderWaiting = false;
+        ProviderCalls = 0;
         Log.Messages.Clear();
         var recipe = new Recipe { m_requireOnlyOneIngredient = single };
         CraftingQueue = new CraftingQueueRuntimeState { QueueRecipe = recipe, QueueRemaining = 65,
@@ -240,7 +250,63 @@ public static class QueueHost
         TryContinueCraftingQueue(reentrant);
         Expect(reentrant.Starts == 1 && CraftingQueue.QueueRemaining == 64, "Reentrant start callbacks must not consume two queue entries");
         CheckRemainingCount();
+        CheckCraftFromQueue();
         Console.WriteLine($"Crafting queue: {Checks} checks passed (production methods; managed boundary doubles, no game execution).");
+    }
+    private static void CheckCraftFromQueue()
+    {
+        var gui = BeginRequest(2);
+        gui.m_selectedRecipe.Recipe.m_requireOnlyOneIngredient = true;
+        Player.m_localPlayer.InventoryItems = 0;
+        ProviderActive = ProviderWaiting = true;
+        ProviderOutput = 5;
+        StartRequest(gui);
+        gui.m_craftTimer = -1;
+        for (int frame = 0; frame < 3; frame++)
+        {
+            UpdateCraftingQueueLifecycle(gui);
+            TryContinueCraftingQueue(gui);
+        }
+        Expect(gui.Starts == 1 && GetCraftingCount() == 2 && CraftingQueue.QueueRemaining == 1,
+            "Waiting for chest ownership does not spend the editable quantity or start another craft");
+        ObserveSuccessfulCraft(gui);
+        ProviderWaiting = false;
+        UpdateCraftingQueueLifecycle(gui);
+        TryContinueCraftingQueue(gui);
+        Expect(gui.Starts == 2 && GetCraftingCount() == 1 && Player.m_localPlayer.Inventory.LastAmount == 5 &&
+            Player.m_localPlayer.RequirementCalls == 0 && gui.m_selectedRecipe.Recipe.AmountCalls == 0,
+            "Only confirmed delayed output resumes, using CraftFrom exact result for capacity");
+        gui.m_craftTimer = -1;
+        ProviderWaiting = true;
+        UpdateCraftingQueueLifecycle(gui);
+        Expect(CraftingQueue.ProgressLabelRecipe != null, "Final pending output retains its selection");
+        ObserveSuccessfulCraft(gui);
+        ProviderWaiting = false;
+        UpdateCraftingQueueLifecycle(gui);
+        Expect(CraftingQueue.QueueRecipe == null && GetCraftingCount() == 1, "Last deferred result clears tracking");
+
+        gui = BeginRequest(3);
+        ProviderActive = ProviderWaiting = true;
+        StartRequest(gui);
+        gui.m_craftTimer = -1;
+        TryContinueCraftingQueue(gui);
+        ProviderWaiting = false;
+        ProviderOutput = 5;  // The recipe is affordable again, but the previous attempt never produced anything.
+        TryContinueCraftingQueue(gui);
+        Expect(gui.Starts == 1 && GetCraftingCount() == 3 && CraftingQueue.QueueRecipe == null,
+            "Denied payment stops a still-affordable queue without losing the requested quantity");
+
+        int stoppedCalls = ProviderCalls;
+        for (int frame = 0; frame < 3; frame++) TryContinueCraftingQueue(gui);
+        Expect(ProviderCalls == stoppedCalls, "A denied queue stops polling the provider");
+
+        gui = BeginRequest(3);
+        ProviderActive = true;
+        ProviderOutput = 0;
+        StartRequest(gui);
+        FinishOne(gui);
+        Expect(gui.Starts == 1 && GetCraftingCount() == 2 && Player.m_localPlayer.RequirementCalls == 0,
+            "Authoritative shortage stops with the unmade quantity and no fallback");
     }
     private static void CheckRemainingCount()
     {

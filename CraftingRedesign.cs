@@ -544,9 +544,10 @@ public sealed partial class InventorySlotsPlugin
 
     internal static void ObserveSuccessfulCraft(InventoryGui gui)
     {
-        if (!MatchesTrackedCraftSelection(gui) || gui.m_craftTimer < 0f ||
+        if (!MatchesTrackedCraftSelection(gui) ||
             QueueCraftRecipe(gui) != CraftingQueue.ProgressLabelRecipe || QueueCraftUpgradeItem(gui) != null ||
-            QueueCraftVariant(gui) != CraftingQueue.ProgressLabelVariant)
+            QueueCraftVariant(gui) != CraftingQueue.ProgressLabelVariant ||
+            (gui.m_craftTimer < 0f && !IsCraftFromPaymentPending(gui)))
         {
             return;
         }
@@ -618,10 +619,9 @@ public sealed partial class InventorySlotsPlugin
         int originalMultiCraftAmount = gui.m_multiCraftAmount;
         try
         {
-            if ((CraftingQueue.TracksRemainingCount && CraftingQueue.ProgressLabelCount > CraftingQueue.QueueRemaining) ||
-                !CanContinueCraftingQueue(gui))
+            if (!CanContinueCraftingQueue(gui, out bool awaiting))
             {
-                ClearCraftingQueue();
+                if (!awaiting) ClearCraftingQueue();
                 return;
             }
 
@@ -663,6 +663,9 @@ public sealed partial class InventorySlotsPlugin
 
     private static void UpdateCraftingQueueLifecycle(InventoryGui gui)
     {
+        // A final remote payment can outlive the timer, even with no more singles waiting to start.
+        if (gui.m_craftTimer < 0f && CraftingQueue.QueueRemaining <= 0 && CraftingQueue.ProgressLabelCount > 0 &&
+            MatchesTrackedCraftSelection(gui) && IsCraftFromPaymentPending(gui)) return;
         UpdateCraftingProgressLabelLifecycle(gui);
         if (CraftingQueue.QueueRecipe == null)
         {

@@ -82,8 +82,44 @@ public sealed partial class InventorySlotsPlugin
         _craftingCountInput.SetTextWithoutNotify(Mathf.Clamp(count, 1, CraftingQueueMaxCount).ToString());
     }
 
-    private static bool CanContinueCraftingQueue(InventoryGui gui)
+    private delegate bool CraftFromQueueOutput(Player player, Recipe recipe, out int output, out bool awaitingPayment);
+    private static readonly CompatApiRuntimeState<CraftFromQueueOutput> CraftFromQueueRuntime = new();
+    private const string CraftFromQueueWarning = "CraftFrom repeat crafting preview unavailable";
+
+    private static bool BindCraftFromQueueOutput(System.Reflection.Assembly assembly, out CraftFromQueueOutput? api, out string detail)
     {
+        api = BindCraftFromMethod<CraftFromQueueOutput>(assembly.GetType("CraftFrom.API", true)!, "TryGetQueuedCraftOutput");
+        detail = string.Empty;
+        return true;
+    }
+
+    private static bool TryGetCraftFromQueueOutput(InventoryGui gui, out int output, out bool awaiting)
+    {
+        output = 0;
+        awaiting = false;
+        if (!TryGetCompatApi(NativeCraftFromGuid, "CraftFrom repeat crafting", CraftFromQueueRuntime, BindCraftFromQueueOutput,
+                CraftFromQueueWarning, out var api) || gui.m_selectedRecipe.ItemData != null ||
+            GetCraftingTabAdapterState(gui).Kind != CraftingTabAdapterKind.Vanilla) return false;
+        try
+        {
+            return api!(Player.m_localPlayer, gui.m_selectedRecipe.Recipe, out output, out awaiting);
+        }
+        catch (Exception error)
+        {
+            CraftFromQueueRuntime.Api = null;
+            MarkCompatReflectionFailed(CraftFromQueueRuntime, error.GetBaseException().Message, CraftFromQueueWarning);
+            output = 0;
+            awaiting = false;
+            return true;
+        }
+    }
+
+    private static bool IsCraftFromPaymentPending(InventoryGui gui) =>
+        TryGetCraftFromQueueOutput(gui, out _, out bool awaiting) && awaiting;
+
+    private static bool CanContinueCraftingQueue(InventoryGui gui, out bool awaiting)
+    {
+        awaiting = false;
         Player? player = Player.m_localPlayer;
         Recipe? recipe = gui.m_selectedRecipe.Recipe;
         if (player == null || recipe == null || CraftingQueue.QueueRecipe == null || recipe != CraftingQueue.QueueRecipe || gui.m_selectedVariant != CraftingQueue.QueueVariant || gui.m_selectedRecipe.ItemData != null)
@@ -91,19 +127,23 @@ public sealed partial class InventorySlotsPlugin
             return false;
         }
 
-        int quality = 1;
-        bool noCost = player.NoCostCheat() || ZoneSystem.instance.GetGlobalKey(GlobalKeys.NoCraftCost);
-        if (!noCost && !player.HaveRequirements(recipe, discover: false, quality, 1))
-        {
+        const int quality = 1;
+        bool fromCraftFrom = TryGetCraftFromQueueOutput(gui, out int amount, out awaiting);
+        if (awaiting) return false;
+        // Only the verified output hook advances the count. A denied or cancelled payment leaves it unchanged.
+        if (CraftingQueue.TracksRemainingCount && CraftingQueue.ProgressLabelCount > CraftingQueue.QueueRemaining)
             return false;
+        if (fromCraftFrom)
+        {
+            if (!CraftingQueue.TracksRemainingCount || amount <= 0) return false;
         }
-
-        // Single-ingredient recipes derive their output from an actual input item.
-        // Check availability first; GetAmount can dereference null after the last
-        // input is consumed. Keep the patched resolver (including chest sources).
-        int needsOnlyOneIngredient;
-        ItemData singleReqItem;
-        int amount = recipe.GetAmount(quality, out needsOnlyOneIngredient, out singleReqItem, 1);
+        else
+        {
+            bool noCost = player.NoCostCheat() || ZoneSystem.instance.GetGlobalKey(GlobalKeys.NoCraftCost);
+            if (!noCost && !player.HaveRequirements(recipe, discover: false, quality, 1)) return false;
+            // For one-ingredient recipes the native resolver needs an actual remaining ingredient.
+            amount = recipe.GetAmount(quality, out _, out _, 1);
+        }
 
         bool canAdd;
         BeginCraftingInventoryLimitNotice();
