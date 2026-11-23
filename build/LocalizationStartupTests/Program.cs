@@ -143,7 +143,8 @@ internal static class Program
         Write(Paths.BepInExRootPath, name, "root_key: Root\n");
         Write(bundled, name, "conflict: Bundled\nbundle_key: Bundled\n");
         Write(pack, ModName.ToLowerInvariant() + ".tUrKiSh.YML", "conflict: Pack\npack_key: Pack\nformat_key: YAML\n");
-        Write(pack, ModName + ".Turkish.json", "{\"format_key\":\"JSON\"}");
+        Write(pack, ModName + ".Turkish.json", "{\"format_key\":\"JSON\",\"json_only\":\"JSON\"}");
+        Write(pack, ModName + ".Turkish.yaml", "yaml_only: Long extension\n");
         Write(Paths.PluginPath, ModName + ".English.yml", "fallback_key: English pack\nconflict: English pack\n");
         Write(legacy, name, "legacy_key: Personal subfolder\n");
         Write(Paths.ConfigPath, otherMod + ".Turkish.yml", "unrelated: Wrong mod\n");
@@ -159,11 +160,9 @@ internal static class Program
         Check(localization.Localize("$fallback_key") == "English pack" && localization.Localize("$" + TitleKey) == "Restock targets",
             "An additional language falls back to external and embedded English");
         Check(!localization.Words.ContainsKey("unrelated"), "Only the complete mod and language filename is accepted");
-#if INVENTORY_SLOTS
-        Check(localization.Localize("$format_key") == "JSON", "InventorySlots keeps JSON precedence over same-layer YAML");
-#else
-        Check(localization.Localize("$format_key") == "YAML", "InventoryActions accepts only YAML");
-#endif
+        Check(localization.Localize("$format_key") == "YAML" && !localization.Words.ContainsKey("json_only"),
+            "A .json translation neither overrides nor adds keys");
+        Check(!localization.Words.ContainsKey("yaml_only"), "Only the .yml extension is accepted for YAML translations");
         File.Delete(personal);
         localization.SetupLanguage("Turkish");
         Check(localization.Localize("$conflict") == "Pack", "Reload reveals the pack ahead of the later-sorting bundled file");

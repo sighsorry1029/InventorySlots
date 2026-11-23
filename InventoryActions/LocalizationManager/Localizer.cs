@@ -14,7 +14,6 @@ namespace InventoryActions.LocalizationManager;
 
 internal static class Localizer
 {
-    private static readonly string[] FileExtensions = { ".yml" };
     private static readonly ManualLogSource Log = BepInEx.Logging.Logger.CreateLogSource("InventoryActions.Localization");
     private static BaseUnityPlugin? _plugin;
     private static bool _loaded;
@@ -82,7 +81,7 @@ internal static class Localizer
             return;
         }
 
-        var files = TranslationFiles.Find(_plugin, language, FileExtensions, Log);
+        var files = TranslationFiles.Find(_plugin, language, Log);
         Dictionary<string, string> translations = LoadLanguageDictionary("English", files["English"]);
         if (!string.Equals(language, "English", StringComparison.OrdinalIgnoreCase))
         {
@@ -117,13 +116,11 @@ internal static class Localizer
 
     private static Dictionary<string, string> LoadEmbeddedLanguage(string language)
     {
-        foreach (string extension in FileExtensions)
+        string fileName = language + ".yml";
+        byte[]? bytes = ReadEmbeddedFileBytes("translations." + fileName);
+        if (bytes != null)
         {
-            byte[]? bytes = ReadEmbeddedFileBytes("translations." + language + extension);
-            if (bytes != null)
-            {
-                return ParseTranslations(Encoding.UTF8.GetString(bytes), language + extension);
-            }
+            return ParseTranslations(Encoding.UTF8.GetString(bytes), fileName);
         }
 
         if (string.Equals(language, "English", StringComparison.OrdinalIgnoreCase))

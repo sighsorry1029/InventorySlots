@@ -12,15 +12,11 @@ internal static class TranslationFiles
     private static readonly StringComparison PathComparison = Path.DirectorySeparatorChar == '\\'
         ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
-    internal static ILookup<string, string> Find(BaseUnityPlugin plugin, string language, string[] extensions, ManualLogSource log)
+    internal static ILookup<string, string> Find(BaseUnityPlugin plugin, string language, ManualLogSource log)
     {
-        var names = new Dictionary<string, (string Language, int Format)>(StringComparer.OrdinalIgnoreCase);
         string prefix = plugin.Info.Metadata.Name + ".";
-        for (int i = 0; i < extensions.Length; i++)
-        {
-            names[prefix + "English" + extensions[i]] = ("English", i);
-            names[prefix + language + extensions[i]] = (language, i);
-        }
+        string englishFile = prefix + "English.yml";
+        string selectedFile = prefix + language + ".yml";
 
         string location = plugin.Info.Location;
         if (string.IsNullOrEmpty(location)) location = plugin.GetType().Assembly.Location;
@@ -29,7 +25,7 @@ internal static class TranslationFiles
         var config = new DirectoryInfo(Paths.ConfigPath);
         var plugins = new DirectoryInfo(Paths.PluginPath);
         string configPrefix = config.FullName + Path.DirectorySeparatorChar;
-        var matches = new List<(string Path, string Language, int Layer, int Format)>();
+        var matches = new List<(string Path, string Language, int Layer)>();
         var directories = new Stack<DirectoryInfo>();
         directories.Push(root);
         // BepInEx also permits an absolute plugin directory outside its root.
@@ -55,9 +51,11 @@ internal static class TranslationFiles
                         if ((child.Attributes & FileAttributes.ReparsePoint) == 0 || packageParent || child.FullName.Equals(config.FullName, PathComparison))
                             directories.Push(child);
                     }
-                    else if (names.TryGetValue(entry.Name, out var match))
+                    else
                     {
-                        matches.Add((entry.FullName, match.Language, layer, match.Format));
+                        bool isEnglish = englishFile.Equals(entry.Name, StringComparison.OrdinalIgnoreCase);
+                        if (isEnglish || selectedFile.Equals(entry.Name, StringComparison.OrdinalIgnoreCase))
+                            matches.Add((entry.FullName, isEnglish ? "English" : language, layer));
                     }
                 }
             }
@@ -67,8 +65,7 @@ internal static class TranslationFiles
             }
         }
 
-        // Keep InventorySlots' JSON overrides after YAML within each layer.
-        return matches.OrderBy(file => file.Layer).ThenBy(file => file.Format)
+        return matches.OrderBy(file => file.Layer)
             .ThenBy(file => file.Path.Replace(Path.DirectorySeparatorChar, '/'), StringComparer.Ordinal)
             .ToLookup(file => file.Language, file => file.Path, StringComparer.OrdinalIgnoreCase);
     }
