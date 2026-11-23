@@ -78,6 +78,7 @@ namespace BepInEx
     }
     internal sealed class PluginInfo(string name)
     {
+        public string Location { get; set; } = "";
         public PluginMetadata Metadata { get; } = new(name);
     }
     internal sealed class PluginMetadata(string name)
@@ -87,7 +88,7 @@ namespace BepInEx
     }
     internal static class Paths
     {
-        public static string PluginPath = "", ConfigPath = "";
+        public static string BepInExRootPath = "", PluginPath = "", ConfigPath = "";
     }
 }
 

@@ -7,6 +7,7 @@ using System.Text;
 using BepInEx;
 using BepInEx.Logging;
 using HarmonyLib;
+using InventoryLocalization;
 using YamlDotNet.Serialization;
 
 namespace InventoryActions.LocalizationManager;
@@ -81,10 +82,11 @@ internal static class Localizer
             return;
         }
 
-        Dictionary<string, string> translations = LoadLanguageDictionary("English");
+        var files = TranslationFiles.Find(_plugin, language, FileExtensions, Log);
+        Dictionary<string, string> translations = LoadLanguageDictionary("English", files["English"]);
         if (!string.Equals(language, "English", StringComparison.OrdinalIgnoreCase))
         {
-            Merge(translations, LoadLanguageDictionary(language));
+            Merge(translations, LoadLanguageDictionary(language, files[language]));
         }
 
         foreach (KeyValuePair<string, string> translation in translations)
@@ -94,11 +96,11 @@ internal static class Localizer
 
     }
 
-    private static Dictionary<string, string> LoadLanguageDictionary(string language)
+    private static Dictionary<string, string> LoadLanguageDictionary(string language, IEnumerable<string> files)
     {
         Dictionary<string, string> translations = new(StringComparer.OrdinalIgnoreCase);
         Merge(translations, LoadEmbeddedLanguage(language));
-        foreach (string file in FindExternalTranslationFiles(language))
+        foreach (string file in files)
         {
             try
             {
@@ -130,45 +132,6 @@ internal static class Localizer
         }
 
         return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-    }
-
-    private static IEnumerable<string> FindExternalTranslationFiles(string language)
-    {
-        if (_plugin == null)
-        {
-            yield break;
-        }
-
-        string modName = _plugin.Info.Metadata.Name;
-        foreach (string root in GetExternalTranslationRoots())
-        {
-            if (!Directory.Exists(root))
-            {
-                continue;
-            }
-
-            foreach (string extension in FileExtensions)
-            {
-                string pattern = modName + "." + language + extension;
-                foreach (string file in Directory.GetFiles(root, pattern, SearchOption.AllDirectories))
-                {
-                    yield return file;
-                }
-            }
-        }
-    }
-
-    private static IEnumerable<string> GetExternalTranslationRoots()
-    {
-        if (!string.IsNullOrWhiteSpace(Paths.PluginPath))
-        {
-            yield return Paths.PluginPath;
-        }
-
-        if (_plugin != null)
-        {
-            yield return Path.Combine(Paths.ConfigPath, _plugin.Info.Metadata.GUID + "Translations");
-        }
     }
 
     private static Dictionary<string, string> ParseTranslations(string text, string source)

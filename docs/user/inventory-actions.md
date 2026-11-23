@@ -4,6 +4,12 @@ This guide covers the tools shared by **InventorySlots** and **InventoryActions*
 
 For gamepad controls, see the [controller guide](https://github.com/sighsorry1029/InventorySlots/blob/main/docs/user/controller.md). See [installation and compatibility](https://github.com/sighsorry1029/InventorySlots/blob/main/docs/user/compatibility.md) for server and other-mod behavior.
 
+## Add a translation
+
+English and Korean are built in. To add Turkish, for example, copy the English YAML file next to the installed DLL to `BepInEx/config/InventorySlots.Turkish.yml` or `BepInEx/config/InventoryActions.Turkish.yml`, depending on the mod you use. Keep the keys and translate the values. Select Turkish in the game to load the file. Restarting the game also reloads translations.
+
+Translation packs can put the same filename under `BepInEx/plugins/MyTranslationPack/`. The mod searches the BepInEx folder and its subfolders and ignores filename case. Within each language, files beside the DLL override built-in text, packs override those files, and personal files under `config` override the packs. You can keep just the keys you want to change. Missing entries fall back to English.
+
 ## Show or hide the quick guide
 
 Press **F6** during gameplay to cycle **Expanded → Collapsed → Hidden → Expanded**, with the inventory open or closed. On a controller, open the inventory and press **LT + R3** for the same cycle, including restoring a hidden guide. The mouse triangle only expands/collapses the visible guide. The header shows the current shortcut and its next action; hiding briefly displays how to restore it.

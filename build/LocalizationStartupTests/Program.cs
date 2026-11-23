@@ -46,10 +46,11 @@ internal static class Program
         }
 
         string testRoot = Path.Combine(Path.GetTempPath(), "InventoryLocalizationTests-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(testRoot);
-        Paths.PluginPath = Path.Combine(testRoot, "plugins");
-        Paths.ConfigPath = Path.Combine(testRoot, "config");
+        Paths.BepInExRootPath = Directory.CreateDirectory(Path.Combine(testRoot, "BepInEx")).FullName;
+        Paths.PluginPath = Path.Combine(Paths.BepInExRootPath, "plugins");
+        Paths.ConfigPath = Path.Combine(Paths.BepInExRootPath, "config");
         BaseUnityPlugin plugin = new(ModName);
+        plugin.Info.Location = Path.Combine(Paths.PluginPath, "z-bundled", ModName + ".dll");
         try
         {
             Reset();
@@ -103,6 +104,7 @@ internal static class Program
             localization.SetupLanguage("Korean");
             Check(localization.Localize("$" + TitleKey) == "External override", "External translation overrides embedded language");
             File.Delete(externalFile);
+            CheckTranslationPacks(plugin, localization);
 
             // Late registration must apply translations even if SetupLanguage already ran.
             Reset();
@@ -119,6 +121,67 @@ internal static class Program
         {
             // Unique directory created by this harness; no user files are removed.
             Directory.Delete(testRoot, recursive: true);
+        }
+    }
+
+    private static void CheckTranslationPacks(BaseUnityPlugin plugin, Localization localization)
+    {
+        string name = ModName + ".Turkish.yml";
+        string otherMod = ModName == "InventorySlots" ? "InventoryActions" : "InventorySlots";
+        string bundled = Path.GetDirectoryName(plugin.Info.Location)!;
+        string pack = Path.Combine(Paths.PluginPath, "a-pack", "translations");
+        string legacy = Path.Combine(Paths.ConfigPath, plugin.Info.Metadata.GUID + "Translations");
+
+        static string Write(string folder, string filename, string content)
+        {
+            Directory.CreateDirectory(folder);
+            string path = Path.Combine(folder, filename);
+            File.WriteAllText(path, content);
+            return path;
+        }
+
+        Write(Paths.BepInExRootPath, name, "root_key: Root\n");
+        Write(bundled, name, "conflict: Bundled\nbundle_key: Bundled\n");
+        Write(pack, ModName.ToLowerInvariant() + ".tUrKiSh.YML", "conflict: Pack\npack_key: Pack\nformat_key: YAML\n");
+        Write(pack, ModName + ".Turkish.json", "{\"format_key\":\"JSON\"}");
+        Write(Paths.PluginPath, ModName + ".English.yml", "fallback_key: English pack\nconflict: English pack\n");
+        Write(legacy, name, "legacy_key: Personal subfolder\n");
+        Write(Paths.ConfigPath, otherMod + ".Turkish.yml", "unrelated: Wrong mod\n");
+        Write(Paths.ConfigPath, "Turkish.yml", "unrelated: Missing mod name\n");
+        Write(Paths.ConfigPath, name + ".bak", "unrelated: Backup\n");
+        string personal = Write(Paths.ConfigPath, name, "conflict: Personal\n");
+        localization.SetupLanguage("Turkish");
+        Check(localization.Localize("$conflict") == "Personal", "Direct config overrides one key from a translation pack");
+        Check(localization.Localize("$bundle_key") == "Bundled" && localization.Localize("$pack_key") == "Pack",
+            "Partial config preserves DLL-adjacent and mixed-case nested pack keys");
+        Check(localization.Localize("$legacy_key") == "Personal subfolder" && localization.Localize("$root_key") == "Root",
+            "Existing GUID translation folder and BepInEx root are both recognized");
+        Check(localization.Localize("$fallback_key") == "English pack" && localization.Localize("$" + TitleKey) == "Restock targets",
+            "An additional language falls back to external and embedded English");
+        Check(!localization.Words.ContainsKey("unrelated"), "Only the complete mod and language filename is accepted");
+#if INVENTORY_SLOTS
+        Check(localization.Localize("$format_key") == "JSON", "InventorySlots keeps JSON precedence over same-layer YAML");
+#else
+        Check(localization.Localize("$format_key") == "YAML", "InventoryActions accepts only YAML");
+#endif
+        File.Delete(personal);
+        localization.SetupLanguage("Turkish");
+        Check(localization.Localize("$conflict") == "Pack", "Reload reveals the pack ahead of the later-sorting bundled file");
+        Write(Path.Combine(Paths.PluginPath, "b-pack"), name, "conflict: Later pack\n");
+        localization.SetupLanguage("Turkish");
+        Check(localization.Localize("$conflict") == "Later pack", "Overlapping translation packs use ordinal path order");
+
+        string defaultPlugins = Paths.PluginPath;
+        try
+        {
+            Paths.PluginPath = Path.Combine(Directory.GetParent(Paths.BepInExRootPath)!.FullName, "custom-plugins");
+            Write(Paths.PluginPath, name, "redirected: Custom plugin folder\n");
+            localization.SetupLanguage("Turkish");
+            Check(localization.Localize("$redirected") == "Custom plugin folder", "BepInEx can redirect plugins outside its root");
+        }
+        finally
+        {
+            Paths.PluginPath = defaultPlugins;
         }
     }
 }
