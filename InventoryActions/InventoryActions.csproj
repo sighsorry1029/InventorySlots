@@ -105,7 +105,7 @@
         <Compile Include="../Shared/Persistence/*.cs" Link="Persistence/%(Filename)%(Extension)"/>
         <Compile Include="../Shared/Sorting/*.cs" Link="Sorting/%(Filename)%(Extension)"/>
         <Compile Include="LocalizationManager\Localizer.cs"/>
-        <Compile Include="..\Shared\Localization\TranslationFiles.cs" Link="LocalizationManager\TranslationFiles.cs"/>
+        <Compile Include="../Shared/Localization/*.cs" Link="LocalizationManager/%(Filename)%(Extension)"/>
         <Compile Include="Properties\AssemblyInfo.cs"/>
     </ItemGroup>
     <ItemGroup>

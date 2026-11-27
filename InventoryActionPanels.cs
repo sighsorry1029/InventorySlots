@@ -37,7 +37,7 @@ public sealed partial class InventorySlotsPlugin
         if (gui.m_currentContainer == null || gui.m_takeAllButton == null || gui.m_stackAllButton == null ||
             InventoryCompatibility.PathOfValheimanActions.IsSpecialContainer(gui.m_currentContainer))
         {
-            RestoreContainerActionButtonLayout();
+            ReleaseContainerActionButtonLayout();
             HideContainerActionButtons();
             return;
         }
@@ -47,14 +47,10 @@ public sealed partial class InventorySlotsPlugin
         RectTransform? stackParent = gui.m_stackAllButton.transform.parent as RectTransform;
         if (parent == null || stackParent == null)
         {
-            RestoreContainerActionButtonLayout();
+            ReleaseContainerActionButtonLayout();
             HideContainerActionButtons();
             return;
         }
-
-        CaptureRectTransformSnapshot(ref InventoryPanels.TakeAllButtonOriginal, (RectTransform)gui.m_takeAllButton.transform);
-        CaptureRectTransformSnapshot(ref InventoryPanels.StackAllButtonOriginal, (RectTransform)gui.m_stackAllButton.transform);
-        RestoreContainerActionButtonLayout();
 
         Button template = gui.m_takeAllButton;
         RectTransform takeAllRect = (RectTransform)gui.m_takeAllButton.transform;
@@ -67,6 +63,7 @@ public sealed partial class InventorySlotsPlugin
 
         if (!canMutateDirectly)
         {
+            ReleaseContainerActionButtonLayout();
             HideContainerMutationButtons();
             InventoryPanels.ContainerSortButton = EnsureContainerSortButton(stackAllRect, template, GetContainerSortButtonSize(gui), (Vector3)ContainerSortButtonFixedOffset);
             RegisterControllerSortButton(gui, true, InventoryPanels.ContainerSortButton);
@@ -75,6 +72,7 @@ public sealed partial class InventorySlotsPlugin
             return;
         }
 
+        PrepareContainerActionButtonLayout(takeAllRect, stackAllRect);
         AlignContainerActionButtonRows(takeAllRect, stackAllRect);
         float buttonHeight = Mathf.Clamp(Mathf.Max(GetRectHeight(takeAllRect), GetRectHeight(stackAllRect)), 24f, 36f);
         const float gap = 4f;
@@ -110,6 +108,8 @@ public sealed partial class InventorySlotsPlugin
         stackAllRect.localPosition = new Vector3(stackAllRect.localPosition.x, rowY, stackAllRect.localPosition.z);
     }
 
+    private static int _playerSortButtonLanguageVersion;
+
     private static void UpdateInventorySortPanel(InventoryGui gui, InventoryGrid playerGrid, Player player, Vector3 gridOrigin, int viewportRows)
     {
         if (playerGrid.m_gridRoot == null || gui.m_takeAllButton == null)
@@ -119,43 +119,52 @@ public sealed partial class InventorySlotsPlugin
         }
 
         RectTransform host = EnsureInventoryOverlayHost(gui, InventoryPanels.PlayerSortHost, playerGrid.m_gridRoot, "PlayerSortHost");
-        InventoryPanels.InventorySortPanel = EnsureActionPanel(host, InventorySortPanelName, InventoryPanels.InventorySortPanel);
-        if (InventoryPanels.InventorySortPanel == null)
+        RectTransform? panel = InventoryPanels.InventorySortPanel;
+        if (panel == null || panel.parent != host)
+            InventoryPanels.InventorySortPanel = panel = EnsureActionPanel(host, InventorySortPanelName, panel);
+        if (panel == null)
         {
             return;
         }
 
         float buttonHeight = GetContainerSortButtonSize(gui);
         float buttonWidth = buttonHeight;
-        InventoryPanels.InventorySortPanel.sizeDelta = new Vector2(buttonWidth, buttonHeight);
-        if (InventoryPanels.InventorySortPanel.localScale != Vector3.one)
-        {
-            InventoryPanels.InventorySortPanel.localScale = Vector3.one;
-        }
-
-        if (InventoryPanels.InventorySortPanel.localRotation != Quaternion.identity)
-        {
-            InventoryPanels.InventorySortPanel.localRotation = Quaternion.identity;
-        }
+        Vector2 panelSize = new(buttonWidth, buttonHeight);
+        if (panel.sizeDelta != panelSize) panel.sizeDelta = panelSize;
 
         float outsideOffset = SortButtonOutsideGap + InventorySortButtonFixedOffset.x;
         float sortX = SortButtonsOnLeft ? -buttonWidth - outsideOffset : InventoryWidth * playerGrid.m_elementSpace + outsideOffset;
         Vector3 sortPanelPosition = gridOrigin + new Vector3(sortX,
             -Mathf.Max(1, viewportRows) * playerGrid.m_elementSpace + buttonHeight + InventorySortButtonFixedOffset.y, 0f);
         sortPanelPosition.x = GetInventorySortPanelX(gui, playerGrid.m_gridRoot, buttonWidth, sortPanelPosition.x);
-        if ((InventoryPanels.InventorySortPanel.localPosition - sortPanelPosition).sqrMagnitude > 0.0001f)
+        if ((panel.localPosition - sortPanelPosition).sqrMagnitude > 0.0001f)
         {
-            InventoryPanels.InventorySortPanel.localPosition = sortPanelPosition;
+            panel.localPosition = sortPanelPosition;
         }
 
-        DisableActionPanelChildren(InventoryPanels.InventorySortPanel, "InventorySlots_PlayerSortButton");
-
-        Button? sortButton = EnsureActionButton(InventoryPanels.InventorySortPanel, gui.m_takeAllButton, "InventorySlots_PlayerSortButton", "S", () => SortPlayerInventory(Player.m_localPlayer));
-        RegisterControllerSortButton(gui, false, sortButton);
-        LayoutActionButton(sortButton, buttonWidth, buttonHeight);
+        const string buttonName = "InventorySlots_PlayerSortButton";
+        Button? sortButton = ControllerSortButtons[0];
+        if (_controllerButtonLayoutOwner != gui || sortButton == null || sortButton.transform.parent != panel)
+        {
+            sortButton = EnsureActionButton(panel, gui.m_takeAllButton, buttonName, "S", () => SortPlayerInventory(Player.m_localPlayer));
+            RegisterControllerSortButton(gui, false, sortButton);
+            if (sortButton == null) return;
+            // The panel owns the live button size. Stretch once so resizes follow it automatically.
+            SetStretchRectLayout((RectTransform)sortButton.transform, Vector2.zero, Vector2.zero);
+            _playerSortButtonLanguageVersion = _uiLocalizationVersion;
+        }
+        else if (_playerSortButtonLanguageVersion != _uiLocalizationVersion)
+        {
+            SetActionButtonLabel(sortButton, "S");
+            _playerSortButtonLanguageVersion = _uiLocalizationVersion;
+        }
+        if (sortButton.navigation.mode != Navigation.Mode.None)
+            sortButton.navigation = new Navigation { mode = Navigation.Mode.None };
+        if (panel.childCount > 1) DisableActionPanelChildren(panel, sortButton, buttonName);
+        SetButtonActive(sortButton, true);
         UpdateTidyPackSortButton(sortButton);
 
-        SetActionPanelActive(InventoryPanels.InventorySortPanel, true);
+        SetActionPanelActive(panel, true);
     }
 
     private static float GetInventorySortPanelX(InventoryGui gui, RectTransform gridRoot, float buttonWidth, float fallback)
@@ -255,14 +264,8 @@ public sealed partial class InventorySlotsPlugin
         }
 
         RectTransform rect = (RectTransform)button.transform;
-        rect.anchorMin = new Vector2(0f, 1f);
-        rect.anchorMax = new Vector2(0f, 1f);
-        rect.pivot = new Vector2(0f, 1f);
-        rect.sizeDelta = new Vector2(buttonWidth, buttonHeight);
-        rect.anchoredPosition = Vector2.zero;
-        rect.localScale = Vector3.one;
-        rect.localRotation = Quaternion.identity;
-        button.gameObject.SetActive(true);
+        SetTopLeftRectLayout(rect, Vector2.zero, new Vector2(buttonWidth, buttonHeight));
+        SetButtonActive(button, true);
         return rect;
     }
 
@@ -443,13 +446,16 @@ public sealed partial class InventorySlotsPlugin
         target.localPosition = source.localPosition;
     }
 
-    private static void DisableActionPanelChildren(RectTransform panel, string activeButtonName)
+    private static void DisableActionPanelChildren(RectTransform panel, Button? activeButton, string activeButtonName)
     {
+        // EnsureActionButton has just found or created the active button under this panel.
+        if (activeButton != null && panel.childCount == 1) return;
         for (int i = 0; i < panel.childCount; i++)
         {
             Transform child = panel.GetChild(i);
-            if (child.name.StartsWith("InventorySlots_", StringComparison.Ordinal) &&
-                !string.Equals(child.name, activeButtonName, StringComparison.Ordinal))
+            if (!child.gameObject.activeSelf) continue;
+            string name = child.name;
+            if (name.StartsWith("InventorySlots_", StringComparison.Ordinal) && name != activeButtonName)
             {
                 child.gameObject.SetActive(false);
             }
@@ -476,12 +482,13 @@ public sealed partial class InventorySlotsPlugin
             panel.SetParent(parent, false);
         }
 
-        panel.name = name;
-        panel.anchorMin = new Vector2(0f, 1f);
-        panel.anchorMax = new Vector2(0f, 1f);
-        panel.pivot = new Vector2(0f, 1f);
-        panel.localScale = Vector3.one;
-        panel.localRotation = Quaternion.identity;
+        if (panel.name != name) panel.name = name;
+        Vector2 topLeft = new(0f, 1f);
+        if (panel.anchorMin != topLeft) panel.anchorMin = topLeft;
+        if (panel.anchorMax != topLeft) panel.anchorMax = topLeft;
+        if (panel.pivot != topLeft) panel.pivot = topLeft;
+        if (panel.localScale != Vector3.one) panel.localScale = Vector3.one;
+        if (panel.localRotation != Quaternion.identity) panel.localRotation = Quaternion.identity;
         return panel;
     }
 
@@ -514,8 +521,7 @@ public sealed partial class InventorySlotsPlugin
     private static void SetActionButtonLabel(Button button, string label)
     {
         InventoryActionButtonMarker marker = button.gameObject.GetComponent<InventoryActionButtonMarker>() ?? button.gameObject.AddComponent<InventoryActionButtonMarker>();
-        string signature = $"{label}|{_uiLocalizationVersion}";
-        if (marker.AutoSizeInitialized && string.Equals(marker.LabelSignature, signature, StringComparison.Ordinal))
+        if (marker.AutoSizeInitialized && marker.LabelLanguageVersion == _uiLocalizationVersion && marker.Label == label)
         {
             return;
         }
@@ -540,7 +546,8 @@ public sealed partial class InventorySlotsPlugin
             }
         }
 
-        marker.LabelSignature = signature;
+        marker.Label = label;
+        marker.LabelLanguageVersion = _uiLocalizationVersion;
     }
 
     private static void SetActionButtonTextAutoSize(Button? button)
@@ -584,27 +591,29 @@ public sealed partial class InventorySlotsPlugin
         if (!preservePlayerButtons) SetActionPanelActive(_inventoryTrashPanel, false);
         CloseInventoryTrashConfirmDialog();
         HideInventorySideHints();
-        RestoreContainerActionButtonLayout();
+        ReleaseContainerActionButtonLayout();
         HideContainerActionButtons();
     }
 
-    private static void CaptureRectTransformSnapshot(ref RectTransformSnapshot? snapshot, RectTransform rect)
+    private static void PrepareContainerActionButtonLayout(RectTransform takeAll, RectTransform stackAll)
     {
-        if (rect == null)
+        if (InventoryPanels.TakeAllButtonOriginal?.Rect == takeAll && InventoryPanels.StackAllButtonOriginal?.Rect == stackAll)
         {
+            InventoryPanels.TakeAllButtonOriginal.Restore();
+            InventoryPanels.StackAllButtonOriginal.Restore();
             return;
         }
-
-        if (snapshot == null || snapshot.Rect != rect)
-        {
-            snapshot = new RectTransformSnapshot(rect);
-        }
+        ReleaseContainerActionButtonLayout();
+        InventoryPanels.TakeAllButtonOriginal = new RectTransformSnapshot(takeAll);
+        InventoryPanels.StackAllButtonOriginal = new RectTransformSnapshot(stackAll);
     }
 
-    private static void RestoreContainerActionButtonLayout()
+    private static void ReleaseContainerActionButtonLayout()
     {
         InventoryPanels.TakeAllButtonOriginal?.Restore();
         InventoryPanels.StackAllButtonOriginal?.Restore();
+        InventoryPanels.TakeAllButtonOriginal = null;
+        InventoryPanels.StackAllButtonOriginal = null;
     }
 
     private static void HideContainerActionButtons()

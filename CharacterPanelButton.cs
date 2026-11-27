@@ -24,9 +24,9 @@ internal sealed class CharacterPanelButton : Button
         DoStateTransition(currentSelectionState, true);
     }
 
-    internal void SetTabState(bool selected, bool canNavigate)
+    internal void SetTabState(bool selected, bool canNavigate, bool allowReselect = false)
     {
-        bool clickable = canNavigate && !selected;
+        bool clickable = canNavigate && (!selected || allowReselect);
         if (_tabSelected == selected && interactable == clickable) return;
         _tabSelected = selected;
         if (interactable != clickable) interactable = clickable;

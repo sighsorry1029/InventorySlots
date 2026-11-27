@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.InteropServices;
 using System.Runtime.Serialization;
+using BepInEx.Configuration;
 using HarmonyLib;
 
 internal static class PoVTidyPackChecks
@@ -56,6 +59,7 @@ internal static class PoVTidyPackChecks
             check(bound.Method == getter && getter.IsPublic && getter.DeclaringType!.IsVisible,
                 "Tidy Pack: binds the original visible public getter");
             check(!Allowed(), "Tidy Pack: original API with no loaded progression stays locked");
+            CheckConfiguredGates(plugin, pov, check);
             fixture.Patch(getter, prefix: new HarmonyMethod(typeof(PoVTidyPackChecks), nameof(Available)));
             unlocked = true;
             check(Allowed(), "Tidy Pack: same bound getter observes unlock");
@@ -131,6 +135,68 @@ internal static class PoVTidyPackChecks
             check(Allowed(), "Tidy Pack: teardown releases the old plugin delegate/state");
         }
         finally { Call("ResetPathOfValheimanActionGate"); fixture.UnpatchSelf(); }
+    }
+
+    private static void CheckConfiguredGates(Type plugin, Assembly pov, Action<bool, string> check)
+    {
+        var config = new ConfigFile(Path.Combine(Path.GetTempPath(), "pov-gates-" + Guid.NewGuid() + ".cfg"), false) { SaveOnConfigSet = false };
+        var instance = FormatterServices.GetUninitializedObject(plugin);
+        var instanceField = AccessTools.Field(plugin, "_instance");
+        var previousInstance = instanceField.GetValue(null);
+        AccessTools.Field(plugin, "<Config>k__BackingField").SetValue(instance, config);
+        instanceField.SetValue(null, instance);
+        try { plugin.GetMethod("BindCompatibilityConfigs", Static)!.Invoke(null, null); }
+        finally { instanceField.SetValue(null, previousInstance); }
+
+        bool slots = plugin.Namespace == "InventorySlots";
+        check(config.Count == (slots ? 3 : 1), "Compatibility: the mod exposes only its own PoV options");
+        ConfigEntryBase Option(string name, int order)
+        {
+            var entry = config[new ConfigDefinition("99 - Compatibilities", name)];
+            var sync = entry.Description.Tags.Single(t => t.GetType().Name.StartsWith("SyncedConfigEntry", StringComparison.Ordinal));
+            var ui = entry.Description.Tags.Single(t => AccessTools.Property(t.GetType(), "CategoryOrder")?.GetValue(t) is int);
+            check(entry.BoxedValue.ToString() == "On" && (bool)AccessTools.Field(sync.GetType(), "SynchronizedConfig").GetValue(sync) &&
+                (int)AccessTools.Property(ui.GetType(), "CategoryOrder").GetValue(ui) == -99 && (int)AccessTools.Property(ui.GetType(), "Order").GetValue(ui) == order,
+                "Compatibility: " + name + " defaults to On, is synchronized and sorts in the last category at " + order);
+            return entry;
+        }
+        bool Tidy() => (bool)plugin.GetMethod("CanUseTidyPackActions", Static)!.Invoke(null, null)!;
+        string Hint() => (string)plugin.GetMethod("AddTidyPackGuideHint", Static)!.Invoke(null, new object[] { "Title\nBody" })!;
+        var tidy = Option("Require PoV Tidy Pack", 100);
+        tidy.BoxedValue = Enum.Parse(tidy.SettingType, "Off");
+        check(Tidy() && Hint() == "Title\nBody", "Tidy Pack: disabling its requirement permits actions and removes the locked hint");
+        tidy.BoxedValue = tidy.DefaultValue;
+        check(!Tidy() && Hint().Contains("Tidy Pack"), "Tidy Pack: re-enabling immediately restores the lock and hint");
+
+        if (!slots) return;
+        var bound = Option("Require PoV Bound Gear", 90);
+        Option("Enable PoV Station Salvage", 80);
+        var bridge = plugin.GetField("_pov", Static)!;
+        var local = AccessTools.Field(typeof(Player), "m_localPlayer");
+        var previousBridge = bridge.GetValue(null);
+        var previousPlayer = local.GetValue(null);
+        var player = (Player)FormatterServices.GetUninitializedObject(typeof(Player));
+        var remote = (Player)FormatterServices.GetUninitializedObject(typeof(Player));
+        var gate = plugin.GetField("_povHasDeathKeepStat", Static)!;
+        var previousGate = gate.GetValue(null);
+        try
+        {
+            local.SetValue(null, player);
+            bridge.SetValue(null, FormatterServices.GetUninitializedObject(bridge.FieldType));
+            plugin.GetMethod("BindPathOfValheimanDeathKeep", Static)!.Invoke(null, new object[] { pov });
+            bool DeathKeep(Player who) => (bool)plugin.GetMethod("CanUsePathOfValheimanDeathKeep", Static)!.Invoke(null, new object[] { who })!;
+            check(!DeathKeep(player), "Bound Gear: locked when the synced default is On");
+            bound.BoxedValue = Enum.Parse(bound.SettingType, "Off");
+            check(DeathKeep(player) && !DeathKeep(remote) && !Tidy(), "Bound Gear: Off skips its node for the local player independently of Tidy Pack");
+            bound.BoxedValue = bound.DefaultValue;
+            check(!DeathKeep(player), "Bound Gear: re-enabling immediately restores the node requirement");
+        }
+        finally
+        {
+            local.SetValue(null, previousPlayer);
+            bridge.SetValue(null, previousBridge);
+            gate.SetValue(null, previousGate);
+        }
     }
 
     private static void CheckMucCancellation(Type plugin, Harmony fixture, Player player, Action<bool, string> check)

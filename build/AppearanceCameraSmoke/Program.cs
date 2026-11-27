@@ -31,12 +31,19 @@ internal static class Checks
     private static extern void mono_add_internal_call(string name, IntPtr function);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int HashCallback(IntPtr value);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int IntCallback();
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int KeyCallback(UnityEngine.KeyCode key);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void DestroyCallback(IntPtr target, float delay);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void EulerCallback(ref UnityEngine.Quaternion rotation, out UnityEngine.Vector3 euler);
     private static readonly HashCallback Hash = _ => 0;
     private static readonly IntCallback Offset = () => 0;
     private static readonly IntCallback Frame = () => 42;
+    private static readonly KeyCallback HeldKey = key => CharacterStatChecks.HeldKeys.Contains(key) ? 1 : 0;
     private static readonly DestroyCallback Destroy = (_, _) => { };
+    // ZDO's static constructor reads Quaternion.identity.eulerAngles in the engine-less Mono host.
+    private static readonly EulerCallback IdentityEuler = (ref UnityEngine.Quaternion _, out UnityEngine.Vector3 result) => result = default;
     private static bool SkipNative() => false;
+    private static bool _codexAdmin;
+    private static bool CodexAdmin(ref bool __result) { __result = _codexAdmin; return false; }
 
     internal static int Run(string[] args)
     {
@@ -55,6 +62,8 @@ internal static class Checks
         mono_add_internal_call("UnityEngine.Object::Destroy_Injected", Marshal.GetFunctionPointerForDelegate(Destroy));
         mono_add_internal_call("UnityEngine.Object::GetOffsetOfInstanceIDInCPlusPlusObject", Marshal.GetFunctionPointerForDelegate(Offset));
         mono_add_internal_call("UnityEngine.Time::get_frameCount", Marshal.GetFunctionPointerForDelegate(Frame));
+        mono_add_internal_call("UnityEngine.Input::GetKeyInt", Marshal.GetFunctionPointerForDelegate(HeldKey));
+        mono_add_internal_call("UnityEngine.Quaternion::Internal_ToEulerRad_Injected", Marshal.GetFunctionPointerForDelegate(IdentityEuler));
 
         var mod = Assembly.LoadFrom(args[0]);
         var game = Assembly.LoadFrom(Path.Combine(args[1], "assembly_valheim.dll"));
@@ -99,11 +108,12 @@ internal static class Checks
             CheckHeadLook(plugin);
             AppearanceMovementChecks.Run(plugin);
             AppearanceActionInputChecks.Run(plugin);
-            CharacterStatChecks.Run(plugin, game);
             foreach (string file in args.Skip(3).Where(File.Exists))
             {
                 var dependency = Assembly.LoadFrom(file);
-                if (dependency.GetType("SecondaryAttacks.SpearThrowAppearance") != null)
+                if (dependency.GetType("AdditiveDamageModifier.StatsApi") != null)
+                    CheckAdmStats(plugin, dependency, isolated);
+                else if (dependency.GetType("SecondaryAttacks.SpearThrowAppearance") != null)
                     SpearFlightNetworkChecks.CheckCopiedAdapter(plugin, dependency);
                 else
                     NativeHandVisualChecks.CheckArmoryContract(plugin, dependency);
@@ -113,6 +123,20 @@ internal static class Checks
             SpearFlightNetworkChecks.Run(plugin);
             SpearFlightGeometryChecks.Check(plugin);
             CheckTransmogConfig(plugin, isolated);
+            CharacterStatChecks.Run(plugin, game);
+            var markSpawn = (Action<ZDO, bool>)AccessTools.DeclaredField(AccessTools.Inner(plugin, "CodexSpawnMarker"), "SetCheated").GetValue(null);
+            var isCheated = AccessTools.DeclaredMethod(game.GetType("CheatUtils", true), "IsCheated", new[] { typeof(ZDO) });
+            // Keep the native marker and ZDO data store, isolating only the live world's dirty notification.
+            owner.Patch(AccessTools.DeclaredMethod(typeof(ZDO), "IncreaseDataRevision"), prefix: new HarmonyMethod(typeof(Checks), nameof(SkipNative)));
+            var spawned = (ZDO)FormatterServices.GetUninitializedObject(typeof(ZDO));
+            spawned.m_uid = new ZDOID(1729, 105);
+            foreach (bool expected in new[] { true, false })
+            {
+                markSpawn(spawned, expected);
+                if (!Equals(isCheated.Invoke(null, new object[] { spawned }), expected))
+                    throw new InvalidOperationException("The Codex grant must persist the game's spawn marker.");
+            }
+            System.Console.WriteLine("PASS: Codex spawn marker binds and round-trips on the original game Mono runtime.");
             var persistence = AccessTools.Inner(plugin, "AzuContainerPersistence");
             if (AccessTools.Field(persistence, "Save").GetValue(null) == null ||
                 AccessTools.DeclaredMethod(typeof(Container), "Save", Type.EmptyTypes)?.IsPrivate != true)
@@ -121,6 +145,58 @@ internal static class Checks
             return 0;
         }
         finally { owner.UnpatchSelf(); foreign.UnpatchSelf(); }
+    }
+
+    // Optional: both real mod DLLs, with BepInEx startup/config isolated from any live player or server.
+    private static void CheckAdmStats(Type slots, Assembly adm, string isolated)
+    {
+        const string id = "sighsorry.AdditiveDamageModifier";
+        var registry = BepInEx.Bootstrap.Chainloader.PluginInfos;
+        var info = (BepInEx.PluginInfo)FormatterServices.GetUninitializedObject(typeof(BepInEx.PluginInfo));
+        var provider = adm.GetType("AdditiveDamageModifier.AdditiveDamageModifierPlugin", true)!;
+        AccessTools.PropertySetter(typeof(BepInEx.PluginInfo), "Instance").Invoke(info,
+            new[] { FormatterServices.GetUninitializedObject(provider) });
+        var cfg = new ConfigFile(Path.Combine(isolated, "adm-stats.cfg"), false) { SaveOnConfigSet = false };
+        var cap = cfg.Bind("fixture", "cap", 200);
+        var scale = cfg.Bind("fixture", "scale", 1f);
+        AccessTools.Field(provider, "_fallDamageCap").SetValue(null, cap);
+        AccessTools.Field(provider, "_fallDamageMultiplier").SetValue(null, scale);
+        var curve = adm.GetType("AdditiveDamageModifier.CharacterUpdateGroundContactFallDamagePatch", true)!;
+        var readResistance = AccessTools.DeclaredMethod(slots, "TryGetAdmPlayerResistance");
+        var readFall = AccessTools.DeclaredMethod(slots, "TryGetAdmFallDamageStats");
+        object[] resistance = { HitData.DamageType.Fire, HitData.DamageModifier.Resistant, 0f };
+        object[] fall = { 0f, 0f };
+        registry.Add(id, info);
+        try
+        {
+            AccessTools.DeclaredMethod(slots, "InitializeAdmStatsCompatibility").Invoke(null, null);
+            if ((bool)readResistance.Invoke(null, resistance) || (bool)readFall.Invoke(null, fall))
+                throw new Exception("Uninitialized ADM provided Stats values");
+            var ground = AccessTools.DeclaredMethod(typeof(Character), "UpdateGroundContact");
+            var il = PatchProcessor.GetOriginalInstructions(ground);
+            _ = ((System.Collections.Generic.IEnumerable<CodeInstruction>)AccessTools.DeclaredMethod(curve, "Transpiler")
+                .Invoke(null, new object[] { il })).ToList();
+            // Simulate the providers' successful initialization/PoV hand-off; no combat or RPC.
+            AccessTools.PropertySetter(provider, "StatsReady").Invoke(null, new object[] { true });
+            if (!(bool)readResistance.Invoke(null, resistance) || Math.Abs((float)resistance[2] - .7f) > .0001f ||
+                !(bool)readFall.Invoke(null, fall) || (float)fall[0] != 200f || (float)fall[1] != 36f)
+                throw new Exception("ADM Stats delegates failed to read original fall curve or resistance");
+            AccessTools.PropertySetter(provider, "ResistancePatchesEnabled").Invoke(null, new object[] { false });
+            scale.Value = 2f;
+            if ((bool)readResistance.Invoke(null, resistance) || !(bool)readFall.Invoke(null, fall) || (float)fall[1] != 20f)
+                throw new Exception("PoV hand-off incorrectly disabled fall or cached an old value");
+            System.Console.WriteLine("PASS: actual ADM/InventorySlots Stats API binding on game Mono; cold, active, resistance hand-off and live fall settings.");
+        }
+        finally
+        {
+            registry.Remove(id);
+            AccessTools.PropertySetter(provider, "StatsReady").Invoke(null, new object[] { false });
+            AccessTools.PropertySetter(provider, "ResistancePatchesEnabled").Invoke(null, new object[] { true });
+            AccessTools.Field(provider, "_fallDamageCap").SetValue(null, null);
+            AccessTools.Field(provider, "_fallDamageMultiplier").SetValue(null, null);
+            AccessTools.Field(slots, "_admResistance").SetValue(null, null);
+            AccessTools.Field(slots, "_admFall").SetValue(null, null);
+        }
     }
 
     private static void CheckHeadLook(Type plugin)
@@ -158,11 +234,101 @@ internal static class Checks
 
     private static void CheckTransmogConfig(Type plugin, string isolated)
     {
-        var config = new ConfigFile(Path.Combine(isolated, "transmog.cfg"), false) { SaveOnConfigSet = false };
+        Directory.CreateDirectory(isolated);
+        string configPath = Path.Combine(isolated, "transmog.cfg");
+        File.WriteAllText(configPath, "[10 - Codex]\nCodex Known Only = On\nItem Cheat Mouse Button = Left\n" +
+            "Selected Item Background Color = 11223344\nOpen Hovered Prefab = F8\n");
+        var config = new ConfigFile(configPath, false) { SaveOnConfigSet = false };
         var instance = FormatterServices.GetUninitializedObject(plugin);
         AccessTools.Field(plugin, "<Config>k__BackingField").SetValue(instance, config);
         AccessTools.Field(plugin, "_instance").SetValue(null, instance);
-        AccessTools.DeclaredMethod(plugin, "BindNativeTransmogConfig").Invoke(null, null);
+        AccessTools.DeclaredMethod(plugin, "BindCharacterTabConfigs").Invoke(null, null);
+        var sections = config.Keys.Select(key => key.Section).Distinct().ToArray();
+        if (!sections.SequenceEqual(new[] { "10 - Codex", "11 - Appearance", "12 - Stats" }))
+            throw new Exception("Unexpected character tab section order: " + string.Join(", ", sections));
+        var codex = config[new ConfigDefinition("10 - Codex", "Codex")];
+        if (codex.BoxedValue.ToString() != "On" || !Enum.GetNames(codex.SettingType).SequenceEqual(new[] { "Off", "On" }) ||
+            config[new ConfigDefinition("10 - Codex", "Codex Grid Scroll Mode")].BoxedValue.ToString() != "Page" ||
+            config[new ConfigDefinition("11 - Appearance", "Appearance Grid Scroll Mode")].BoxedValue.ToString() != "Page" ||
+            config[new ConfigDefinition("12 - Stats", "Show Stats Tab")].BoxedValue.ToString() != "On")
+            throw new Exception("The character tabs must bind their defaults in their own sections.");
+        config.Save();
+        string savedCodex = File.ReadAllText(configPath);
+        foreach (string retired in new[] { "Codex Known Only", "Item Cheat Mouse Button", "Selected Item Background Color" })
+        {
+            if (config.ContainsKey(new ConfigDefinition("10 - Codex", retired)) || savedCodex.Contains(retired + " ="))
+                throw new Exception("Retired Codex setting still present: " + retired);
+        }
+        if (config[new ConfigDefinition("10 - Codex", "Open Hovered Prefab")].GetSerializedValue() != "F8" ||
+            !savedCodex.Contains("Open Hovered Prefab = F8"))
+            throw new Exception("Removing retired settings changed the saved Codex lookup shortcut.");
+        int DisplayOrder(ConfigEntryBase entry)
+        {
+            return entry.Description.Tags.Where(t => t.GetType().Name == "ConfigurationManagerAttributes")
+                .Select(t => t.GetType().GetProperty("Order")?.GetValue(t)).OfType<int>().Single();
+        }
+        var ordered = config.Keys.Where(key => key.Section == codex.Definition.Section)
+            .Select(key => config[key]).OrderByDescending(DisplayOrder).ToArray();
+        string[] expectedOrder = { "Codex", "Force Show Only Known", "Enable Cheating", "Open Hovered Prefab",
+            "Go Back Hotkey", "Go Forward Hotkey", "Codex Grid Scroll Mode", "Show Codex Sort Dividers", "Use Item Blacklist" };
+        if (!ordered.Select(entry => entry.Definition.Key).SequenceEqual(expectedOrder) ||
+            ordered.Select(DisplayOrder).Distinct().Count() != ordered.Length)
+            throw new Exception("Unexpected Codex display order: " + string.Join(", ", ordered.Select(entry => entry.Definition.Key)));
+        foreach (string stored in new[] { "Always", "Auto", "Off", "On" })
+        {
+            codex.BoxedValue = codex.DefaultValue;
+            File.WriteAllText(config.ConfigFilePath, "[10 - Codex]\nCodex = " + stored + "\n");
+            config.Reload();
+            if (codex.BoxedValue.ToString() != (stored == "Off" ? "Off" : "On"))
+                throw new Exception("Unexpected Codex toggle after loading " + stored);
+        }
+        var statsScroll = config[new ConfigDefinition("12 - Stats", "Stats Scroll Mode")];
+        var statsScrollTag = statsScroll.Description.Tags.Single(tag => tag.GetType().Name.StartsWith("SyncedConfigEntry", StringComparison.Ordinal));
+        if (statsScroll.BoxedValue.ToString() != "Row" ||
+            (bool)AccessTools.Field(statsScrollTag.GetType(), "SynchronizedConfig").GetValue(statsScrollTag))
+            throw new Exception("Stats scrolling must default to Row and be configurable on each client.");
+        statsScroll.BoxedValue = Enum.Parse(statsScroll.SettingType, "Page");
+        if (!ReferenceEquals(AccessTools.Field(plugin, "_statsScrollMode").GetValue(null), statsScroll))
+            throw new Exception("Stats scrolling must use the bound setting.");
+        var breakdown = (ConfigEntry<KeyboardShortcut>)config[new ConfigDefinition("12 - Stats", "Show Calculation Details Hotkey")];
+        if (breakdown.GetSerializedValue() != "LeftShift" || IsSynced(breakdown) ||
+            !ReferenceEquals(AccessTools.Field(plugin, "_statsBreakdownKey").GetValue(null), breakdown))
+            throw new Exception("Stats calculation details must use the local shortcut that defaults to LeftShift.");
+        var selectedColor = AccessTools.DeclaredField(plugin, "CodexSelectedItemBackgroundColor");
+        var rgba = (UnityEngine.Color32)(UnityEngine.Color)selectedColor.GetValue(null);
+        if (!selectedColor.IsInitOnly || rgba.r != 0xFF || rgba.g != 0x94 || rgba.b != 0x29 || rgba.a != 0x70)
+            throw new Exception("The Codex selected-item background must remain fixed at FF942970 RGBA.");
+        var drawGrid = AccessTools.DeclaredMethod(AccessTools.Inner(plugin, "EncyclopediaPage"), "DrawGrid");
+        var detailCell = AccessTools.Inner(AccessTools.Inner(plugin, "EncyclopediaDetail"), "IconCell");
+        foreach (var method in new[] { drawGrid, AccessTools.DeclaredMethod(detailCell, "Bind") })
+            if (!PatchProcessor.GetOriginalInstructions(method).Any(i => i.LoadsField(selectedColor)))
+                throw new Exception("Codex selection color missing from " + method);
+        System.Console.WriteLine("PASS: all nine Codex settings in display order, saved config cleanup and fixed selection color.");
+        var forcedKnowledge = (ConfigEntry<bool>)config[new ConfigDefinition("10 - Codex", "Force Show Only Known")];
+        var useBlacklist = (ConfigEntry<bool>)config[new ConfigDefinition("10 - Codex", "Use Item Blacklist")];
+        bool IsSynced(ConfigEntryBase option)
+        {
+            var tag = option.Description.Tags.Single(t => t.GetType().Name.StartsWith("SyncedConfigEntry", StringComparison.Ordinal));
+            return (bool)AccessTools.Field(tag.GetType(), "SynchronizedConfig").GetValue(tag);
+        }
+        var cheating = (ConfigEntry<bool>)config[new ConfigDefinition("10 - Codex", "Enable Cheating")];
+        var back = (ConfigEntry<KeyboardShortcut>)config[new ConfigDefinition("10 - Codex", "Go Back Hotkey")];
+        var forward = (ConfigEntry<KeyboardShortcut>)config[new ConfigDefinition("10 - Codex", "Go Forward Hotkey")];
+        if (cheating.Value || back.GetSerializedValue() != "Mouse3" || forward.GetSerializedValue() != "Mouse4" ||
+            IsSynced(cheating) || IsSynced(back) || IsSynced(forward))
+            throw new Exception("Codex admin actions must default off, with local mouse back and mouse forward bindings.");
+        if (forcedKnowledge.Value || !useBlacklist.Value || !IsSynced(forcedKnowledge) || IsSynced(useBlacklist))
+            throw new Exception("Codex forced knowledge must be server-synced and default off. The default-on blacklist is local.");
+        CheckCodexDiscoveryFilter(plugin, forcedKnowledge, cheating);
+
+        File.AppendAllText(config.ConfigFilePath, "\n[4 - Crafting]\nShow Crafting Grid Item Names = Off\nMerge Favorite Outlines = Off\nCrafting Grid Scroll Mode = Page\n");
+        config.Reload();
+        AccessTools.DeclaredMethod(plugin, "BindCraftingClientConfigs").Invoke(null, null);
+        config.Save();
+        string savedConfig = File.ReadAllText(config.ConfigFilePath);
+        if (savedConfig.Contains("Show Crafting Grid Item Names =") || savedConfig.Contains("Merge Favorite Outlines =") ||
+            config[new ConfigDefinition("4 - Crafting", "Crafting Grid Scroll Mode")].BoxedValue.ToString() != "Page")
+            throw new Exception("Retired crafting settings must disappear while the saved scroll preference is preserved.");
 
         var setting = AccessTools.Property(plugin, "ShowOtherPlayersOriginalEquipment");
         var entry = (ConfigEntryBase)AccessTools.Field(plugin, "_showOtherPlayersOriginalEquipment").GetValue(null);
@@ -207,8 +373,8 @@ internal static class Checks
             !(bool)apply.Invoke(null, new object?[] { "SP_Sword: true, false, auto", null, false }) ||
             !Enabled("SP_Sword") || RequiresDiscovery("SP_Sword"))
             throw new Exception("Server rules must override donor defaults and the discovery requirement separately.");
-        var requireDiscovery = config[new ConfigDefinition("10 - Transmog", "Require Appearance Discovery")];
-        var fromContainers = config[new ConfigDefinition("10 - Transmog", "Discover Appearances From Open Containers")];
+        var requireDiscovery = config[new ConfigDefinition("11 - Appearance", "Require Appearance Discovery")];
+        var fromContainers = config[new ConfigDefinition("11 - Appearance", "Discover Appearances From Open Containers")];
         foreach (var option in new[] { requireDiscovery, fromContainers })
         {
             var tag = option.Description.Tags.Single(t => t.GetType().Name.StartsWith("SyncedConfigEntry", StringComparison.Ordinal));
@@ -218,7 +384,7 @@ internal static class Checks
         if (requireDiscovery.BoxedValue.ToString() != "On" || fromContainers.BoxedValue.ToString() != "On")
             throw new Exception("Discovery must default to equipment carried or seen in an opened container.");
         var revision = AccessTools.Field(plugin, "_nativeReferenceRevision");
-        var costMode = config[new ConfigDefinition("10 - Transmog", "Cost Mode")];
+        var costMode = config[new ConfigDefinition("11 - Appearance", "Cost Mode")];
         var pendingRefresh = AccessTools.Field(plugin, "_transmogVisualRefreshPending");
         foreach (string mode in new[] { "Free", "PoV", "Coins" })
         {
@@ -229,7 +395,7 @@ internal static class Checks
                 (int)pendingRefresh.GetValue(null) == 0)
                 throw new Exception("Changing Cost Mode to " + mode + " must refresh prices in the gallery and reference.");
         }
-        var blacklist = (ConfigEntry<string>)config[new ConfigDefinition("10 - Transmog", "Appearance Recipe Material Blacklist")];
+        var blacklist = (ConfigEntry<string>)config[new ConfigDefinition("11 - Appearance", "Appearance Recipe Material Blacklist")];
         var blacklistSync = blacklist.Description.Tags.Single(tag => tag.GetType().Name.StartsWith("SyncedConfigEntry", StringComparison.Ordinal));
         var matcherField = AccessTools.Field(plugin, "_nativeRecipeMaterialBlacklist");
         bool SkipsIngredient(string id)
@@ -255,7 +421,7 @@ internal static class Checks
             !(bool)apply.Invoke(null, new object?[] { "SP_Sword: true, true, auto", null, false }) || !RequiresDiscovery("SP_Sword"))
             throw new Exception("Changing the default must invalidate the reference and preserve explicit discovery requirements.");
         requireDiscovery.BoxedValue = Enum.Parse(requireDiscovery.SettingType, "On");
-        var fallbackPrice = (ConfigEntry<int>)config[new ConfigDefinition("10 - Transmog", "Unclassified Coins")];
+        var fallbackPrice = (ConfigEntry<int>)config[new ConfigDefinition("11 - Appearance", "Unclassified Coins")];
         var validator = fallbackPrice.Description.AcceptableValues;
         if (fallbackPrice.Value != 50 || validator.GetType().GetProperty("MaxValue") != null ||
             validator.GetType().GetProperty("AcceptableValues") != null)
@@ -264,9 +430,8 @@ internal static class Checks
         if (fallbackPrice.Value != int.MaxValue) throw new Exception("The full integer coin price must round-trip exactly.");
         fallbackPrice.Value = -1;
         if (fallbackPrice.Value != 0) throw new Exception("Negative coin prices must clamp to zero.");
-        Directory.CreateDirectory(isolated);
         costMode.BoxedValue = Enum.Parse(costMode.SettingType, "Materials");
-        File.WriteAllText(config.ConfigFilePath, "[10 - Transmog]\nDiscover Appearances From Open Containers = Off\nUnclassified Coins = 10\nCost Mode = Coins\n");
+        File.WriteAllText(config.ConfigFilePath, "[11 - Appearance]\nDiscover Appearances From Open Containers = Off\nUnclassified Coins = 10\nCost Mode = Coins\n");
         config.Reload();
         if (fromContainers.BoxedValue.ToString() != "Off" || fallbackPrice.Value != 10 || costMode.BoxedValue.ToString() != "Coins")
             throw new Exception("Stored discovery, cost mode and coin settings must take precedence over the defaults.");
@@ -280,5 +445,38 @@ internal static class Checks
         refresh.Invoke(null, new object[] { path });
         if (File.ReadAllText(path) != custom) throw new Exception("Editing instructions changed the user's override file.");
         System.Console.WriteLine("PASS: BepInEx binds server settings, recipe blacklist updates, compact donor rules and stock-only instructions.");
+    }
+
+    private static void CheckCodexDiscoveryFilter(Type plugin, ConfigEntry<bool> forced, ConfigEntry<bool> cheating)
+    {
+        var boundary = new Harmony("codex.smoke.admin-status");
+        var permission = plugin.Assembly.GetType("InventorySlots.AppearanceCommandAccess", true);
+        var effective = AccessTools.Property(plugin, "EncyclopediaKnownOnly");
+        bool originalDebug = Player.m_debugMode;
+        try
+        {
+            boundary.Patch(AccessTools.DeclaredMethod(permission, "HasCodexAdminAccess"),
+                prefix: new HarmonyMethod(typeof(Checks), nameof(CodexAdmin)));
+            foreach (bool force in new[] { false, true })
+            foreach (bool debug in new[] { false, true })
+            foreach (bool admin in new[] { false, true })
+            foreach (bool enableCheating in new[] { false, true })
+            {
+                forced.Value = force;
+                Player.m_debugMode = debug;
+                _codexAdmin = admin;
+                cheating.Value = enableCheating;
+                if ((bool)effective.GetValue(null) != (force && !(admin && debug)))
+                    throw new Exception($"Incorrect Codex discovery filter for force={force}, debug={debug}, admin={admin}, cheating={enableCheating}.");
+            }
+        }
+        finally
+        {
+            Player.m_debugMode = originalDebug;
+            cheating.Value = false;
+            forced.Value = false;
+            boundary.UnpatchSelf();
+        }
+        System.Console.WriteLine("PASS: Codex discovery restrictions respect debug mode and admin status with cheating enabled or disabled.");
     }
 }

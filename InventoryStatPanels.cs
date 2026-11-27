@@ -17,6 +17,10 @@ namespace InventorySlots;
 public sealed partial class InventorySlotsPlugin
 {
     private static readonly List<MovedPlayerStatPanel> PlayerStatLayout = new();
+    private static readonly List<RectTransform> PlayerStatRoots = new();
+    private readonly record struct PlayerStatLayoutInputs(RectTransform Host, Transform PlayerPanel, Transform InfoPanel,
+        TMP_Text Armor, TMP_Text Weight, int Columns, float ElementSpace);
+    private static PlayerStatLayoutInputs? _playerStatLayoutInputs;
 
     private static float GetAdvancedConfigFloat(ConfigEntry<float>? config, float fallback) =>
         config?.Value ?? fallback;
@@ -38,15 +42,43 @@ public sealed partial class InventorySlotsPlugin
         }
 
         RectTransform host = EnsurePlayerStatPanelHost(equipmentPanel);
+        var inputs = new PlayerStatLayoutInputs(host, gui.m_player, gui.m_infoPanel, gui.m_armor, gui.m_weight,
+            equipmentColumns, elementSpace);
+        if (_playerStatLayoutInputs == inputs) return;
+        // Publish before changing the hierarchy. If a callback adds a badge during
+        // layout, its invalidation survives and is handled on the next frame.
+        _playerStatLayoutInputs = inputs;
+        WatchPlayerStatLayout(gui.m_player, host);
+        WatchPlayerStatLayout(gui.m_infoPanel, host);
+        WatchPlayerStatLayout(host, host);
+
         float width = Mathf.Max(1, equipmentColumns) * elementSpace;
-        host.localPosition = new Vector3(width + SidePanelBackgroundPadding + PlayerStatPanelGap, -SidePanelBackgroundPadding, 0f) + (Vector3)PlayerStatPanelsFixedOffset;
-        host.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, elementSpace * 1.35f);
-        host.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, elementSpace * 1.6f);
-        host.gameObject.SetActive(true);
+        SetLocalPositionIfChanged(host, new Vector3(width + SidePanelBackgroundPadding + PlayerStatPanelGap, -SidePanelBackgroundPadding, 0f) + (Vector3)PlayerStatPanelsFixedOffset);
+        var size = host.rect.size;
+        if (!Mathf.Approximately(size.x, elementSpace * 1.35f))
+            host.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, elementSpace * 1.35f);
+        if (!Mathf.Approximately(size.y, elementSpace * 1.6f))
+            host.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, elementSpace * 1.6f);
+        if (!host.gameObject.activeSelf) host.gameObject.SetActive(true);
         if (host.GetSiblingIndex() != 0) host.SetAsFirstSibling();
 
+        InventoryPanels.MovedPlayerStatPanels.RemoveAll(panel => panel.Rect == null);
         MovePlayerStatPanelGroup(gui, host);
         LayoutPlayerStatPanels(elementSpace);
+    }
+
+    private static void WatchPlayerStatLayout(Transform? target, RectTransform host)
+    {
+        if (target == null) return;
+        if (!target.TryGetComponent(out PlayerStatLayoutObserver observer))
+            observer = target.gameObject.AddComponent<PlayerStatLayoutObserver>();
+        observer.Host = host;
+    }
+
+    internal static void InvalidatePlayerStatLayout(RectTransform? host)
+    {
+        if (_playerStatLayoutInputs is { } inputs && ReferenceEquals(inputs.Host, host))
+            _playerStatLayoutInputs = null;
     }
 
     private static RectTransform EnsurePlayerStatPanelHost(RectTransform equipmentPanel)
@@ -88,7 +120,8 @@ public sealed partial class InventorySlotsPlugin
             int weightIndex = weightRoot.GetSiblingIndex();
             int start = Mathf.Min(armorIndex, weightIndex);
             int end = Mathf.Max(armorIndex, weightIndex);
-            List<RectTransform> roots = new();
+            List<RectTransform> roots = PlayerStatRoots;
+            roots.Clear();
             for (int i = start; i <= end && i < sourceParent.childCount; i++)
             {
                 if (sourceParent.GetChild(i) is RectTransform sibling && ShouldMovePlayerStatSibling(gui, sibling))
@@ -103,7 +136,9 @@ public sealed partial class InventorySlotsPlugin
                 MovePlayerStatPanelRoot(roots[i], kind, host, i);
             }
 
-            MoveNamedPlayerStatPanelExtras(gui, host, roots.Count);
+            int nextSortOrder = roots.Count;
+            roots.Clear();
+            MoveNamedPlayerStatPanelExtras(gui, host, nextSortOrder);
             return;
         }
 
@@ -135,7 +170,10 @@ public sealed partial class InventorySlotsPlugin
 
     private static void MovePlayerStatPanelRoot(RectTransform root, PlayerStatPanelKind kind, RectTransform host, int sortOrder)
     {
-        MovedPlayerStatPanel? moved = InventoryPanels.MovedPlayerStatPanels.FirstOrDefault(panel => panel.Rect == root && !IsUnityNull(panel.Rect));
+        WatchPlayerStatLayout(root, host);
+        MovedPlayerStatPanel? moved = null;
+        foreach (var panel in InventoryPanels.MovedPlayerStatPanels)
+            if (panel.Rect == root) { moved = panel; break; }
         if (moved == null)
         {
             moved = new MovedPlayerStatPanel(kind, root, sortOrder);
@@ -183,15 +221,11 @@ public sealed partial class InventorySlotsPlugin
             return null;
         }
 
-        MovedPlayerStatPanel? moved = InventoryPanels.MovedPlayerStatPanels.FirstOrDefault(panel => !IsUnityNull(panel.Rect) && text.transform.IsChildOf(panel.Rect));
-        if (moved != null)
-        {
-            return moved.Rect;
-        }
-
-        RectTransform? textRect = text.GetComponent<RectTransform>();
-        RectTransform? candidate = textRect;
         Transform cursor = text.transform;
+        foreach (var panel in InventoryPanels.MovedPlayerStatPanels)
+            if (panel.Rect != null && cursor.IsChildOf(panel.Rect)) return panel.Rect;
+
+        RectTransform? candidate = cursor as RectTransform;
         while (cursor.parent != null && cursor.parent != gui.m_infoPanel && cursor.parent != gui.m_player)
         {
             cursor = cursor.parent;
@@ -235,19 +269,21 @@ public sealed partial class InventorySlotsPlugin
 
         foreach (MovedPlayerStatPanel panel in PlayerStatLayout)
         {
-            panel.Rect.anchorMin = new Vector2(0f, 1f);
-            panel.Rect.anchorMax = new Vector2(0f, 1f);
-            panel.Rect.pivot = new Vector2(0f, 1f);
-            panel.Rect.localScale = Vector3.one;
-            panel.Rect.localRotation = Quaternion.identity;
+            RectTransform rect = panel.Rect;
+            Vector2 topLeft = new(0f, 1f);
+            if (rect.anchorMin != topLeft) rect.anchorMin = topLeft;
+            if (rect.anchorMax != topLeft) rect.anchorMax = topLeft;
+            if (rect.pivot != topLeft) rect.pivot = topLeft;
+            if (rect.localScale != Vector3.one) rect.localScale = Vector3.one;
+            if (rect.localRotation != Quaternion.identity) rect.localRotation = Quaternion.identity;
             if (panel.Kind == PlayerStatPanelKind.QuickStackMiniButton)
             {
-                panel.Rect.localPosition = new Vector3(quickButtonIndex * 40f, -row * elementSpace * 0.72f, 0f);
+                SetLocalPositionIfChanged(rect, new Vector3(quickButtonIndex * 40f, -row * elementSpace * 0.72f, 0f));
                 quickButtonIndex++;
             }
             else
             {
-                panel.Rect.localPosition = new Vector3(0f, -row * elementSpace * 0.72f, 0f) + GetPlayerStatPanelOffset(panel.Kind);
+                SetLocalPositionIfChanged(rect, new Vector3(0f, -row * elementSpace * 0.72f, 0f) + GetPlayerStatPanelOffset(panel.Kind));
                 row++;
             }
 
@@ -292,6 +328,7 @@ public sealed partial class InventorySlotsPlugin
 
     internal static void RestorePlayerStatPanels()
     {
+        _playerStatLayoutInputs = null;
         for (int i = InventoryPanels.MovedPlayerStatPanels.Count - 1; i >= 0; i--)
         {
             InventoryPanels.MovedPlayerStatPanels[i].Restore();
@@ -300,8 +337,19 @@ public sealed partial class InventorySlotsPlugin
         InventoryPanels.MovedPlayerStatPanels.Clear();
         if (InventoryPanels.PlayerStatPanelHost != null && !IsUnityNull(InventoryPanels.PlayerStatPanelHost))
         {
-            InventoryPanels.PlayerStatPanelHost!.gameObject.SetActive(false);
+            if (InventoryPanels.PlayerStatPanelHost!.gameObject.activeSelf) InventoryPanels.PlayerStatPanelHost.gameObject.SetActive(false);
         }
     }
 
+}
+
+internal sealed class PlayerStatLayoutObserver : MonoBehaviour
+{
+    internal RectTransform? Host { get; set; }
+
+    private void OnTransformChildrenChanged() => InventorySlotsPlugin.InvalidatePlayerStatLayout(Host);
+    private void OnTransformParentChanged() => InventorySlotsPlugin.InvalidatePlayerStatLayout(Host);
+    private void OnRectTransformDimensionsChange() => InventorySlotsPlugin.InvalidatePlayerStatLayout(Host);
+    private void OnEnable() => InventorySlotsPlugin.InvalidatePlayerStatLayout(Host);
+    private void OnDisable() => InventorySlotsPlugin.InvalidatePlayerStatLayout(Host);
 }

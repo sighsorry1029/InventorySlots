@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 
 namespace InventorySlots;
 
@@ -26,22 +27,67 @@ internal static class ItemGroupRegistry
 {
     public static readonly IReadOnlyList<BuiltInItemGroupSection> Sections = new List<BuiltInItemGroupSection>
     {
-        new("Melee", "melee", "Melee", "AxeStone", "sword", "dualsword", "axe", "dualaxe", "club", "dualclub", "knife", "dualknife", "spear", "warpike", "polearm", "fists", "shield", "pickaxe", "tool"),
-        new("Ranged", "ranged", "Range", "Bow", "bow", "arrow", "crossbow", "bolt", "ammo", "bomb"),
+        new("Melee", "melee", "Melee", "AxeStone", "sword", "axe", "club", "knife", "spear", "polearm", "fists", "shield", "pickaxe", "tool", "tankards"),
+        new("Ranged", "ranged", "Range", "Bow", "bow", "arrow", "crossbow", "bolt", "bomb"),
         new("Magic", "magic", "Magic", "Eitr", "elementalmagic", "bloodmagic"),
         new("Equipment", "armor", "Equipment", "HelmetLeather", "helmet", "chest", "legs", "cape", "utility", "trinket"),
-        new("Food", "food", "Food", "CookedMeat", "healthfood", "staminafood", "eitrfood", "feast"),
-        new("Consumable", "consumable", "Consumable", "MeadHealthMinor", "mead", "potion"),
-        new("Meadbase", "meadbase", "Base", "MeadBaseHealthMinor", "meadbase"),
-        new("Misc", "misc", "Misc", "Dandelion", "trophy", "valuable")
+        new("Food", "food", "Food", "CookedMeat", "food", "foodprep", "feast"),
+        new("Consumable", "consumable", "Consumable", "MeadHealthMinor", "mead", "meadbase", "potion"),
+        new("Misc", "misc", "Misc", "Dandelion", "trophy", "valuable", "fish", "bait", "ammo", "material")
     };
 
-    private static readonly HashSet<string> BuiltInGroupIds = new(
-        new[] { "all", "favorite", "equipment" }
-            .Concat(Sections.Select(section => section.Id))
-            .Concat(Sections.SelectMany(section => section.Subgroups))
-            .Select(InventorySlotsConfigCore.NormalizeGroupId),
-        StringComparer.OrdinalIgnoreCase);
+    internal static readonly string[] FoodStatGroups = { "healthfood", "staminafood", "eitrfood" };
+    // Inventory/container sorting retains the group membership used by item rules.
+    internal static readonly string[] InventorySortSections = { "melee", "ranged", "magic", "armor", "food", "consumable", "meadbase", "misc" };
+
+    internal static readonly Dictionary<string, string[]> MeleeFamilyOrder = new(StringComparer.Ordinal)
+    {
+        ["sword"] = new[] { "1hsword", "greatsword", "dualsword" },
+        ["axe"] = new[] { "1haxe", "battleaxe", "dualaxe" },
+        ["club"] = new[] { "1hclub", "sledge", "dualclub" },
+        ["knife"] = new[] { "1hknife", "dualknife" },
+        ["spear"] = new[] { "standardspear", "warpike" },
+        ["shield"] = new[] { "buckler", "standardshield", "towershield" }
+    };
+
+    internal static readonly HashSet<string> MeleeFamilyIds = new(MeleeFamilyOrder.Values.SelectMany(ids => ids), StringComparer.Ordinal);
+
+    // Each classification pass shares its ordered lists. A replacement order after
+    // YAML reload gets its own mapping; old orders are free to be collected.
+    private static readonly ConditionalWeakTable<List<string>, int[]> MeleeDividerRanks = new();
+
+    internal static int GetDividerGroupRank(string section, int rank, Dictionary<string, List<string>>? orders)
+    {
+        if (section is not ("melee" or "food") || rank < 0 || rank == int.MaxValue ||
+            orders == null || !orders.TryGetValue(section, out var order)) return rank;
+        if (section == "food")
+            return rank < order.Count && Array.IndexOf(FoodStatGroups, order[rank]) >= 0 ? -1 : rank;
+        var parents = MeleeDividerRanks.GetValue(order, BuildMeleeDividerRanks);
+        return rank < parents.Length ? parents[rank] : rank;
+    }
+
+    private static int[] BuildMeleeDividerRanks(List<string> order)
+    {
+        var parents = new List<int>(order.Count);
+        foreach (string group in order)
+        {
+            int first = parents.Count;
+            int count = MeleeFamilyOrder.TryGetValue(group, out var families) ? families.Length : 1;
+            for (int i = 0; i < count; i++) parents.Add(first);
+        }
+        return parents.ToArray();
+    }
+
+    // The original appearance families use the parent name for the ordinary variant.
+    internal static int OrdinaryMeleeFamilyOffset(string group) => group == "shield" ? 1 : 0;
+
+    internal static readonly IReadOnlyDictionary<string, BuiltInItemGroupSection> SectionsById =
+        Sections.ToDictionary(section => section.Id, StringComparer.Ordinal);
+
+    // Item-rule names also include aggregates and exact families absent from the default order.
+    internal static readonly HashSet<string> BuiltInGroupIds = new(
+        GlobalSubgroupOrder().Concat(SectionsById.Keys).Concat(FoodStatGroups).Concat(MeleeFamilyIds)
+            .Concat(new[] { "all", "equipment" }), StringComparer.OrdinalIgnoreCase);
 
     public static bool TryNormalizeSectionId(string? rawId, out string sectionId)
     {
@@ -52,6 +98,11 @@ internal static class ItemGroupRegistry
         }
 
         string trimmed = rawId!.Trim();
+        if (trimmed == "Meadbase")
+        {
+            sectionId = "meadbase";
+            return true;
+        }
         BuiltInItemGroupSection? section = Sections.FirstOrDefault(candidate =>
             string.Equals(candidate.YamlName, trimmed, StringComparison.Ordinal));
         if (section == null)
@@ -63,49 +114,6 @@ internal static class ItemGroupRegistry
         return true;
     }
 
-    public static bool IsBuiltInGroupId(string groupId) =>
-        BuiltInGroupIds.Contains(InventorySlotsConfigCore.NormalizeGroupId(groupId));
-
-    internal static string? SpecialWeaponGroupAfter(string broadGroup) => broadGroup switch
-    {
-        "sword" => "dualsword",
-        "axe" => "dualaxe",
-        "club" => "dualclub",
-        "knife" => "dualknife",
-        "spear" => "warpike",
-        _ => null
-    };
-
-    // These more specific positions belong to the crafting and appearance lists.
-    // The broad group IDs retain their existing meaning in rules and inventory sorting.
-    private static readonly (string Family, string Parent, bool Before)[] CraftingMeleeFamilies =
-    {
-        ("greatsword", "sword", false), ("battleaxe", "axe", false), ("sledge", "club", false),
-        ("buckler", "shield", true), ("towershield", "shield", false)
-    };
-
-    internal static string? BroadMeleeFamily(string? family)
-    {
-        if (family == null) return null;
-        foreach (var entry in CraftingMeleeFamilies)
-            if (family == entry.Family) return entry.Parent;
-        return family switch
-        {
-            "dualsword" => "sword", "dualaxe" => "axe", "dualclub" => "club",
-            "dualknife" => "knife", "warpike" => "spear", _ => null
-        };
-    }
-
-    internal static void ExpandCraftingMeleeFamilies(List<string> order, ICollection<string>? customGroups = null)
-    {
-        foreach (var entry in CraftingMeleeFamilies)
-        {
-            int parent = order.IndexOf(entry.Parent);
-            if (parent >= 0 && !order.Contains(entry.Family) && customGroups?.Contains(entry.Family) != true)
-                order.Insert(entry.Before ? parent : parent + 1, entry.Family);
-        }
-    }
-
     public static IEnumerable<string> GlobalSubgroupOrder() =>
-        new[] { "favorite" }.Concat(Sections.SelectMany(section => section.Subgroups)).Distinct(StringComparer.OrdinalIgnoreCase);
+        Sections.SelectMany(section => section.Subgroups).Distinct(StringComparer.OrdinalIgnoreCase);
 }

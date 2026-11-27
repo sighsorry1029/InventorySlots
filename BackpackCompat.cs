@@ -183,7 +183,7 @@ public sealed partial class InventorySlotsPlugin
             TryGetSmoothbrainBackpacksApi(out SmoothbrainBackpacksApi? smoothbrainApi) &&
             smoothbrainApi != null)
         {
-            smoothbrainApi.SyncEquippedBackpack(player, null);
+            smoothbrainApi.SyncEquippedBackpack(player, null, onlyIfCurrent: item);
             if (ReferenceEquals(_lastSmoothbrainBackpackCompatItem, item))
             {
                 _lastSmoothbrainBackpackCompatItem = null;
@@ -244,7 +244,14 @@ public sealed partial class InventorySlotsPlugin
         }
 
         ItemData? current = FindCustomEquippedItem(player, IsSmoothbrainBackpackItem);
-        api.SyncEquippedBackpack(player, current);
+        if (current != null || TryGetSlotById(SmoothbrainBackpackSlotId, out _))
+        {
+            api.SyncEquippedBackpack(player, current);
+        }
+        else if (_lastSmoothbrainBackpackCompatItem != null)
+        {
+            api.SyncEquippedBackpack(player, null, onlyIfCurrent: _lastSmoothbrainBackpackCompatItem);
+        }
         _lastSmoothbrainBackpackCompatItem = current;
     }
 
@@ -259,8 +266,23 @@ public sealed partial class InventorySlotsPlugin
 
         ItemData? currentBag = FindCustomEquippedItem(player, IsRustyBagItem);
         ItemData? currentQuiver = FindCustomEquippedItem(player, IsRustyQuiverItem);
-        api.SyncBag(player, currentBag);
-        api.SyncQuiver(player, currentQuiver);
+        if (currentBag != null || TryGetSlotById(RustyBagSlotId, out _))
+        {
+            api.SyncBag(player, currentBag);
+        }
+        else if (_lastRustyBagCompatItem != null)
+        {
+            api.ClearBagIfCurrent(player, _lastRustyBagCompatItem);
+        }
+
+        if (currentQuiver != null || TryGetSlotById(RustyQuiverSlotId, out _))
+        {
+            api.SyncQuiver(player, currentQuiver);
+        }
+        else if (_lastRustyQuiverCompatItem != null)
+        {
+            api.ClearQuiverIfCurrent(player, _lastRustyQuiverCompatItem);
+        }
         _lastRustyBagCompatItem = currentBag;
         _lastRustyQuiverCompatItem = currentQuiver;
     }

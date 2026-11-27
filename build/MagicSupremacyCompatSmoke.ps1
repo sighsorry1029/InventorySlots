@@ -24,7 +24,8 @@ $unequip = Read-SourceRange 'SlotEquipController.cs' '    internal static void U
 $relocate = Read-SourceRange 'InventoryPlacementCore.cs' '    private static bool TryRelocateSlotEquipBlockingItem(' '    private static bool IsUsableRegularCell('
 $reconcile = Read-SourceRange 'InventoryIntegrityValidation.cs' '    private static bool ReconcileMagicSupremacyTomeAssignments(' '    private static bool ClearDuplicateCustomEquipmentAssignments('
 $release = Read-SourceRange 'InventoryIntegrityValidation.cs' '    private static bool TryReleaseItemToRegularInventory(' '    private static void WarnUnableToReleaseSlotItem('
-$utility = Read-SourceRange 'YamlConfiguration.cs' '        bool hasMagicSupremacySlot =' '        SlotDefinitions.Add(new SlotDefinition("trinket"'
+$utility = Read-SourceRange 'YamlConfiguration.cs' '        SlotDefinitions.Add(new SlotDefinition("utility"' '        SlotDefinitions.Add(new SlotDefinition("trinket"'
+$lookup = Read-SourceRange 'InventorySlotLayout.cs' '    internal static bool TryGetSlotById(' '    private static bool TryResolveCurrentSlotDefinition('
 $equipPatch = Read-SourceRange 'EquipmentRoutingPatches.cs' '[HarmonyPatch(typeof(Humanoid), "EquipItem"' '[HarmonyPatch(typeof(Humanoid), "IsItemEquiped"'
 $handler = Read-SourceRange 'SlotEquipPatchHandlers.cs' '    internal static bool TryOverrideHumanoidEquipItem(' '    internal static void OnHumanoidIsItemEquipped('
 $plugin = [IO.File]::ReadAllText((Join-Path $root 'Plugin.cs'))
@@ -57,9 +58,9 @@ $relocate
 $reconcile
 $release
 $handler
+$lookup
 private static void BuildUtilityDefinition() {
     var yamlSlots = new List<YamlSlot>();
-    if (HasDedicatedYaml) yamlSlots.Add(new YamlSlot { Id = MagicSupremacyBeltSlotId });
 $utility
 }
 }
@@ -118,6 +119,8 @@ public class Humanoid {
 }
 public sealed class Player : Humanoid {
     public static Player? m_localPlayer;
+    public bool IsEquipActionQueued(ItemData item) => false;
+    public void RemoveEquipAction(ItemData item) => throw new NotSupportedException();
     public bool m_isLoading;
     public readonly Dictionary<string, string> Saved = new();
     public List<ItemData> CustomItems => Inventory.m_inventory;
@@ -178,7 +181,24 @@ public sealed partial class InventorySlotsPlugin {
     private static bool ModLoaded = true;
     private static int Checks;
     private sealed class YamlSlot { public string Id = "", Name = "MagicBelt"; public List<string> Items = new(); }
-    private static bool HasDedicatedYaml = true;
+    // The optional PoV provider is absent in this Magic Supremacy fixture.
+    private interface IPov {
+        ItemData? NativeItem(Player player, string id);
+        ItemData? TrinketItem(Player player, string id);
+        ItemData? QuiverItem(Player player);
+        void RemoveNativeItem(Player player, string id);
+        bool Enabled();
+        bool Accepts(string id, ItemData item);
+    }
+    private static readonly IPov? _pov = null;
+    private static int _povMutationDepth;
+    private static bool IsPathOfValheimanMutationPending(Player player) => false;
+    private static bool IsPathOfValheimanNativeEquipmentSlot(SlotDefinition slot) => false;
+    private static bool IsPathOfValheimanTrinketSlot(SlotDefinition slot) => false;
+    private static bool IsPathOfValheimanTrinketItem(ItemData item) => false;
+    private static bool RestorePathOfValheimanTrinket(Player p, Inventory i, ItemData item) => throw new NotSupportedException();
+    private static bool TryEquipPathOfValheimanTrinket(Player p, Inventory i, ItemData item, SlotDefinition slot) => throw new NotSupportedException();
+    private static bool TryPutPathOfValheimanItem(Player p, string id, ItemData item) => throw new NotSupportedException();
     private static YamlSlot UtilityYaml = new();
     private const string SlotIdKey = "slot", EquippedByKey = "owner";
     private static class InventorySafety { public static bool SuppressSlotAutoEquip, RoutingEquipToDedicatedSlot; }
@@ -245,7 +265,7 @@ public sealed partial class InventorySlotsPlugin {
     }
     private static void Check(bool result, string message) { Checks++; if (!result) throw new Exception(message); }
     private static Player FreshSlots(bool dedicated = true, params string[] utilityItems) {
-        ModLoaded = true; HasDedicatedYaml = dedicated; SlotDefinitions.Clear();
+        ModLoaded = true; SlotDefinitions.Clear();
         UtilityYaml = new YamlSlot { Items = utilityItems.ToList() };
         _lastMagicSupremacyBeltCompatItem = null;
         BuildUtilityDefinition();
@@ -269,8 +289,8 @@ public sealed partial class InventorySlotsPlugin {
         Check(first.Data[SlotIdKey]==MagicSupremacyBeltSlotId && player.m_utilityItem==null,"Tome does not also take vanilla Utility ownership");
 
         player=FreshSlots(false); inventory=player.Inventory; first=Add(player,Frost,0);
-        Check(Magic_Supremacy.CustomSlotSystem.Tomes.All(p=>Slot("utility").Accepts(new ItemData(p))),"Removing entry enables all native Tomes in Utility without item lists");
-        Check(TryFindDedicatedEquipmentSlot(player,inventory,first,out route) && route!.Id=="utility","No dedicated entry routes to Utility");
+        Check(Magic_Supremacy.CustomSlotSystem.Tomes.All(p=>Slot("utility").Accepts(new ItemData(p))),"Disabling MagicBelt enables all native Tomes in Utility without item lists");
+        Check(TryFindDedicatedEquipmentSlot(player,inventory,first,out route) && route!.Id=="utility","Disabled MagicBelt routes to Utility");
         Check(TryRouteHumanoidEquipToDedicatedSlot(player,first,out handled) && handled && first.Data[SlotIdKey]=="utility","Fallback Utility uses custom ownership");
         CheckNative(player,first,"Utility equip synchronizes native state and saved GUID");
         first.Data.Remove(SlotIdKey); first.Data.Remove(EquippedByKey); first.m_equipped=false;
@@ -290,7 +310,7 @@ public sealed partial class InventorySlotsPlugin {
         first=Add(player,Frost,0); TryEquipIntoSlot(player,inventory,first,broad);
         Check(wind.m_equipped && player.m_utilityItem==wind && first.m_equipped,"Windcaller in Utility can coexist with native Tome; overlapping whitelist does not unequip it");
 
-        // Existing saved dedicated Tome after its YAML entry was removed. Replacing
+        // Existing saved dedicated Tome after its YAML entry was disabled. Replacing
         // occupied Utility must relocate both items or preserve the whole transaction.
         player=FreshSlots(false); inventory=player.Inventory;
         wind=Add(player,Wind,0); TryEquipIntoSlot(player,inventory,wind,Slot("utility"));

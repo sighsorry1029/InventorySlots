@@ -204,20 +204,21 @@ public sealed partial class InventorySlotsPlugin
     }
 
     private static void LayoutPathOfValheimanWallet(InventoryGrid grid, InventoryElement element, Player player,
-        Inventory inventory, SlotDefinition slot, Vector3 origin, int rows)
+        Inventory inventory, SlotDefinition slot, Vector3 origin, int rows, int visiblePins)
     {
         bool occupied = TryGetSlotGridPos(inventory, slot, out Vector2i cell) && inventory.GetItemAt(cell.x, cell.y) is ItemData;
         bool visible = occupied || IsQuickSlotUnlocked(player, slot);
-        element.gameObject.SetActive(visible);
+        SetInventoryCellActive(element.gameObject, visible);
         element.m_used = true;
         if (!visible) return;
         var rect = (RectTransform)element.transform;
-        rect.SetParent(grid.m_gridRoot, false);
+        if (rect.parent != grid.m_gridRoot) rect.SetParent(grid.m_gridRoot, false);
         float size = Mathf.Clamp(grid.m_elementSpace * .72f, 42f, 58f);
         float scale = size / grid.m_elementSpace;
-        rect.localScale = Vector3.one * scale;
-        rect.localRotation = Quaternion.identity;
-        rect.localPosition = origin + CalculateInventoryBottomButtonPosition(inventory.GetWidth(), rows, grid.m_elementSpace, size, inventory.GetWidth() - 1);
+        Vector3 targetScale = Vector3.one * scale;
+        if (rect.localScale != targetScale) rect.localScale = targetScale;
+        if (rect.localRotation != Quaternion.identity) rect.localRotation = Quaternion.identity;
+        SetLocalPositionIfChanged(rect, origin + CalculateInventoryBottomButtonPosition(inventory.GetWidth(), rows, grid.m_elementSpace, size, inventory.GetWidth() - 1));
         WalletFrame frame = element.GetComponent<WalletFrame>() ?? element.gameObject.AddComponent<WalletFrame>();
         frame.Configure(element);
         _walletFrame = frame;
@@ -247,7 +248,7 @@ public sealed partial class InventorySlotsPlugin
         }
         UpdateSlotBindingLabel(element, null);
         HideFavoriteBorder(element);
-        UpdateInventoryPinnedTooltipBorder(grid, element, cell);
+        UpdateInventoryPinnedTooltipBorder(grid, element, cell, visiblePins);
     }
 
     // Owned by the native cell; destruction/recreation follows InventoryGrid.

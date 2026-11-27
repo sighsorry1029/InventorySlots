@@ -132,7 +132,7 @@ public sealed partial class InventorySlotsPlugin
         public Inventory? InventoryLimitCountCacheInventory;
         public int InventoryLimitCountCachePlacementVersion = -1;
         public int InventoryLimitCountCacheRuleVersion = -1;
-        public readonly Dictionary<string, long> InventoryLimitCountCache = new(StringComparer.OrdinalIgnoreCase);
+        public readonly Dictionary<string, long> InventoryLimitCountCache = new(InventorySlotsConfigCore.InventoryLimitTargets);
         public string LastInventoryLimitMessageKey = "";
         public float LastInventoryLimitMessageTime = -1f;
         public bool SlotUnequipInProgress;
@@ -158,14 +158,11 @@ public sealed partial class InventorySlotsPlugin
         public readonly Dictionary<string, List<string>> PredefinedGroupDefinitions = new(StringComparer.OrdinalIgnoreCase);
         public readonly List<string> PredefinedGroupOrder = new();
         public readonly Dictionary<string, List<string>> PredefinedGroupOrders = new(StringComparer.OrdinalIgnoreCase);
-        public readonly Dictionary<string, int> InventoryLimits = new(StringComparer.OrdinalIgnoreCase);
+        public readonly Dictionary<string, HashSet<string>> SectionPrefabNames = new(StringComparer.Ordinal);
+        public readonly Dictionary<string, int> InventoryLimits = new(InventorySlotsConfigCore.InventoryLimitTargets);
         public readonly Dictionary<string, int> ResourceTierByToken = new(StringComparer.OrdinalIgnoreCase);
-        public readonly HashSet<string> CookingStationInputTokens = new(StringComparer.OrdinalIgnoreCase);
-        public readonly HashSet<string> CraftingRecipeFoodInputTokens = new(StringComparer.OrdinalIgnoreCase);
-        public readonly HashSet<string> CookingStationFoodInputTokens = new(StringComparer.OrdinalIgnoreCase);
         public readonly HashSet<string> FermenterInputTokens = new(StringComparer.OrdinalIgnoreCase);
         public readonly HashSet<string> FermenterOutputTokens = new(StringComparer.OrdinalIgnoreCase);
-        public readonly HashSet<string> FermenterFoodInputTokens = new(StringComparer.OrdinalIgnoreCase);
         public readonly Dictionary<string, string> ItemNameTokens = new(StringComparer.OrdinalIgnoreCase);
         public readonly Dictionary<string, YamlMatchToken> YamlMatchTokens = new(StringComparer.Ordinal);
         public Dictionary<string, int> RestockTargetStackLimits = new(StringComparer.OrdinalIgnoreCase);
@@ -180,6 +177,7 @@ public sealed partial class InventorySlotsPlugin
         public int QuickSlotDefinitionCacheVersion = -1;
         public int CachedObjectDbItemCount = -1;
         public int CachedStationInputObjectDbItemCount = -1;
+        public int CachedStationInputSceneId;
         public int CachedStationInputPrefabCount = -1;
         public int CachedStationInputRecipeCount = -1;
         public bool StationInputTokensInitialized;
@@ -219,12 +217,8 @@ public sealed partial class InventorySlotsPlugin
     private static Dictionary<string, List<string>> PredefinedGroupOrders => InventoryDefinitions.PredefinedGroupOrders;
     private static Dictionary<string, int> InventoryLimits => InventoryDefinitions.InventoryLimits;
     private static Dictionary<string, int> ResourceTierByToken => InventoryDefinitions.ResourceTierByToken;
-    private static HashSet<string> CookingStationInputTokens => InventoryDefinitions.CookingStationInputTokens;
-    private static HashSet<string> CraftingRecipeFoodInputTokens => InventoryDefinitions.CraftingRecipeFoodInputTokens;
-    private static HashSet<string> CookingStationFoodInputTokens => InventoryDefinitions.CookingStationFoodInputTokens;
     private static HashSet<string> FermenterInputTokens => InventoryDefinitions.FermenterInputTokens;
     private static HashSet<string> FermenterOutputTokens => InventoryDefinitions.FermenterOutputTokens;
-    private static HashSet<string> FermenterFoodInputTokens => InventoryDefinitions.FermenterFoodInputTokens;
     private static Dictionary<string, string> ItemNameTokens => InventoryDefinitions.ItemNameTokens;
     private static readonly string[] PlayerStatPanelExtraNames = { "Jewelcrafting Synergy", "Trash" };
     private static readonly string[] QuickStackStoreMiniButtonNames = { "sortInventoryButton", "restockAreaButton", "quickStackAreaButton", "favoritingTogglingButton" };

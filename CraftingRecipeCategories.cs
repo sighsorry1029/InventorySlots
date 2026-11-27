@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using ItemData = ItemDrop.ItemData;
 
 namespace InventorySlots;
 
@@ -9,7 +8,7 @@ public sealed partial class InventorySlotsPlugin
     {
         List<CraftingRecipeGroupFilter> filters = new()
         {
-            new("favorite", "Favor", _ => false, iconPrefab: "piece_chest_treasure")
+            new("favorite", "Favor", _ => false)
         };
 
         foreach (BuiltInItemGroupSection section in ItemGroupRegistry.Sections)
@@ -18,7 +17,12 @@ public sealed partial class InventorySlotsPlugin
             filters.Add(new CraftingRecipeGroupFilter(
                 sectionId,
                 section.Label,
-                item => ItemMatchesTopLevelGroup(item, sectionId),
+                sectionId switch
+                {
+                    "ranged" => MatchesRangedDisplaySection,
+                    "misc" => _ => true, // The final button collects everything the preceding sections left over.
+                    _ => item => ItemMatchesTopLevelGroup(item, sectionId)
+                },
                 iconPrefab: section.IconPrefab));
         }
 

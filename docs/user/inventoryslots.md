@@ -49,7 +49,7 @@ Both panels share the inventory grid's parent movement and open/close animation.
 
 Saved panel positions are preserved. Renumbered `.cfg` sections use their new defaults as described below. To apply the new layout to an existing installation, select Left and turn following Off. With the game closed, set `inventory.equipmentSlotsPanelPosition` to `{x: -82, y: 0}`, `inventory.quickSlotsPanelPosition` to `{x: -82, y: -235}`, `inventory.quickSlotsPanelManuallyPlaced` to `false`, and `inventory.quickSlotsHudPosition` to `null` in `InventorySlots/ClientState.yml`. Keep the rest of that file, including favorite memory. A null HUD position selects the viewport-based default; a saved position retains its existing HUD-local coordinates. The manual-placement flag distinguishes a dragged quick-slot panel from the automatic default, including PoV ring spacing.
 
-`QuickSlots` in YAML defines accepted item groups. Defaults include `Melee`, `Ranged`, `Magic`, `healthfood`, `staminafood`, `eitrfood`, `mead`, and `potion`. These rules also affect automatic placement: a matching item's new stack prefers the hotbar before regular rows; a non-matching item prefers regular rows. Compatible partial stacks fill first, and an explicit drag destination is preserved.
+`QuickSlots` in YAML defines accepted item groups. The defaults are `Melee`, `Ranged`, `Magic`, `food`, `mead`, and `potion`. Listing `healthfood`, `staminafood`, and `eitrfood` individually accepts the same items as `food`. A matching item's new stack prefers the hotbar before regular rows. Other items prefer regular rows. Compatible partial stacks fill first, and an explicit drag destination is preserved.
 
 ### Add a custom equipment slot
 
@@ -79,6 +79,8 @@ directional navigation continues to follow the game's underlying inventory grid;
 it does not yet follow the small cells' visual row wrapping.
 
 Edit the `Slots` list in `InventorySlots/InventorySlots.yml`. Preserve existing entries and use a stable, unique `id`; custom slots follow YAML order. The `items` list can reference exact item names, built-in groups, or your custom groups.
+
+Set `enabled: false` to turn off an additional equipment slot while keeping its name and item rules for later. Omitting `enabled` means `true`. Removing a custom entry such as `circlet` removes that slot. Removing a built-in compatibility entry restores automatic detection, and detected slots are appended after the listed equipment slots. The six vanilla slots are always available under the normal progression rules.
 
 ```yaml
 Slots:
@@ -129,6 +131,9 @@ Configuration Manager groups settings by feature, in this order:
 | **7 - Inventory Buttons** | Inventory buttons and restock rules. |
 | **8 - Keyboard & Mouse** | Global mouse UI scroll multiplier, followed by keyboard/mouse shortcuts and quick-slot keys 1–9. |
 | **9 - Controller Input** | Gamepad scrolling and controller bindings. |
+| **10 - Codex** | Tab visibility, discovery and blacklist filters, navigation shortcuts, display settings and admin spawning. |
+| **11 - Appearance** | Appearance discovery, compatibility, costs, scrolling, and sort dividers. |
+| **12 - Stats** | Stats tab visibility and scrolling. |
 
 Changing a section does not change its defaults or server-sync policy. Values saved under the former section names are not migrated; reapply customized values in the new sections. The crafting view, grid size, and recipe sort preferences are saved under **4 - Crafting** but remain hidden in Configuration Manager because the crafting panel provides those controls. Shared button and restock settings are explained in the inventory-actions guide.
 
@@ -143,7 +148,21 @@ The setting is synchronized when InventorySlots is installed on the server and f
 
 ## Item groups
 
-The fixed top-level sections are `Melee`, `Ranged`, `Magic`, `Equipment`, `Food`, `Consumable`, `Meadbase`, and `Misc`. Their lists set subgroup order for crafting and sorting. Other keys define custom groups containing **exact prefab/internal item names**, rather than nested group references.
+Crafting and Codex share the ordered sections `Melee`, `Ranged`, `Magic`, `Equipment`, `Food`, `Consumable`, and `Misc`. Each section lists groups or prefab IDs in display order. A registered built-in or custom group takes priority, including an empty custom group. Other entries match the prefab ID directly, ignoring case and preserving punctuation. For example, `Melee: [sword, tankards, GoodTankard]` puts `GoodTankard` after the tankards without granting tankard membership. To select a prefab named `sword` individually, define `singleSword: [sword]` and list `singleSword` in the section.
+
+Under a built-in subgroup, list extra prefab/internal item names to extend its automatic matches. An empty list adds nothing. A custom group contains exactly the items you list.
+
+Under `Groups.Food`, the default order is `food`, `foodprep`, then `feast`. Ordinary foods appear in health, stamina, then Eitr order. Cooking preparations include direct cooking station or oven inputs such as raw fish and bread dough. Feasts include their placement items.
+
+In slot, death keep, and inventory limit rules, lowercase `food` accepts ordinary foods only. Capitalized `Food` accepts the entire section, including cooking preparations, feasts, and custom groups listed under `Groups.Food`. If an older rule used `food` to cover feasts as well, list both `food` and `feast`, or use `Food` for the full section.
+
+Under `Consumable`, fermented meads come first, then fermenter inputs (`meadbase`), then potions. Older `Meadbase` section definitions still identify custom fermenter inputs. Slot and carry rules use `meadbase` to include these inputs.
+
+`Misc` sorts trophies, valuables, fish, bait, ammunition, and materials in that order. Items without a matching subgroup appear last. The `material` subgroup includes iron, stone, and other items with the game's Material type that have no more specific group. Use `QuickSlots: [material]` for those resources or `QuickSlots: [Misc]` for the whole section. You can extend the subgroup with a prefab list under `Groups.material`.
+
+Arrows, bolts, and bombs appear under `Ranged`. Fishing bait appears under `Misc → bait` and other ammunition under `Misc → ammo`. In slot and carry rules, `ammo` covers all ammunition.
+
+Under `Misc`, `bait` matches fishing ammunition and `fish` matches items with the game's Fish type. Fishing rods appear under `Melee → tool`. The `tankards` subgroup matches one-handed items whose primary action is `emote_drink`, including Odin's horn. A list under `Groups.tankards` now adds to those matches, including for the shared tankard carry limit. To keep an exact list from an older profile, give it a custom group name and reference that name in the rule.
 
 ```yaml
 Groups:
@@ -156,7 +175,7 @@ Groups:
     - THSwordSlayer
 ```
 
-Use a custom name that does not collide with a built-in subgroup. Adding `custom_swords` to the Melee ordering does not redefine the built-in Melee membership used by other rules. Reference `custom_swords` explicitly wherever you want that custom list, such as a slot's `items`, `QuickSlots`, `InventoryLimits`, or `KeepOnDeath`.
+Items in `custom_swords` also match `Melee` in this example. Reference `custom_swords` in a slot's `items`, `QuickSlots`, `InventoryLimits`, or `KeepOnDeath` to select just that list.
 
 ## Inventory limits and death rules
 
@@ -182,11 +201,10 @@ KeepOnDeath:
 
 Turn **Enable Death Keep Rules** Off to disable this feature.
 
-With **Path of Valheiman**, these YAML rules also require the player's **Bound Gear**
-effect (also called Grave Tether). Unlocking it enables the existing YAML selection,
-including matching spare gear in the backpack; refunding it locks the rules again.
-This requirement is independent of PoV's Equipment system option. PoV's own death
-benefits, world death rules and Magic Purse coin protection remain separate.
+With **Path of Valheiman**, the server setting **99 - Compatibilities → Require PoV Bound Gear**
+defaults to **On**. InventorySlots checks the player's Bound Gear effect (also called Grave Tether)
+at each death before applying the YAML list, including matching spare gear in the backpack.
+Set it to **Off** to use the YAML list for any character while **Enable Death Keep Rules** is On.
 
 ## Crafting and comparisons
 
@@ -199,13 +217,49 @@ Use the **Grid / List** button immediately left of the search field to switch vi
 
 In **4 - Crafting**, set **Crafting Grid Scroll Mode** and **Crafting List Scroll Mode** independently to **Row** or **Page**. Grid defaults to **Row** (one row per wheel step); List defaults to **Page** (14 rows per step). In Grid, a page is the current visible height, from 4 to 8 rows depending on zoom. Scrolling stops at the final row, so the last page can overlap the previous one. Changes apply immediately and are saved locally. Scrollbar dragging and item-detail scrolling remain independent of these wheel settings.
 
+In **10 - Codex**, **Codex** defaults to **On** whether or not VNEI is installed. A translucent orange background (`FF942970` in RGBA) marks the selected prefab in the catalog and wherever it appears in its detail grid.
+
+The mouse's rear side button (`Mouse3`) goes back in Codex history. The front side button (`Mouse4`) goes forward. You can rebind both under **Go Back Hotkey** and **Go Forward Hotkey**.
+
+**Enable Cheating** is off by default. A local host or server admin can turn it on and right-click a Codex item to add one full stack to their own inventory. Right-clicking a creature, building piece or world prefab spawns one in front of the player. No-cost mode grants no admin privileges.
+
+InventorySlots verifies remote admin access for each click. A server with InventorySlots answers a direct permission query. On a vanilla server the client uses the AdminQoL approach, sending a fresh random token to the game's `Unban` command and checking the reply from that server. The token does not identify a player.
+
+**Force Show Only Known** is a server setting. It defaults to `false`, so the Codex includes undiscovered entries. Set it to `true` to limit browsing, search, **F7** lookup and recipe details to each character's discoveries. A single-player character, the multiplayer host or a verified server admin can see undiscovered entries while Valheim's `debugmode` is active. Turning off `debugmode` restores the discovery filter. Enabling `devcommands` or `nocost` alone keeps the filter active. Spawning still requires **Enable Cheating** and its own admin check.
+
+**Use Item Blacklist** (default `true`) hides the prefab IDs in `codex.yml` from the Codex and its recipe routes. The blacklist and VeiledRecipes masking apply even in debug mode. YAML and PNG exports include undiscovered entries and entries hidden by your blacklist. Prefabs that another mod explicitly excludes stay hidden in both the Codex and exports.
+
+With the Codex enabled, enter a world and run `is_refer` in the console to write the full prefab ID list to `BepInEx/config/InventorySlots/Codex.reference.yml`. Run `is_icons` to export all available Codex icons as PNGs under `BepInEx/InventorySlots-Export/icons`, grouped by source mod.
+
+**Codex Grid Scroll Mode** defaults to **Page**. Each wheel step moves one visible page in the area under the pointer. The catalog and recipe details show 4 to 8 rows per page at the current zoom. The route icon bar shows two rows per page and scrolls upward to reveal later routes. Choose **Row** to move one row at a time.
+
+Hover over an inventory or container item and press **F7** to open its entry, even while viewing another entry in the Codex. The same key works on crafting recipes, ingredients, stations, and appearances in their respective tabs. You can change it under **10 - Codex → Open Hovered Prefab**. Inside the Codex, click a prefab to open its entry or a route button at the top to filter the current entry.
+
+All and Items can be sorted by **Group**, **Tier**, or **Mod**. Pieces, Creatures and World always use Mod sorting. Valheim comes first, followed by mods in name order, then unidentified sources. Favorites lead each mod. Hover over a prefab in this view to see its source. Detail routes remember a separate Group/Tier preference.
+
+Open the arrow at the right of the Codex search box to choose a source mod. The picker works in all five catalog lists with any sort order. Select **Valheim** and type `iron`, for example, to search the base game's entries. The selected source appears in orange. The left side shows only categories with results for that source and search, including **Favorites** if any match. Click **×** or choose **All mods** to clear the source and keep your search text. The wheel moves one row at a time inside the picker.
+
+The Codex saves prefab sources in `InventorySlots/CodexCache` under the local Valheim save folder. Mod sorting and the picker reuse them on the same profile and game version, even after you add, update, or remove mods. The Codex checks current registrations in the background and updates any changed sources.
+
+Route buttons show how to obtain the selected prefab, followed by how to use it. Select a station, merchant, building tool, or the hand-crafting icon to see its routes. Choose **No station** for world interactions. For example, a log's page shows which trees produce it and what happens when you chop that log. Click a resulting piece to see what it yields in turn. When an action gives both random drops and guaranteed results, the two groups appear on separate rows.
+
+Codex routes also include incinerator conversions, creatures growing into adults, and creatures produced by spawn areas. A spawner’s percentage is the chance of choosing that creature on an eligible spawn attempt.
+
 Search matches display names, English names, internal/prefab names, and recipe materials. Recipe favorites and upgrade-item favorites are separate; an upgrade favorite belongs to that particular item. Sorting can consider favorites, craftability, resource tier, group, set, and name. Queue up to **999 operations**; each operation still checks materials, available space, inventory limits, and the station.
 
-Grid cells show the localized item name beneath the icon by default. Turn off **Show Crafting Grid Item Names** in **4 - Crafting** for the icon-only layout.
+Crafting grid cells show the localized item name beneath the icon.
 
-**4 - Crafting → Show Sort Dividers** controls the thin green lines between tiers or groups in crafting lists, crafting grids and the Appearance grid. It defaults to **On** for each client. Green lines appear between non-favorites and stop where a neighboring favorite's outline begins. Applied looks appear together without dividers.
+Crafting defaults to **Groups** for green sort dividers. Codex and Appearance default to **On**. With Group sorting, **On** draws a line at each subgroup and variant. **Groups** draws a line between swords and axes while keeping one-handed swords, greatswords, and dual swords together. It also keeps health, stamina, and eitr foods together. Both modes show tier changes in Tier sorting and source changes in Codex Mod sorting. **Off** hides the green lines.
 
-**4 - Crafting → Merge Favorite Outlines** defaults to **On**. Favorites that share an edge in a crafting list, crafting grid or the Appearance grid share a yellow outline. Set it to **Off** to outline each favorite individually. Upgrade favorites also use yellow.
+| Section | Setting | Applies to |
+| --- | --- | --- |
+| **4 - Crafting** | **Show Crafting Sort Dividers** | Grid and List in Craft, Upgrade and compatible crafting tabs |
+| **10 - Codex** | **Show Codex Sort Dividers** | Catalog entries, sorted detail routes, and the ends of multi-row routes |
+| **11 - Appearance** | **Show Appearance Sort Dividers** | Appearance gallery |
+
+Green lines stop at favorite outlines. Applied looks appear together without dividers. In the Codex, a thin light blue line separates an expanded upgrade list from the next recipe when both are visible, even when sort dividers are off.
+
+Adjacent favorites in Crafting, Upgrade, Appearance and the Codex share one blue outline. In grid view, the bottom outline sits halfway across the row gap, even above an empty slot or below the last visible row.
 
 Craft, Upgrade, Jewelcrafting's Socket, Recycle N Reclaim's Reclaim, and PoV's Salvage tabs support both views and scroll settings. In List, Socket warnings and Reclaim status messages appear above the item description; material costs, returned-item icons, and action buttons stay below. Other external tabs such as VNEI retain their own layouts and scrolling.
 
@@ -217,7 +271,18 @@ Hover tooltips can scroll, and up to three pinned tooltips can compare gear, mea
 
 Crafting and inventory/container sorting have separate client sort preferences. `TierThenGroup` sorts by resource tier first; `GroupThenTier` sorts by group first. Crafting controls are on its panel, while inventory/container settings are under **3 - Inventory & Containers**.
 
-Crafting and Appearance use the same equipment family order. With the default Melee order, one-handed axes, battleaxes and dual axes appear together in that order. Shields follow buckler, shield and tower shield order. Crafting uses the recipe item's own equipment type, skill and wielding style. A family override in `Transmog.yml` applies only to Appearance. An `axe` or `shield` rule in `InventorySlots.yml` still matches its full group.
+Crafting, Codex and Appearance follow the order of the broad groups in `Groups.Melee`. Moving `axe` ahead of `sword` moves the whole axe group. Tier-first sorting keeps each family's order within a tier. Crafting, Codex and item rules use the item's own equipment type, skill and wielding style. A family override in `Transmog.yml` applies only to Appearance.
+
+In `QuickSlots`, equipment slot rules, `KeepOnDeath` and `InventoryLimits`, use `sword` for all swords or `1hsword` for one-handed swords only. For example, `dualsword: [ModTwinBlades]` adds that prefab to `dualsword`, `sword`, and `Melee`. Adding it directly to `sword` leaves its weapon subtype to automatic detection. These additions affect classification and sorting. Appearance compatibility still uses the equipment data and `Transmog.yml`.
+
+| Group | Families in display order |
+| --- | --- |
+| `sword` | `1hsword`, `greatsword`, `dualsword` |
+| `axe` | `1haxe`, `battleaxe`, `dualaxe` |
+| `club` | `1hclub`, `sledge`, `dualclub` |
+| `knife` | `1hknife`, `dualknife` |
+| `spear` | `standardspear`, `warpike` |
+| `shield` | `buckler`, `standardshield`, `towershield` |
 
 `InventorySlots/ResourceMap.yml` maps tier names to materials. Order runs **top to bottom**; the first tier listing a duplicate material wins. These tiers affect sorting, not crafting costs or unlocks.
 
@@ -238,7 +303,7 @@ Open the inventory and select **Appearance** beside **Crafting** and **Stats**. 
 
 Throwing a spear carries its look into flight. In Action mode you can throw it with a temporary look and see that look yourself. Other players see your registered look or the original spear according to their **Other players’ originals** setting. The equipped spear supplies the damage, trail and item you pick up after it lands.
 
-Each family in `Transmog.reference.yml` has one registration per character. Weapons use their equipment type, weapon skill and wielding style to determine their family. The default allows compatible looks within that family. Under **10 - Transmog**, a server can enable **Allow Cross-Family Melee Looks** to allow compatible melee weapons with the same equipped item type to exchange looks. For example, choosing a greatsword look for a pair of dual axes uses the `dualaxe` registration and keeps the equipped axe attacks. When a look needs a different back attachment or lacks a stowed model, the equipped weapon can keep its original look on the back. Returning to the default policy displays the original weapon for a blocked combination and preserves its paid registration for later.
+Each family in `Transmog.reference.yml` has one registration per character. Weapons use their equipment type, weapon skill and wielding style to determine their family. The default allows compatible looks within that family. Under **11 - Appearance**, a server can enable **Allow Cross-Family Melee Looks** to allow compatible melee weapons with the same equipped item type to exchange looks. For example, choosing a greatsword look for a pair of dual axes uses the `dualaxe` registration and keeps the equipped axe attacks. When a look needs a different back attachment or lacks a stowed model, the equipped weapon can keep its original look on the back. Returning to the default policy displays the original weapon for a blocked combination and preserves its paid registration for later.
 
 | Equipment | Appearance families |
 | --- | --- |
@@ -263,7 +328,7 @@ The footer shows the equipped item and the chosen look beside **Transmog**, foll
 
 **All original** previews all your equipped originals, including sheathed weapons and hidden armor. Choose **Restore all originals** to apply them for free. **Other players' originals** is a separate client preference. Turn it on to see original equipment on other players who share that information through InventorySlots. The preference also applies after you close the inventory.
 
-The gallery keeps the expanded panel height even when opened from VNEI or another crafting tab. Under **4 - Crafting**, **Appearance Grid Scroll Mode** controls the wheel over the gallery or its scrollbar. **Row** moves one row per step by default. **Page** moves the number of rows visible at the current zoom. Hold **Alt** and roll up for larger icons or down for smaller ones. Crafting and Appearance share the 4×4 to 8×8 size, the `Crafting Recipe Grid Zoom Modifier` binding and the `Show Crafting Recipe Grid Zoom Hint` setting.
+The gallery keeps the expanded panel height even when opened from VNEI or another crafting tab. Under **11 - Appearance**, **Appearance Grid Scroll Mode** controls the wheel over the gallery or its scrollbar. The default, **Page**, moves the number of rows visible at the current zoom. Choose **Row** to move one row per step. Hold **Alt** and roll up for larger icons or down for smaller ones. Appearance starts at 8×8 and remembers its own size between 4×4 and 8×8. Crafting, Appearance and Codex share the zoom modifier and hint.
 
 In the empty area around the character, drag with the left mouse button to orbit and roll the wheel to zoom. Zoom stops before the game would hide the character. A higher viewing angle can allow a closer look. While the preview is visible, **W** moves away from the camera, **S** toward it, and **A/D** left or right across the screen. This also works after you release the mouse. Switching tabs or closing the inventory restores normal movement controls.
 
@@ -271,13 +336,13 @@ Picking another look for a slot replaces that slot's preview. Other pieces keep 
 
 The mode button displays the current controls. In **Editing mode**, drag with the left mouse button to orbit. Click the button to enter **Action mode**, then move the pointer into the empty space around your character to attack, block or dodge. A keyboard jump also works with the pointer over the inventory or gallery. If you bind Jump to a mouse button, use it in the same empty space as an attack. Attacks can hit targets and use the weapon you have equipped. The inventory and gallery stay open, so you can change a look between swings. The camera keeps its angle, and the wheel still zooms. Click **Action mode** to return to editing. **Tab** or **Esc** closes the inventory and ends the preview. Gamepad input stays with inventory navigation.
 
-Under **10 - Transmog**, **Require Appearance Discovery** defaults to **On**. Once a piece enters your inventory, your character remembers its appearance even after you give it away. Turn this setting off to make eligible looks available immediately at their usual price. A prefab's second flag in `Transmog.yml` overrides this setting in either direction. The host regenerates `Transmog.reference.yml` with the effective flag. Copying a row into `Transmog.yml` makes that flag explicit.
+Under **11 - Appearance**, **Require Appearance Discovery** defaults to **On**. Once a piece enters your inventory, your character remembers its appearance even after you give it away. Turn this setting off to make eligible looks available immediately at their usual price. A prefab's second flag in `Transmog.yml` overrides this setting in either direction. The host regenerates `Transmog.reference.yml` with the effective flag. Copying a row into `Transmog.yml` makes that flag explicit.
 
 **Discover Appearances From Open Containers** defaults to **On**. Opening a container discovers the equipment inside, including equipment added while it is open. Hover previews and nearby storage searches do not grant discoveries. Opening a container and carrying the item both add the same prefab to your character's permanent discovery history. Turning the container option off stops future discoveries through containers. Both settings sync from the server.
 
 Existing characters can also use looks identified by their item pickup statistics when a shared name identifies one prefab. Previewing a look, restoring the original look and hiding armor or accessories are free.
 
-Hosts and server admins can grant appearances to their own character from the console. Use `inventoryslots_appearance learn HelmetBronze` for one supported prefab or `inventoryslots_appearance learn all` for the current catalog. Use `unlearn` with the same arguments to remove admin grants. Equipment you acquired, including during testing, and looks you already paid to apply are preserved.
+Hosts and server admins can run `is_appearance learn` in the console to unlock every supported appearance in the current catalog for their own character. Run `is_appearance unlearn` to revoke all admin grants. Your character keeps appearances discovered through play and looks already paid for.
 
 On servers with the appearance command installed, run the command again when prompted to confirm admin access. On vanilla servers, InventorySlots uses the admin list received for the current connection. Membership changes take effect when the server sends a new list or you reconnect.
 
@@ -285,7 +350,7 @@ For example, you can give a bronze axe, a battleaxe and a pair of dual axes thre
 
 Applying another combination in the same slot or weapon family replaces its registration. Hover over **Transmog** to see which other equipment will lose its registered look when you apply the replacement. **Hidden** follows the same rule for the selected armor or accessory slot. Choosing **Original look** on the registered equipment clears its registration.
 
-The server's **10 - Transmog → Cost Mode** defaults to **Materials** for new configurations. Existing configurations keep their saved mode. Previewing a look, choosing **Original** or **Hidden**, and restoring **All original** are free in every mode.
+The server's **11 - Appearance → Cost Mode** defaults to **Materials**. Previewing a look, choosing **Original** or **Hidden**, and restoring **All original** are free in every mode.
 
 **Free** applies any eligible look without payment. **PoV** charges one **Rune of Guise** (`PT_RuneOfGuise`) from the character's inventory each time they apply another item's look. If the rune is unavailable in the world, that change is blocked. Both modes keep the availability, discovery and family rules in `Transmog.yml` and ignore its per-prefab costs.
 
@@ -293,7 +358,9 @@ The server's **10 - Transmog → Cost Mode** defaults to **Materials** for new c
 
 **Materials** first uses any explicit material price in `Transmog.yml`. Otherwise it uses the chosen appearance's enabled crafting recipe. If the appearance has no enabled crafting recipe, an enabled upgrade-only recipe can supply its quality-one base ingredients. The reference file marks these prices with `upgrade-only base materials`. Ingredients needed only from quality two onward do not count. When the selected recipes are missing, offer a choice of ingredients or have no single eligible material cost, the configured coin price applies.
 
-**Recipe Cost Percent** defaults to 10%. The cost adds up duplicate ingredients, divides by recipe output, applies the percentage, then rounds each remaining ingredient up. For example, a recipe that makes two items from 25 iron costs two iron per appearance at 10%. Automatic pricing skips dedicated upgrade resources, equipment, trophies and prefab names matching `Mold*` or `*_mold`. If every ingredient is excluded, the appearance uses its coin price. At 0%, a recipe with eligible ingredients is free.
+**Recipe Cost Percent** defaults to 10%. Automatic pricing combines duplicate ingredients and calculates quantities per crafted item. It applies the percentage to each eligible ingredient and rounds to the nearest whole unit, with halves rounded up. Each distinct eligible ingredient represents an equal share of the appearance’s coin price. Ingredients that round to zero contribute their shares in coins. The combined share is rounded once and shown last.
+
+For example, a recipe for one item uses 15 iron, 4 leather scraps and 1 resin. At 10% the cost is 2 iron. The leather scraps and resin each contribute one third of the coin price. With a 30-coin appearance price, the final cost is **2 iron and 20 coins**. Automatic pricing skips dedicated upgrade resources, equipment, trophies and prefab names matching `Mold*` or `*_mold`. If every ingredient is excluded, the appearance uses its coin price. At 0%, a recipe with eligible ingredients is free.
 
 **Appearance Recipe Material Blacklist** is a server setting for additional prefab names to skip during automatic pricing. It defaults to empty. Separate entries with commas, semicolons or line breaks. Matching ignores case and covers the whole prefab name. For example, `Iron, Simple_*_Socket` skips iron and matching socket items. A material price written in `Transmog.yml` specifies the final quantities and can include trophies, molds and items on this list. Equipment, including tools, weapons, armor and accessories, cannot be used as payment.
 
@@ -307,13 +374,25 @@ HelmetBronze: true, false, auto, TrophyDeer:1, coins=25
 SwordCheat: false, true, sword
 ```
 
-The first flag defaults to `true` for ordinary equipment, including DLC gear. It defaults to `false` for prefab IDs beginning with uppercase `FW_` or `SP_` and the exact IDs `ShieldKnight`, `ShieldIronSquare`, `CapeTest`, `PickaxeStone`, `SledgeCheat`, `SwordCheat`, `IceShoes` and `IceSkates`. The second flag follows **Require Appearance Discovery**, with four exceptions. `SwordIronFire`, `TankardOdin`, `HelmetOdin` and `CapeOdin` default to `true, false`, so their looks can be applied at the usual price without a prior pickup. A `Transmog.yml` entry can override either flag for any of these prefabs. A previously paid registration resumes when its look is enabled again.
+The first flag defaults to `true` for ordinary equipment, including DLC gear. It defaults to `false` for prefab IDs beginning with uppercase `FW_` or `SP_` and the exact IDs `ShieldKnight`, `ShieldIronSquare`, `CapeTest`, `PickaxeStone`, `SledgeCheat`, `SwordCheat`, `IceShoes`, `IceSkates` and `HelmetDverger`. The second flag follows **Require Appearance Discovery**, with four exceptions. `SwordIronFire`, `TankardOdin`, `HelmetOdin` and `CapeOdin` default to `true, false`, so their looks can be applied at the usual price without a prior pickup. A `Transmog.yml` entry can override either flag for any of these prefabs. A previously paid registration resumes when its look is enabled again.
 
-Omitting costs keeps recipe pricing. `auto` keeps automatic family detection. `free` sets a zero material cost. `coins=25` sets the price for Coins mode and the fallback in Materials mode. To require Coins as an ingredient, write `Coins:25`. For existing family-first rules, insert both flags before the family or copy the corresponding new reference row.
+Omitting costs keeps recipe pricing. `auto` keeps automatic family detection. `free` sets a zero material cost. `coins=25` sets a 25-coin price for Coins mode, ingredient shares and the full-price fallback in Materials mode. To require Coins as an ingredient, write `Coins:25`. For existing family-first rules, insert both flags before the family or copy the corresponding new reference row.
 
-Stats shows the local character's resources, carry weight, armor, weapon damage range, ammunition, block armor, damage resistances and active status effects. The damage range uses current skill and compatible ammunition. Actual hits also depend on the attack and target.
+Stats shows worn set pieces and activation, damage bonuses and resistances, movement and action stamina modifiers, skill bonuses, cover and active effects. Equipment in custom slots counts toward its set. An attack bonus for a specific skill includes the common attack bonus. Damage-type bonuses apply to that portion of a hit. Two fire damage bonuses of +10% give +21%. Block stamina shows percentage and flat cost separately.
 
-Under **3 - Inventory & Containers**, turn off **Show Stats Tab** to hide Stats on your client, including the PoV Stats page. The setting defaults to **On**. If Crafting is the only available page, the top navigation disappears and the crafting panel stays open. When PoV Skills is available, its button stays beside Crafting.
+With a compatible AdditiveDamageModifier (ADM), resistance rows show the percentage of incoming damage left after ADM's player minimum. Expanding a row lists its known passive sources. Environment also shows the maximum **base** fall damage before status effects and the vertical drop from the airborne peak at which that cap is reached. With Path of Valheiman, ADM hands off resistances, but its fall settings can still be shown.
+
+Natural regeneration shows the combined base healing of your active foods and health restored per food tick after standard effects. Vanilla food ticks every 10 seconds. Stamina and Eitr show the range recovered per second at rest, from nearly full to empty. The displayed stamina multiplier includes the world's regeneration setting. The Eitr multiplier includes equipment. Mods that replace the game's recovery formulas can change the actual amounts.
+
+Hover over a row in the base Stats page and hold **Shift** to see its sources directly underneath. Move to another row to inspect it, or release the key to collapse the detail. You can change or clear **Show Calculation Details Hotkey** under **12 - Stats**. Shared equipment effects count once and list their providers together. An unexplained difference in an equipment total is labelled **Other modifier**.
+
+Movement and stamina rows show equipment and standard passive effect modifiers in still air, before skill-based speed or cost scaling. A skill-specific level or experience row includes the bonus for all skills. Effects whose combat or movement rules are custom code can still appear by name in the HUD effects list. Cover and roof status follow the player's current position.
+
+**History ↓** jumps past the current attributes to this character's records across all worlds. Click **Journey**, **Combat and survival**, **Crafting and building**, or **Gathering and wildlife** to see the details. World playtime reflects the last save. Craft counts measure recipe repetitions. Selecting an arrow recipe once counts as one craft even if it produces 20 arrows.
+
+Each list shows its five highest entries. Click **Show all** to search the whole list by name or recorded ID. Longer results have 30 entries per page.
+
+Under **12 - Stats**, **Stats Scroll Mode** moves by row (default) or by page. Turn off **Show Stats Tab** to hide Stats on your client, including the PoV Stats page. The setting defaults to **On**. If Crafting is the only available page, the top navigation disappears and the crafting panel stays open. When PoV Skills is available, its button stays beside Crafting.
 
 ## Container preview
 

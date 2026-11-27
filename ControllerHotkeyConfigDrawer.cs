@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using BepInEx.Configuration;
+using InventoryLocalization;
 using UnityEngine;
 
 namespace InventorySlots;
@@ -14,7 +15,7 @@ public sealed partial class InventorySlotsPlugin
 
     private static readonly ControllerActionOption[] ControllerActionOptions =
     {
-        new(ControllerHotkeyAction.Off, "Off"),
+        new(ControllerHotkeyAction.Off, "Off", "value_off"),
         new(ControllerHotkeyAction.JoyButtonA, "A"),
         new(ControllerHotkeyAction.JoyButtonB, "B"),
         new(ControllerHotkeyAction.JoyButtonX, "X"),
@@ -23,18 +24,18 @@ public sealed partial class InventorySlotsPlugin
         new(ControllerHotkeyAction.JoyRBumper, "RB"),
         new(ControllerHotkeyAction.JoyLTrigger, "LT"),
         new(ControllerHotkeyAction.JoyRTrigger, "RT"),
-        new(ControllerHotkeyAction.JoyBack, "Back"),
-        new(ControllerHotkeyAction.JoyStart, "Start"),
-        new(ControllerHotkeyAction.JoyLStick, "L Stick"),
-        new(ControllerHotkeyAction.JoyRStick, "R Stick"),
-        new(ControllerHotkeyAction.JoyDPadUp, "DPad Up"),
-        new(ControllerHotkeyAction.JoyDPadDown, "DPad Down"),
-        new(ControllerHotkeyAction.JoyDPadLeft, "DPad Left"),
-        new(ControllerHotkeyAction.JoyDPadRight, "DPad Right"),
-        new(ControllerHotkeyAction.JoyHotbarUse, "Hotbar Use"),
-        new(ControllerHotkeyAction.JoyAltKeys, "Alt Keys"),
-        new(ControllerHotkeyAction.AltPlace, "Alt Place"),
-        new(ControllerHotkeyAction.JoyUse, "Use")
+        new(ControllerHotkeyAction.JoyBack, "Back", "drawer_pad_back"),
+        new(ControllerHotkeyAction.JoyStart, "Start", "drawer_pad_start"),
+        new(ControllerHotkeyAction.JoyLStick, "Left stick click", "value_joylstick"),
+        new(ControllerHotkeyAction.JoyRStick, "Right stick click", "value_joyrstick"),
+        new(ControllerHotkeyAction.JoyDPadUp, "DPad Up", "drawer_pad_up"),
+        new(ControllerHotkeyAction.JoyDPadDown, "DPad Down", "drawer_pad_down"),
+        new(ControllerHotkeyAction.JoyDPadLeft, "DPad Left", "drawer_pad_left"),
+        new(ControllerHotkeyAction.JoyDPadRight, "DPad Right", "drawer_pad_right"),
+        new(ControllerHotkeyAction.JoyHotbarUse, "Hotbar Use", "drawer_pad_hotbar"),
+        new(ControllerHotkeyAction.JoyAltKeys, "Alternate action", "value_joyaltkeys"),
+        new(ControllerHotkeyAction.AltPlace, "Alt Place", "drawer_pad_altplace"),
+        new(ControllerHotkeyAction.JoyUse, "Use", "drawer_pad_use")
     };
 
     private static readonly Dictionary<int, ControllerHotkeyAction> UnityJoystickButtonToControllerAction = new()
@@ -90,17 +91,24 @@ public sealed partial class InventorySlotsPlugin
             break;
         }
 
-        string currentText = $"Current: {display}";
+        string currentText = ConfigText.Get("drawer_pad_current", "Current: {binding}").Replace("{binding}", display);
         float currentWidth = GetControllerConfigCurrentWidth(layoutWidth, gap, out _, out _);
         float headerHeight = Mathf.Max(lineHeight, labelStyle.CalcHeight(new GUIContent(currentText), currentWidth));
         string status = GetControllerHotkeyStatus(currentValue, isCapturing);
         float statusHeight = status.Length == 0 ? 0f : labelStyle.CalcHeight(new GUIContent(status), layoutWidth);
         bool expanded = ExpandedControllerHotkeyPresetDrawers.Contains(entryKey);
-        int columns = Mathf.Clamp(Mathf.FloorToInt((layoutWidth + gap) / (88f + gap)), 1, 4);
-        int rows = (ControllerActionOptions.Length + columns - 1) / columns;
+        int columns = 1;
         float height = headerHeight + gap + lineHeight;
         if (statusHeight > 0f) height += gap + statusHeight;
-        if (expanded) height += gap + rows * (lineHeight + gap) - gap;
+        if (expanded)
+        {
+            float presetWidth = 88f;
+            foreach (ControllerActionOption option in ControllerActionOptions)
+                presetWidth = Mathf.Max(presetWidth, GUI.skin.button.CalcSize(new GUIContent("* " + option.Label)).x);
+            columns = Mathf.Clamp(Mathf.FloorToInt((layoutWidth + gap) / (presetWidth + gap)), 1, 4);
+            int rows = (ControllerActionOptions.Length + columns - 1) / columns;
+            height += rows * (lineHeight + gap);
+        }
 
         // One elastic layout entry keeps long labels and preset buttons from
         // contributing their preferred widths to the manager's scroll view.
@@ -113,13 +121,14 @@ public sealed partial class InventorySlotsPlugin
             currentWidth = GetControllerConfigCurrentWidth(width, actualGap, out float captureWidth, out float clearWidth);
             GUI.Label(new Rect(0f, 0f, currentWidth, headerHeight), currentText, labelStyle);
             float buttonY = Mathf.Max(0f, (headerHeight - lineHeight) / 2f);
-            if (GUI.Button(new Rect(currentWidth + actualGap, buttonY, captureWidth, lineHeight), isCapturing ? "Stop" : "Capture"))
+            string captureLabel = isCapturing ? ConfigText.Get("drawer_pad_stop", "Stop") : ConfigText.Get("drawer_pad_capture", "Capture");
+            if (GUI.Button(new Rect(currentWidth + actualGap, buttonY, captureWidth, lineHeight), captureLabel))
             {
                 if (isCapturing) StopControllerHotkeyCapture();
                 else StartControllerHotkeyCapture(entryKey);
             }
 
-            if (GUI.Button(new Rect(width - clearWidth, buttonY, clearWidth, lineHeight), "Clear"))
+            if (GUI.Button(new Rect(width - clearWidth, buttonY, clearWidth, lineHeight), ConfigText.Get("drawer_pad_clear", "Clear")))
             {
                 SetControllerHotkeyConfigValue(entry, ControllerHotkeyAction.Off);
             }
@@ -131,7 +140,10 @@ public sealed partial class InventorySlotsPlugin
                 y += statusHeight + gap;
             }
 
-            if (GUI.Button(new Rect(0f, y, Mathf.Min(110f, width), lineHeight), expanded ? "Hide Presets" : "Presets"))
+            string presetsLabel = expanded ? ConfigText.Get("drawer_pad_hidepresets", "Hide Presets") : ConfigText.Get("drawer_pad_presets", "Presets");
+            GUIContent presetsContent = new(presetsLabel);
+            float presetsWidth = Mathf.Min(width, Mathf.Max(110f, GUI.skin.button.CalcSize(presetsContent).x));
+            if (GUI.Button(new Rect(0f, y, presetsWidth, lineHeight), presetsContent))
             {
                 if (!ExpandedControllerHotkeyPresetDrawers.Add(entryKey))
                     ExpandedControllerHotkeyPresetDrawers.Remove(entryKey);
@@ -157,14 +169,15 @@ public sealed partial class InventorySlotsPlugin
         if (IsControllerDPadAction(currentValue) &&
             (_controllerDPadHotkeyMode?.Value ?? ControllerDPadHotkeyMode.InventoryNavigation) == ControllerDPadHotkeyMode.InventoryNavigation)
         {
-            status = "DPad actions are ignored until Controller DPad Hotkey Mode allows hotkeys.";
+            status = ConfigText.Get("drawer_pad_navigation", "DPad actions are ignored until Controller DPad Hotkey Mode allows hotkeys.");
         }
 
         if (isCapturing)
         {
             float remaining = Mathf.Max(0f, _controllerHotkeyCaptureEndTime - Time.unscaledTime);
             if (status.Length > 0) status += "\n";
-            status += $"Listening for controller input... {remaining:0.0}s";
+            status += ConfigText.Get("drawer_pad_listening", "Listening for controller input... {seconds}s")
+                .Replace("{seconds}", remaining.ToString("0.0"));
         }
         return status;
     }
@@ -177,9 +190,9 @@ public sealed partial class InventorySlotsPlugin
         for (int i = 0; i < ControllerActionOptions.Length; i++)
         {
             ControllerActionOption option = ControllerActionOptions[i];
-            string label = currentValue == option.Action ? $"* {option.Label}" : option.Label;
+            string label = option.Label;
             Rect rect = new((i % columns) * (buttonWidth + gap), y + (i / columns) * (lineHeight + gap), buttonWidth, lineHeight);
-            if (GUI.Button(rect, new GUIContent(label, option.Label)))
+            if (GUI.Button(rect, new GUIContent(currentValue == option.Action ? $"* {label}" : label, label)))
             {
                 SetControllerHotkeyConfigValue(entry, option.Action);
             }
@@ -274,13 +287,17 @@ public sealed partial class InventorySlotsPlugin
 
     private sealed class ControllerActionOption
     {
-        public ControllerActionOption(ControllerHotkeyAction action, string label)
+        private readonly string _englishLabel;
+        private readonly string? _labelKey;
+
+        public ControllerActionOption(ControllerHotkeyAction action, string label, string? labelKey = null)
         {
             Action = action;
-            Label = label;
+            _englishLabel = label;
+            _labelKey = labelKey;
         }
 
         public ControllerHotkeyAction Action { get; }
-        public string Label { get; }
+        public string Label => _labelKey == null ? _englishLabel : ConfigText.Get(_labelKey, _englishLabel);
     }
 }

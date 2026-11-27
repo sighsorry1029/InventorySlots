@@ -704,22 +704,7 @@ public sealed partial class InventorySlotsPlugin
         return $"{GetPlayerId(player)}|{objectDbCount}|{GetKnownMaterialHash(player)}";
     }
 
-    private static int GetKnownMaterialHash(Player player)
-    {
-        unchecked
-        {
-            int hash = 17;
-            if (player.m_knownMaterial != null)
-            {
-                foreach (string material in player.m_knownMaterial)
-                {
-                    hash = hash * 31 + StringComparer.Ordinal.GetHashCode(material ?? "");
-                }
-            }
-
-            return hash;
-        }
-    }
+    private static int GetKnownMaterialHash(Player player) => KnownMaterialHash.Get(player.m_knownMaterial);
 
     private static int GetAcceptedEquipmentInventoryHash(Inventory? inventory)
     {

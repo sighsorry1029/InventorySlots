@@ -9,6 +9,8 @@ namespace InventorySlots;
 public sealed partial class InventorySlotsPlugin
 {
     private const float CraftingListWidth = 196f;
+    private const float CraftingListRowGap = 2f;
+    private static float CraftingListHeight => GetCraftingRecipeIconAreaSize() - CraftingListRowGap;
     private const float CraftingListScrollbarWidth = 8f;
     private const float CraftingListScrollbarGap = 2f;
     private const float CraftingListDetailGap = CraftingListScrollbarWidth + CraftingListScrollbarGap * 2f;
@@ -185,7 +187,7 @@ public sealed partial class InventorySlotsPlugin
         CraftingListDetailState state = _craftingListDetails;
         RectTransform root = state.Root!;
         float width = GetCraftingRecipeIconAreaSize() - CraftingListWidth - CraftingListDetailGap;
-        float height = GetCraftingRecipeIconAreaSize();
+        float height = CraftingListHeight;
         SetTopLeftRectLayout(gui.m_crafting, root, grid.anchoredPosition + new Vector2(CraftingListWidth + CraftingListDetailGap, 0f), new Vector2(width, height));
         root.gameObject.SetActive(true);
         // Stay alongside the recipe grid; modal/variant and pinned panels keep
@@ -256,6 +258,7 @@ public sealed partial class InventorySlotsPlugin
         ApplyDefaultFontAsset(state.Title);
         ApplyDefaultFontAsset(state.Body);
         UpdateCraftingRecipeIconImage(state.Icon!, pair);
+        CodexLookupTarget.Bind(state.Icon!, IsVeiledRecipeMasked(pair) ? null : CraftingLookupPrefab(pair), lookupOnly: true);
         state.Style!.gameObject.SetActive(styleVisible);
         state.StyleLabel!.text = LocalizeUi("$inventoryslots_style", "Style");
         CraftingRecipeStyleButtonMarker marker = state.StyleMarker!;
@@ -272,7 +275,7 @@ public sealed partial class InventorySlotsPlugin
         const float gemIconSize = 24f;
         if (state.GemRow != null && state.GemRow.parent != headerParent) state.GemRow.SetParent(headerParent, false);
         if (UpdateCraftingGemIconRow(headerParent, state.GemIcons, ref state.GemRow, Vector2.zero,
-                gemIconSize, 5f, enableIconTooltips: false))
+                gemIconSize, 5f, enableIconTooltips: false, lookupOnly: true))
         {
             RectTransform row = state.GemRow!;
             SetTopLeftRectLayout(headerParent, row, new Vector2(12f, -header.GemsTop), row.sizeDelta);

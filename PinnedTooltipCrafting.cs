@@ -128,8 +128,10 @@ public sealed partial class InventorySlotsPlugin
         {
             PinnedTooltips.Crafting.Icons[slot]!.sprite = GetCraftingRecipeIcon(pair);
             PinnedTooltips.Crafting.Icons[slot]!.color = veiledMasked ? Color.black : Color.white;
+            CodexLookupTarget.Bind(PinnedTooltips.Crafting.Icons[slot]!, veiledMasked ? null : CraftingLookupPrefab(pair), lookupOnly: true);
             PinnedTooltips.Crafting.Icons[slot]!.gameObject.SetActive(true);
         }
+        else if (PinnedTooltips.Crafting.Icons[slot] is { } emptyIcon) emptyIcon.gameObject.SetActive(false);
 
         if (PinnedTooltips.Crafting.Texts[slot] != null)
         {

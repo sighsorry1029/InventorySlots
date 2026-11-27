@@ -10,7 +10,8 @@ internal static class ItemRuleScrollTests
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root != null && !File.Exists(Path.Combine(root.FullName, "Shared/ItemRules/ItemRuleUi.cs"))) root = root.Parent;
         if (root == null) throw new DirectoryNotFoundException("InventorySlots checkout");
-        string source = File.ReadAllText(Path.Combine(root.FullName, "Shared/ItemRules/ItemRuleUi.cs"));
+        string Read(string path) => File.ReadAllText(Path.Combine(root.FullName, path));
+        string source = Read("Shared/ItemRules/ItemRuleUi.cs");
         foreach (string symbol in new[] { "INVENTORY_SLOTS", "INVENTORY_ACTIONS" })
         {
             var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(preprocessorSymbols: new[] { symbol })).GetRoot();
@@ -19,14 +20,15 @@ internal static class ItemRuleScrollTests
             string members = string.Join("\n", plugin.Members.Where(m => m switch {
                 EnumDeclarationSyntax e => e.Identifier.ValueText == "ItemRulePanelScrollMode",
                 FieldDeclarationSyntax f => f.Declaration.Variables.Any(v => v.Identifier.ValueText is "ItemRuleRowHeight" or "_itemRulePanelScrollMode"),
-                MethodDeclarationSyntax method => method.Identifier.ValueText == "GetItemRuleScrollOffset",
+                MethodDeclarationSyntax method => method.Identifier.ValueText is "GetItemRuleScrollOffset" or "GetDiscreteVerticalWheelSteps",
                 ClassDeclarationSyntax c => c.Identifier.ValueText == "ItemRuleScrollRect",
                 _ => false
             }).Select(m => m.ToFullString()));
             var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
                 .Select(path => MetadataReference.CreateFromFile(path));
             var compilation = CSharpCompilation.Create("RuleScroll_" + symbol,
-                new[] { CSharpSyntaxTree.ParseText(Host.Replace("/* PRODUCTION */", members)) }, references,
+                new[] { Host.Replace("/* PRODUCTION */", members), Read("Shared/Localization/ConfigText.cs"),
+                    Read("Shared/Localization/ConfigChoiceAttribute.cs") }.Select(s => CSharpSyntaxTree.ParseText(s)), references,
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
             using var stream = new MemoryStream();
             var result = compilation.Emit(stream);
@@ -40,6 +42,7 @@ internal static class ItemRuleScrollTests
     // Unity EventSystem dispatch, native dragging, TMP or actual device input.
     private const string Host = """
 using System;
+using InventoryLocalization;
 public class ConfigEntry<T> { public T Value=default!; }
 public struct Vector2 { public float x,y; public Vector2(float x,float y){this.x=x;this.y=y;} }
 public struct Rect { public float height; }

@@ -1,9 +1,14 @@
+using InventoryLocalization;
 using System;
 
 namespace InventorySlots;
 
 internal enum CraftingViewMode { Grid, List }
-internal enum CraftingScrollMode { Row, Page }
+internal enum CraftingScrollMode
+{
+    [ConfigChoice("value_row", "Row")] Row,
+    [ConfigChoice("value_page", "Page")] Page
+}
 
 internal static class CraftingViewCore
 {

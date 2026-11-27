@@ -227,6 +227,7 @@ internal static partial class Program
         Delegate returns = (Delegate)plugin.GetField("_povSalvageReturns", Statics)!.GetValue(null)!;
         Check(returns.Method.IsPrivate && returns.Method.ReturnType == typeof(List<ValueTuple<ItemDrop, int, int>>), "salvage Returns uses explicit cached private triple delegate");
         Check(((ICollection)returns.DynamicInvoke(new object?[] { null, null })!).Count == 0, "private original Returns delegate executes on original Mono for empty recipe");
+        StationSalvageChecks.Run(plugin, pov, Check);
         plugin.GetMethod("BindPathOfValheimanCraftingChests", Statics)!.Invoke(null, new object[] { pov });
         Check(true, "actual crafting chest method/field bindings succeed");
         CheckAnvilUiBindings(plugin, pov);

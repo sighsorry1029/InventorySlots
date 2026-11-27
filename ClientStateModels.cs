@@ -19,6 +19,8 @@ internal sealed class InventorySlotsClientState
 internal sealed class InventorySlotsClientInventoryState
 {
     public int LastExpandableRows { get; set; } = ClientStateCore.DefaultLastExpandableRows;
+    public int AppearanceGridColumns { get; set; } = ClientStateCore.MaxGridColumns;
+    public int CodexGridColumns { get; set; } = ClientStateCore.MaxGridColumns;
     public InventorySlotsClientPanelPosition EquipmentSlotsPanelPosition { get; set; } = new(
         ClientStateCore.DefaultEquipmentSlotsPanelX,
         ClientStateCore.DefaultEquipmentSlotsPanelY);
@@ -54,4 +56,9 @@ internal sealed class InventorySlotsClientPlayerState
     public List<string> CraftingFavorites { get; set; } = new();
     public List<string> UpgradeFavorites { get; set; } = new();
     public HashSet<string> AppearanceFavorites { get; set; } = new(StringComparer.Ordinal);
+    public HashSet<string> EncyclopediaFavorites { get; set; } = new(StringComparer.Ordinal);
+    public CraftingRecipeSortMode? EncyclopediaSort { get; set; }
+    public CodexListSort? EncyclopediaListSort { get; set; }
 }
+
+internal enum CodexListSort { Group, Tier, Mod }

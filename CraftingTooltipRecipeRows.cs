@@ -859,7 +859,8 @@ public sealed partial class InventorySlotsPlugin
                 requirementName,
                 enableSlotTooltips,
                 requirementKnown ? null : Color.black,
-                unselected ? Color.gray : requirementKnown ? null : Color.white);
+                unselected ? Color.gray : requirementKnown ? null : Color.white,
+                prefab: requirementKnown ? requirement.m_resItem.gameObject : null);
         }
 
         for (int i = materialCount; i < CraftingTooltipMaterialColumns; i++)
@@ -884,7 +885,8 @@ public sealed partial class InventorySlotsPlugin
             station != null ? stationRequirementKnown ? GetCraftingStationDisplayName(station) : GetVeiledRecipeUnknownNameText() : "",
             enableSlotTooltips,
             stationRequirementKnown ? null : Color.black,
-            stationRequirementKnown ? null : Color.white);
+            stationRequirementKnown ? null : Color.white,
+            stationLevel: station != null && requiredStationLevel > 0, prefab: stationRequirementKnown ? station?.gameObject : null);
 
         int rowCount = GetCraftingTooltipRecipeRowCount(materialCount);
         float height = GetCraftingTooltipRecipeGridHeight(rowCount, slotSize, gap);
@@ -935,7 +937,7 @@ public sealed partial class InventorySlotsPlugin
         return row;
     }
 
-    private static void ConfigureCraftingTooltipRecipeSlot(RectTransform row, int index, Sprite? icon, string amount, bool available, float slotSize, string tooltipTopic, bool enableTooltip, Color? iconColor = null, Color? amountColor = null)
+    private static void ConfigureCraftingTooltipRecipeSlot(RectTransform row, int index, Sprite? icon, string amount, bool available, float slotSize, string tooltipTopic, bool enableTooltip, Color? iconColor = null, Color? amountColor = null, bool stationLevel = false, GameObject? prefab = null)
     {
         RectTransform slot = EnsureCraftingTooltipRecipeSlot(row, index);
         slot.gameObject.SetActive(true);
@@ -945,11 +947,12 @@ public sealed partial class InventorySlotsPlugin
         background.sprite = GetSolidUiSprite();
         background.color = new Color(0.12f, 0.075f, 0.045f, 0.62f);
         background.raycastTarget = enableTooltip && !string.IsNullOrWhiteSpace(tooltipTopic);
+        CodexLookupTarget.Bind(slot, background.raycastTarget ? prefab : null);
         ConfigureSimpleTooltip(slot.gameObject, tooltipTopic, enableTooltip && !string.IsNullOrWhiteSpace(tooltipTopic));
 
         Image iconImage = slot.Find("Icon")?.GetComponent<Image>() ?? CreateTooltipRecipeSlotImage(slot);
         iconImage.gameObject.SetActive(icon != null);
-        if (icon != null)
+        if (icon != null || stationLevel)
         {
             RectTransform iconRect = iconImage.rectTransform;
             iconRect.anchorMin = new Vector2(0f, 1f);
@@ -965,7 +968,7 @@ public sealed partial class InventorySlotsPlugin
         TMP_Text amountText = slot.Find("Amount")?.GetComponent<TMP_Text>() ?? CreateTooltipRecipeSlotText(slot);
         ApplyDefaultFontAsset(amountText);
         amountText.text = amount;
-        amountText.gameObject.SetActive(!string.IsNullOrEmpty(amount));
+        amountText.gameObject.SetActive(!stationLevel && !string.IsNullOrEmpty(amount));
         amountText.color = amountColor ?? (available ? new Color(1f, 0.84f, 0.42f, 1f) : new Color(1f, 0.32f, 0.24f, 1f));
         amountText.alignment = TextAlignmentOptions.BottomRight;
         amountText.textWrappingMode = TextWrappingModes.NoWrap;
@@ -977,6 +980,10 @@ public sealed partial class InventorySlotsPlugin
         textRect.anchorMax = Vector2.one;
         textRect.offsetMin = new Vector2(3f, 2f);
         textRect.offsetMax = new Vector2(-3f, -2f);
+
+        // Salvage reuses the station column for an ordinary item quantity.
+        if (index == CraftingTooltipMaterialColumns)
+            SetCraftingStationBadge(slot, iconImage.rectTransform, stationLevel ? amount : "", amountColor ?? (available ? StationLevelGold : amountText.color));
     }
 
     private static RectTransform EnsureCraftingTooltipRecipeSlot(RectTransform row, int index)

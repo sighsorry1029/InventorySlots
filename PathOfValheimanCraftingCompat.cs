@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using System.Text;
+using System.Threading;
 using HarmonyLib;
 using TMPro;
 using UnityEngine;
@@ -17,6 +19,9 @@ public sealed partial class InventorySlotsPlugin
     private static Func<bool>? _povSalvaging;
     private static Func<Button>? _povSalvageTab;
     private static Func<Player, bool>? _povRunecarver;
+    private static bool _povStationSalvageInstalled;
+    private static int _povStationSalvageRefreshRequested;
+    private static Button? _povHiddenStationSalvageTab;
     private static Func<ItemData, Recipe, List<(ItemDrop, int, int)>>? _povSalvageReturns;
     private static PoVDisenchantReturns? _povDisenchantReturns;
     private static PoVTypedDisenchantReturns? _povTypedDisenchantReturns;
@@ -49,6 +54,7 @@ public sealed partial class InventorySlotsPlugin
 
     private static void InitializePathOfValheimanCrafting(Assembly assembly)
     {
+        InstallPathOfValheimanCapability("station-salvage", harmony => InstallPathOfValheimanStationSalvage(assembly, harmony));
         if (!IsDedicatedServer)
             InstallPathOfValheimanCapability("runic-anvil-ui", harmony => InstallPathOfValheimanAnvilUi(harmony, assembly));
         InstallPathOfValheimanCapability("crafting-tabs", harmony =>
@@ -69,6 +75,8 @@ public sealed partial class InventorySlotsPlugin
             harmony.Patch(queue, prefix: new HarmonyMethod(typeof(InventorySlotsPlugin), nameof(SkipPathOfValheimanQueueDisplay)));
         });
         InstallPathOfValheimanCapability("crafting-chests", _ => BindPathOfValheimanCraftingChests(assembly));
+        if (!IsDedicatedServer)
+            InstallPathOfValheimanCapability("hidden-crafting-rows", harmony => PovHiddenCraftingRows.Install(assembly, harmony));
     }
 
     private static void BindPathOfValheimanCraftingChests(Assembly assembly)
@@ -90,13 +98,87 @@ public sealed partial class InventorySlotsPlugin
         _povRadiusTaken = taken;
     }
 
-    // Bind as one unit so an unsupported PoV build cannot leave a half-working tab.
-    private static void BindPathOfValheimanCrafting(Assembly assembly)
+    private static void BindPathOfValheimanStationTab(Type salvage)
     {
-        Type salvage = assembly.GetType("PassiveTree.CraftSalvage", true)!;
+        if (_povSalvageTab != null) return;
         var active = (Func<bool>)Delegate.CreateDelegate(typeof(Func<bool>), RequirePathOfValheimanMethod(salvage, "get_Salvaging", typeof(bool)));
         var tab = (Func<Button>)Delegate.CreateDelegate(typeof(Func<Button>), RequirePathOfValheimanMethod(salvage, "get_Tab", typeof(Button)));
         var runecarver = (Func<Player, bool>)Delegate.CreateDelegate(typeof(Func<Player, bool>), RequirePathOfValheimanMethod(salvage, "Runecarver", typeof(bool), typeof(Player)));
+        _povSalvaging = active;
+        _povRunecarver = runecarver;
+        _povSalvageTab = tab;
+    }
+
+    private static void InstallPathOfValheimanStationSalvage(Assembly assembly, Harmony harmony)
+    {
+        Type type = assembly.GetType("PassiveTree.CraftSalvage", true)!;
+        MethodInfo salvage = RequirePathOfValheimanMethod(type, "Salvage", typeof(bool), typeof(Player), typeof(Inventory), typeof(ItemData));
+        MethodInfo disenchant = RequirePathOfValheimanMethod(type, "Disenchant", typeof(bool), typeof(Player), typeof(ItemData));
+        MethodInfo station = RequirePathOfValheimanMethod(type, "AtStation", typeof(bool), typeof(Player), typeof(Recipe));
+        MethodInfo rune = RequirePathOfValheimanMethod(type, "Runecarver", typeof(bool), typeof(Player));
+        if (!PatchProcessor.GetOriginalInstructions(salvage).Any(i => i.Calls(station)) ||
+            PatchProcessor.GetOriginalInstructions(disenchant).Any(i => i.Calls(salvage)))
+            throw new NotSupportedException("Changed Path of Valheiman station salvage action");
+        // Both native actions dispatch normal salvage and Rune Carver disenchant separately.
+        void VerifyDispatch(string name, params Type[] args)
+        {
+            Type handler = type.GetNestedType(name, BindingFlags.NonPublic) ?? throw new TypeLoadException(type.FullName + "+" + name);
+            var code = PatchProcessor.GetOriginalInstructions(RequirePathOfValheimanMethod(
+                handler, "Prefix", typeof(bool), args));
+            if (!code.Any(i => i.Calls(rune)) || !code.Any(i => i.Calls(salvage)) || !code.Any(i => i.Calls(disenchant)))
+                throw new NotSupportedException("Changed Path of Valheiman salvage dispatch: " + name);
+        }
+        VerifyDispatch("Gui_Do", typeof(InventoryGui), typeof(Player));
+        VerifyDispatch("Gui_RightClick", typeof(InventoryGrid), typeof(ItemData), typeof(bool));
+        BindPathOfValheimanStationTab(type);
+        harmony.Patch(salvage, prefix: new HarmonyMethod(typeof(InventorySlotsPlugin), nameof(AllowPathOfValheimanStationSalvage)));
+        _povStationSalvageInstalled = true;
+    }
+
+    private static bool AllowPathOfValheimanStationSalvage(ref bool __result)
+    {
+        if (PovStationSalvageEnabled) return true;
+        __result = false;
+        return false;
+    }
+
+    private static void RequestPathOfValheimanStationSalvageRefresh() =>
+        Interlocked.Exchange(ref _povStationSalvageRefreshRequested, 1);
+
+    internal static void ApplyPathOfValheimanStationSalvagePolicy(InventoryGui gui)
+    {
+        if (!_povStationSalvageInstalled || PovStationSalvageEnabled || gui == null || gui != InventoryGui.instance ||
+            Player.m_localPlayer == null) return;
+        try
+        {
+            Button? tab = _povSalvageTab!();
+            if (tab == null || gui.m_tabCraft == null || tab.transform.parent != gui.m_tabCraft.transform.parent ||
+                _povRunecarver!(Player.m_localPlayer)) return;
+            if (tab.gameObject.activeSelf)
+            {
+                _povHiddenStationSalvageTab = tab;
+                tab.gameObject.SetActive(false);
+            }
+            if (tab.interactable || !_povSalvaging!()) return;
+            // Exit through PoV's normal Craft-tab handler. Cancel first so completion
+            // cannot interpret a pending salvage target as a vanilla craft or upgrade.
+            if (PovCharacterCraftTimer(gui) >= 0f)
+            {
+                PovCharacterCraftTimer(gui) = -1f;
+                QueueCraftRecipe(gui) = null!;
+                QueueCraftUpgradeItem(gui) = null!;
+                ClearCraftingQueue();
+            }
+            tab.interactable = true;
+            gui.OnTabCraftPressed();
+        }
+        catch (Exception error) { WarnPathOfValheimanCrafting(error); }
+    }
+
+    // Bind as one unit so an unsupported PoV build cannot leave a half-working preview.
+    private static void BindPathOfValheimanCrafting(Assembly assembly)
+    {
+        Type salvage = assembly.GetType("PassiveTree.CraftSalvage", true)!;
         var returns = (Func<ItemData, Recipe, List<(ItemDrop, int, int)>>)Delegate.CreateDelegate(typeof(Func<ItemData, Recipe, List<(ItemDrop, int, int)>>),
             RequirePathOfValheimanMethod(salvage, "Returns", typeof(List<(ItemDrop, int, int)>), typeof(ItemData), typeof(Recipe)));
         var disenchant = (PoVDisenchantReturns)Delegate.CreateDelegate(typeof(PoVDisenchantReturns),
@@ -113,20 +195,18 @@ public sealed partial class InventorySlotsPlugin
             RequirePathOfValheimanMethod(assembly.GetType("Valheiman.Api.Texts", true)!, "Get", typeof(string), typeof(string), typeof(string)));
         var chance = (Func<string, float>)Delegate.CreateDelegate(typeof(Func<string, float>),
             RequirePathOfValheimanMethod(salvage, "ReturnChance", typeof(float), typeof(string)));
-        _povSalvageTab = tab;
-        _povRunecarver = runecarver;
+        BindPathOfValheimanStationTab(salvage);
         _povSalvageReturns = returns;
         _povReturnChance = chance;
         _povDisenchantReturns = disenchant;
         _povTypedDisenchantReturns = typedDisenchant;
         _povSocketContents = contents;
         _povText = text;
-        _povSalvaging = active;
     }
 
     internal static bool IsPathOfValheimanSalvageTab(InventoryGui? gui)
     {
-        if (_povSalvaging == null || gui == null || gui != InventoryGui.instance ||
+        if (_povSalvageReturns == null || _povSalvaging == null || gui == null || gui != InventoryGui.instance ||
             IsCraftingPrimaryTabSelected(gui)) return false;
         try
         {
@@ -261,7 +341,8 @@ public sealed partial class InventorySlotsPlugin
             var entry = preview != null && i < preview.Returns.Count ? preview.Returns[i] : default;
             ConfigureCraftingTooltipRecipeSlot(row, i, entry.Item?.m_itemData.GetIcon(),
                 entry.Count ?? "", true, slotSize,
-                entry.Item != null ? Localization.instance.Localize(entry.Item.m_itemData.m_shared.m_name) : "", tooltips);
+                entry.Item != null ? Localization.instance.Localize(entry.Item.m_itemData.m_shared.m_name) : "", tooltips,
+                prefab: entry.Item?.gameObject);
         }
     }
 
@@ -331,8 +412,15 @@ public sealed partial class InventorySlotsPlugin
     private static void LayoutPathOfValheimanCraftingTab(InventoryGui gui)
     {
         if (_povSalvageTab == null || _instance == null || !_instance.isActiveAndEnabled ||
-            gui == null || gui != InventoryGui.instance || gui.m_tabCraft == null ||
-            gui.m_tabCraft.transform is not RectTransform craft || !craft.gameObject.activeInHierarchy) return;
+            gui == null || gui != InventoryGui.instance || gui.m_tabCraft == null) return;
+        if (_povStationSalvageInstalled && Volatile.Read(ref _povStationSalvageRefreshRequested) != 0 &&
+            Interlocked.Exchange(ref _povStationSalvageRefreshRequested, 0) != 0 &&
+            Player.m_localPlayer != null)
+        {
+            if (PovStationSalvageEnabled) RestorePathOfValheimanStationSalvageTab();
+            else ApplyPathOfValheimanStationSalvagePolicy(gui);
+        }
+        if (gui.m_tabCraft.transform is not RectTransform craft || !craft.gameObject.activeInHierarchy) return;
         try
         {
             Transform parent = craft.parent;
@@ -412,6 +500,17 @@ public sealed partial class InventorySlotsPlugin
 
     private static void ClearPathOfValheimanCraftingPreviews() => PoVCraftingPreviews.Clear();
 
+    private static void RestorePathOfValheimanStationSalvageTab()
+    {
+        Button? tab = _povHiddenStationSalvageTab;
+        _povHiddenStationSalvageTab = null;
+        if (tab == null || tab.gameObject.activeSelf || Player.m_localPlayer == null) return;
+        // The same visibility condition as PoV's panel callback, including a
+        // station change while the inventory was closed.
+        CraftingStation station = Player.m_localPlayer.GetCurrentCraftingStation();
+        if (station != null && station.m_hasCraftTab) tab.gameObject.SetActive(true);
+    }
+
     private static void HidePathOfValheimanReturns()
     {
         if (_povReturnsRow != null && _povReturnsRow.gameObject.activeSelf) _povReturnsRow.gameObject.SetActive(false);
@@ -442,6 +541,10 @@ public sealed partial class InventorySlotsPlugin
 
     private static void ShutdownPathOfValheimanCrafting()
     {
+        _povStationSalvageInstalled = false;
+        Interlocked.Exchange(ref _povStationSalvageRefreshRequested, 0);
+        RestorePathOfValheimanStationSalvageTab();
+        PovHiddenCraftingRows.Clear();
         ClearPathOfValheimanCraftingUi();
         _povSalvaging = null;
         _povSalvageTab = null;

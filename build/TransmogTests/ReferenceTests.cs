@@ -9,8 +9,6 @@ internal class ZNet
     internal bool IsServer() => Host;
 }
 
-internal static class ZNetScene { internal static object? instance; }
-
 namespace InventorySlots
 {
     public sealed partial class InventorySlotsPlugin
@@ -50,7 +48,7 @@ namespace InventorySlots
             var rig = new GameObject("Player");
             rig.transform.Add("Hips");
             Game.instance = new Game { m_playerPrefab = rig };
-            ZNetScene.instance = new object();
+            ZNetScene.instance = new ZNetScene();
             ZNet.instance = new ZNet();
             Time.realtimeSinceStartup = 5;
 
@@ -66,6 +64,8 @@ namespace InventorySlots
                 return drop;
             }
             var ore = Register("Ore", ItemType.Other, 1);
+            var resin = Register("Resin", ItemType.Other, 0);
+            Register("Coins", ItemType.Other, int.MinValue);
             Register("LateHelm", ItemType.Helmet, 2);
             var mapped = Register("ZHelm", ItemType.Helmet, 0);
             var first = Register("AHelm", ItemType.Helmet, int.MinValue);
@@ -79,7 +79,14 @@ namespace InventorySlots
             db.m_recipes.Add(DisabledRecipe(mapped));
             var disabledFirst = DisabledRecipe(first);
             db.m_recipes.Add(disabledFirst);
-            db.m_recipes.Add(new Recipe { m_item = first, m_resources = new[] { new Piece.Requirement { m_resItem = ore, m_amount = 15 } } });
+            db.m_recipes.Add(new Recipe
+            {
+                m_item = first, m_resources = new[]
+                {
+                    new Piece.Requirement { m_resItem = ore, m_amount = 15 },
+                    new Piece.Requirement { m_resItem = resin, m_amount = 1 }
+                }
+            });
             var mold = Register("MoldArmorGoldChest", ItemType.Other, 2);
             var trophy = Register("TrophyDeer", ItemType.Trophy, 0);
             var upgrader = Register("Upgrader7Armor", ItemType.Other, 2);
@@ -103,6 +110,7 @@ namespace InventorySlots
             variant.m_itemData.m_shared.m_icons = new object[] { null!, new object() };
             db.m_recipes.Add(DisabledRecipe(variant));
             Register("CapeTest", ItemType.Shoulder, 0);
+            Register("HelmetDverger", ItemType.Helmet, 1);
             Register("FW_TestHelm", ItemType.Helmet, 1);
             Register("SP_TestHelm", ItemType.Helmet, 1);
             Register("fw_TestHelm", ItemType.Helmet, 1);
@@ -144,7 +152,7 @@ namespace InventorySlots
             string generated = Path.Combine(ConfigDirectoryPath, NativeTransmogReferenceFileName);
             try
             {
-                const string editableRule = "AHelm: true, true, auto";
+                const string editableRule = "AHelm: true, true, auto, coins=9";
                 File.WriteAllText(editable, editableRule);
                 void Tick() { Time.realtimeSinceStartup += 2; UpdateNativeTransmogReference(); }
                 Tick(); Tick();
@@ -162,15 +170,17 @@ namespace InventorySlots
                 var rules = NativeTransmogPricing.ParseOverrides(contents);
                 Check(rules["SwordIronFire"].LookEnabled && !rules["SwordIronFire"].RequireDiscovery && rules["SwordIron"].RequireDiscovery,
                     "The generated reference marks only the designated sword as discovery-free by default");
-                Check(rules.Count == 10 + weapons.Length && rules["AHelm"].Materials!["Ore"] == 2 &&
+                Check(rules.Count == 11 + weapons.Length && rules["AHelm"].Materials!["Ore"] == 2 &&
                     rules["ZHelm"].Materials == null && rules["HipBelt"].Family == "utility", "Standalone host generation with no local player; recipe, no-recipe and bone attachment");
-                Check(contents.Contains("AHelm: true, true, helmet, Ore:2  # recipe;") &&
+                Check(contents.Contains("AHelm: true, true, helmet, Ore:2, Coins:10  # recipe; coins=20") &&
                       contents.Contains("ArmorDeepNorthHeavyChest: true, true, chest, Gold:2  # upgrade-only base materials;") &&
                       rules["ArmorDeepNorthHeavyChest"].Materials!.Count == 1,
                     "Reference rows distinguish direct and upgrade-only sources and show eligible quality-one costs");
                 Check(!rules["CapeTest"].LookEnabled && !rules["FW_TestHelm"].LookEnabled && !rules["SP_TestHelm"].LookEnabled &&
                       rules["fw_TestHelm"].LookEnabled && rules["FW_TestHelm"].RequireDiscovery,
                     "Default disabled looks stay copyable and follow exact case-sensitive IDs and prefixes");
+                Check(!rules["HelmetDverger"].LookEnabled && rules["HelmetDverger"].RequireDiscovery,
+                    "HelmetDverger defaults to false, true in the generated reference");
                 foreach (var weapon in weapons)
                     Check(rules[weapon.Id].Family == weapon.Family &&
                           contents.Contains("# Group " + weapon.Family + Environment.NewLine),
@@ -188,7 +198,7 @@ namespace InventorySlots
                         "elementalmagic", "bloodmagic", "helmet", "chest", "cape", "utility", "unsupported"
                     }), "Host reference follows semantic family order in each major section, retains custom weapons and places diagnostics last");
                 string[] helmIds = rules.Keys.Where(id => rules[id].Family == "helmet").ToArray();
-                Check(helmIds.SequenceEqual(new[] { "ZHelm", "AHelm", "FW_TestHelm", "SP_TestHelm", "fw_TestHelm", "LateHelm", "VariantIcon" }),
+                Check(helmIds.SequenceEqual(new[] { "ZHelm", "AHelm", "FW_TestHelm", "HelmetDverger", "SP_TestHelm", "fw_TestHelm", "LateHelm", "VariantIcon" }),
                     "Each family contains ascending resource tiers, unknown tiers last and ordinal prefab IDs within a tier");
                 db.m_items.Reverse();
                 Check(BuildNativeTransmogReference(db, rig) == contents, "Registration order does not change the exported text");
@@ -224,6 +234,8 @@ namespace InventorySlots
                 MarkNativeTransmogReferenceDirty();
                 Tick(); Tick();
                 var noDefault = NativeTransmogPricing.ParseOverrides(File.ReadAllText(generated));
+                Check(noDefault["AHelm"].Coins == 9 && noDefault["AHelm"].Materials!["Coins"] == 5 &&
+                    noDefault["AHelm"].Materials!["Ore"] == 2, "An explicit coin price changes the inferred share in the generated reference");
                 Check(noDefault["AHelm"].RequireDiscovery && !noDefault["ZHelm"].RequireDiscovery &&
                     !noDefault["FW_TestHelm"].LookEnabled && !noDefault["FW_TestHelm"].RequireDiscovery &&
                     File.ReadAllText(editable) == editableRule, "Reference uses the current global default and preserves explicit prefab flags");
@@ -241,12 +253,12 @@ namespace InventorySlots
                 PredefinedGroupOrders.TryGetValue("melee", out var previousMeleeOrder);
                 try
                 {
-                    PredefinedGroupOrders["melee"] = new() { "shield", "axe", "sword" };
+                    PredefinedGroupOrders["melee"] = new() { "battleaxe", "towershield", "shield", "axe", "sword" };
                     _equipmentFamilySortRanks = null;
                     MarkNativeTransmogReferenceDirty();
                     Tick(); Tick();
                     Check(Groups(File.ReadAllText(generated)).Take(5).SequenceEqual(new[] { "buckler", "shield", "towershield", "axe", "battleaxe" }),
-                        "The host regenerates the family blocks in configured subgroup order when broad groups omit their detailed families");
+                        "The host moves whole weapon groups together even if individual family names appear earlier in YAML");
                 }
                 finally
                 {

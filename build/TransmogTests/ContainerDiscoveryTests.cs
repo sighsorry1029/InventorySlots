@@ -2,8 +2,10 @@ using UnityEngine;
 using ItemData = ItemDrop.ItemData;
 using ItemType = ItemDrop.ItemData.ItemType;
 
-internal sealed class Container
+internal sealed class Container : Component
 {
+    public string m_name = "";
+    public DropTable? m_defaultItems;
     internal readonly Inventory Bag = new();
     internal bool Shared;
     internal ZNetView? View = new();

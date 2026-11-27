@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using HarmonyLib;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -32,7 +33,7 @@ public sealed partial class InventorySlotsPlugin
 
         if (reason == CraftingPanelUpdateReason.RecipeListChanged)
         {
-            ClearCraftingRecipeCaches();
+            ClearCraftingRecipeCaches(classificationRulesChanged: false);
             InvalidateCraftingRecipeView();
             InvalidateCraftingVanillaHiddenState();
         }
@@ -318,11 +319,12 @@ public sealed partial class InventorySlotsPlugin
         CraftingController.MarkRecipeGridLayoutDirty();
     }
 
-    private static void ClearCraftingRecipeCaches()
+    private static void ClearCraftingRecipeCaches(bool classificationRulesChanged = true)
     {
+        if (classificationRulesChanged) unchecked { _itemGroupRulesVersion++; }
         CraftingRecipes.SearchTextCache.Clear();
         CraftingRecipes.HoverTooltipContentCache.Clear();
-        CraftingRecipes.SortKeyCache.Clear();
+        CraftingRecipes.ResetSortKeys(keepPrevious: !classificationRulesChanged);
         CraftingRecipes.GroupMatchCache.Clear();
         ClearInventorySortCaches();
         ClearItemClassifierCaches();
@@ -334,14 +336,34 @@ public sealed partial class InventorySlotsPlugin
     private static void CaptureCraftingStationLevelLayout(InventoryGui gui)
     {
         RectTransform? level = gui.m_craftingStationLevelRoot;
-        if (CraftingUi.StationLevelOwner == gui && CraftingUi.StationLevelSnapshot?.Rect == level)
+        var number = gui.m_craftingStationLevel;
+        if (CraftingUi.StationLevelOwner == gui && CraftingUi.StationLevelSnapshot?.Rect == level &&
+            CraftingUi.StationLevelLabel?.Text == number)
             return;
 
         RestoreCraftingStationLevelLayout();
-        if (level == null || level.parent == null) return;
+        if (level == null || level.parent == null || gui.m_craftingStationIcon == null ||
+            number == null || number.rectTransform.parent != level) return;
         CraftingUi.StationLevelOwner = gui;
+        if (!gui.m_craftingStationIcon.raycastTarget)
+        {
+            gui.m_craftingStationIcon.raycastTarget = true;
+            CraftingUi.StationIconMadeRaycastable = gui.m_craftingStationIcon;
+        }
         CraftingUi.StationLevelParent = level.parent;
         CraftingUi.StationLevelSnapshot = new RectTransformSnapshot(level);
+        CraftingUi.StationLevelLabel = (number, number.alignment, number.fontSize, number.fontSizeMin,
+            number.fontSizeMax, new RectTransformSnapshot(number.rectTransform));
+
+        // The star is also the native station-level tooltip's raycast target.
+        var star = level.GetComponent<Image>();
+        if (star != null)
+        {
+            var tint = star.color;
+            CraftingUi.StationLevelStar = (star, tint.a);
+            tint.a = 0f;
+            star.color = tint;
+        }
     }
 
     private static void LayoutCraftingStationLevel(InventoryGui gui)
@@ -352,16 +374,41 @@ public sealed partial class InventorySlotsPlugin
         if (CraftingUi.StationLevelOwner != gui || level == null || icon == null || parent == null ||
             gui.m_craftingStationLevelRoot != level || level.parent != parent) return;
 
-        // Move only the native level badge: its value, visibility, size and anchors stay native.
-        Vector3 iconEdge = parent.InverseTransformPoint(icon.TransformPoint(new Vector3(icon.rect.xMax, icon.rect.center.y, 0f)));
-        Vector3 levelEdge = parent.InverseTransformPoint(level.TransformPoint(new Vector3(level.rect.xMin, level.rect.center.y, 0f)));
-        Vector3 offset = new(iconEdge.x + 4f - levelEdge.x, iconEdge.y - levelEdge.y, 0f);
+        var iconBounds = icon.rect;
+        var levelBounds = level.rect;
+        Vector3 target = parent.InverseTransformPoint(icon.TransformPoint(new Vector2(iconBounds.xMax, iconBounds.yMin)));
+        Vector3 corner = parent.InverseTransformPoint(level.TransformPoint(new Vector2(levelBounds.xMax, levelBounds.yMin)));
+        Vector3 offset = new(target.x - corner.x, target.y - corner.y, 0f);
         if (Mathf.Abs(offset.x) > 0.1f || Mathf.Abs(offset.y) > 0.1f) level.localPosition += offset;
+        if (CraftingUi.StationLevelLabel is { } label && label.Text != null && label.Text.rectTransform.parent == level)
+            LayoutCraftingStationNumber(label.Text, icon);
     }
 
     internal static void RestoreCraftingStationLevelLayout(InventoryGui? gui = null)
     {
         if (gui != null && gui != CraftingUi.StationLevelOwner) return;
+        if (CraftingUi.StationIconMadeRaycastable != null) CraftingUi.StationIconMadeRaycastable.raycastTarget = false;
+        CraftingUi.StationIconMadeRaycastable = null;
+        if (CraftingUi.StationLevelStar is { } star && star.Image != null)
+        {
+            var tint = star.Image.color;
+            tint.a = star.Alpha;
+            star.Image.color = tint;
+        }
+        CraftingUi.StationLevelStar = null;
+        if (CraftingUi.StationLevelLabel is { } label && label.Text != null)
+        {
+            label.Text.alignment = label.Alignment;
+            if (label.Text.enableAutoSizing)
+            {
+                label.Text.fontSizeMin = label.FontMin;
+                label.Text.fontSizeMax = label.FontMax;
+            }
+            else label.Text.fontSize = label.FontSize;
+            if (label.Layout.Rect.parent == CraftingUi.StationLevelSnapshot?.Rect)
+                label.Layout.Restore();
+        }
+        CraftingUi.StationLevelLabel = null;
         if (CraftingUi.StationLevelParent != null && CraftingUi.StationLevelSnapshot?.Rect != null &&
             CraftingUi.StationLevelSnapshot.Rect.parent == CraftingUi.StationLevelParent)
             CraftingUi.StationLevelSnapshot.Restore();
@@ -471,7 +518,7 @@ public sealed partial class InventorySlotsPlugin
 
         if (_craftingVanillaRecipeScrollbarsHidden)
         {
-            SetCraftingVanillaRecipeScrollbarsVisible(gui, visible: true);
+            SetCraftingVanillaRecipeScrollbarsVisible(gui, visible: true, restoreSuppressedOnly: !restoreRecipeElements);
             _craftingVanillaRecipeScrollbarsHidden = false;
         }
     }
@@ -515,6 +562,7 @@ public sealed partial class InventorySlotsPlugin
 
         HideRecycleNReclaimHud();
         HideOwnedCraftingRequirementSlots();
+        HideCraftingRequiredStationLevelTooltip();
 
         if (_craftingControlsBackground != null)
         {

@@ -24,9 +24,12 @@ W and D against a pitched preview camera, a stale pose, blocked UI and tab close
 then verifies hook removal. Camera transforms, frame time, input focus and the
 animator use fixtures.
 
-The same process binds the Stats page's production ammo and blocker delegates,
-reads resources, weight, armor and resistances from an isolated original-game
-player, and checks an equipped ammo lookup leaves the stack intact. For each of
+The same process exercises the Stats page's modifier calculations and text on an
+isolated original-game player, including stacked and skill-specific effects, equipment
+set progress, separate flat and percentage block costs, cached cover, and optional ADM
+resistance/fall rows in English and Korean. Append a compatible AdditiveDamageModifier
+DLL path to also check the real binding, resistance hand-off and changing fall settings
+on game Mono. For each of
 the four armor channels the render fixture swaps the actual equipped reference,
 including a higher-quality copy and a different prefab. It checks the original visual setters, owner ZDO hash and
 mask, observer draw arguments, character custom-data reload, clearing a slot and

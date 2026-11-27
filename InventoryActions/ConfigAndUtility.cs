@@ -5,6 +5,7 @@ using System.Linq;
 using BepInEx;
 using BepInEx.Configuration;
 using HarmonyLib;
+using InventoryLocalization;
 using ServerSync;
 using UnityEngine;
 using ItemData = ItemDrop.ItemData;
@@ -13,7 +14,11 @@ namespace InventoryActions;
 
 public sealed partial class InventoryActionsPlugin
 {
-    private enum SortButtonSide { Right, Left }
+    private enum SortButtonSide
+    {
+        [ConfigChoice("value_right", "Right")] Right,
+        [ConfigChoice("value_left", "Left")] Left
+    }
     // Valheim 1.0 changed this private notification to a two-argument method.
     // Native MoveItemToThis handles acquisition/cheat notifications itself;
     // these flushes preserve the previous no-argument notification semantics.
@@ -57,8 +62,8 @@ public sealed partial class InventoryActionsPlugin
         _ = ConfigSync.AddLockingConfigEntry(_serverConfigLocked);
 
         _enableInventoryTrashPanel = ConfigEntry(GeneralConfigSection, "Enable Inventory Trash Panel", Toggle.On, "Allows players to delete items from their inventory using the Trash button. Each player can configure the deletion confirmation.");
-        _areaQuickStackRange = ConfigEntry(GeneralConfigSection, "Area Quick Stack Range", 10f, new ConfigDescription("Range in meters for hover Area Quick Stack. Set to 0 to disable area quick stack. The opened-container Place stacks button only uses the current container.", new AcceptableValueRange<float>(0f, 50f)));
-        _areaRestockRange = ConfigEntry(GeneralConfigSection, "Area Take Stacks Range", 10f, new ConfigDescription("Range in meters for hover Area Take Stacks. Set to 0 to disable area take stacks. The opened-container Take stacks button only uses the current container.", new AcceptableValueRange<float>(0f, 50f)));
+        _areaQuickStackRange = ConfigEntry(GeneralConfigSection, "Area Quick Stack Range", 30f, new ConfigDescription("Range in meters for hover Area Quick Stack. Set to 0 to disable area quick stack. The opened-container Place stacks button only uses the current container.", new AcceptableValueRange<float>(0f, 50f)));
+        _areaRestockRange = ConfigEntry(GeneralConfigSection, "Area Take Stacks Range", 30f, new ConfigDescription("Range in meters for hover Area Take Stacks. Set to 0 to disable area take stacks. The opened-container Take stacks button only uses the current container.", new AcceptableValueRange<float>(0f, 50f)));
 
         _favoriteModifierKey = ConfigEntry(ClientConfigSection, "Favorite Modifier Key", new KeyboardShortcut(KeyCode.LeftAlt), new ConfigDescription(
             "Hold this and left-click a player inventory cell to toggle that favorite slot. Alt accepts both LeftAlt and RightAlt.",
@@ -157,10 +162,7 @@ public sealed partial class InventoryActionsPlugin
 
     private static ConfigEntry<T> ConfigEntry<T>(string group, string name, T value, ConfigDescription description, bool synchronizedSetting = true)
     {
-        ConfigDescription extendedDescription = new(
-            $"{description.Description} [{(synchronizedSetting ? "Synced with Server" : "Not Synced with Server")}]",
-            description.AcceptableValues,
-            description.Tags);
+        ConfigDescription extendedDescription = LocalizedConfigDescription.Create(group, name, description, synchronizedSetting);
         ConfigEntry<T> configEntry = _instance.Config.Bind(group, name, value, extendedDescription);
         ConfigSync.AddConfigEntry(configEntry).SynchronizedConfig = synchronizedSetting;
         return configEntry;
@@ -297,6 +299,7 @@ public sealed partial class InventoryActionsPlugin
     private sealed class ConfigurationManagerAttributes
     {
         public bool? Browsable { get; set; }
+        public int? CategoryOrder { get; set; }
         public int? Order { get; set; }
         public Action<ConfigEntryBase>? CustomDrawer { get; set; }
     }

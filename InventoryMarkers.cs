@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using BepInEx;
 using BepInEx.Configuration;
 using TMPro;
@@ -16,86 +17,86 @@ namespace InventorySlots;
 
 public sealed partial class InventorySlotsPlugin
 {
+    internal static readonly Color FavoriteBorderColor = new(0.1f, 0.55f, 1f, 0.95f);
+    private static readonly ConditionalWeakTable<InventoryElement, InventoryGridElementUiCache> InventoryCellUi = new();
+
     private static InventoryGridElementUiCache? GetInventoryGridElementUiCache(InventoryElement element)
     {
-        return IsUnityNull(element)
-            ? null
-            : element!.gameObject.GetComponent<InventoryGridElementUiCache>() ?? element.gameObject.AddComponent<InventoryGridElementUiCache>();
+        if (element == null) return null;
+        if (InventoryCellUi.TryGetValue(element, out var cache))
+        {
+            if (cache != null) return cache;
+            InventoryCellUi.Remove(element);
+        }
+        return InventoryCellUi.GetValue(element, static cell =>
+            cell.gameObject.GetComponent<InventoryGridElementUiCache>() ?? cell.gameObject.AddComponent<InventoryGridElementUiCache>());
+    }
+
+    private static InventoryGridElementUiCache? GetInventoryCellMarkers(InventoryElement element)
+    {
+        var cache = GetInventoryGridElementUiCache(element);
+        if (cache == null) return null;
+
+        // Cloned cells may already have children. Cache misses as well as hits.
+        // A destroyed Unity reference compares equal to null but is still a CLR object.
+        if (!cache.MarkersResolved || (cache.FavoriteBorder is not null && cache.FavoriteBorder == null))
+        {
+            cache.FavoriteBorder = cache.transform.Find(FavoriteBorderName) as RectTransform;
+            cache.FavoriteBorderImages = Array.Empty<Image>();
+        }
+        if (!cache.MarkersResolved || (cache.PinnedTooltipMarker is not null && cache.PinnedTooltipMarker == null))
+            cache.PinnedTooltipMarker = cache.transform.Find(InventoryPinnedTooltipMarkerName) as RectTransform;
+        cache.MarkersResolved = true;
+        return cache;
     }
 
     private static void UpdateFavoriteBorder(InventoryElement element, Player player, Inventory inventory, Vector2i pos)
     {
-        bool slotFavorite = IsFavoriteSlot(player, pos);
-        if (!slotFavorite)
+        if (!FavoriteSlots.Contains(pos))
         {
             HideFavoriteBorder(element);
             return;
         }
 
-        RectTransform? border = EnsureFavoriteBorder(element);
-        if (border == null)
+        var cache = GetInventoryCellMarkers(element);
+        if (cache == null) return;
+        RectTransform border = EnsureFavoriteBorder(cache);
+        foreach (Image image in cache.FavoriteBorderImages)
         {
-            return;
-        }
-
-        Color color = new(0.1f, 0.55f, 1f, 0.95f);
-
-        InventoryGridElementUiCache? cache = GetInventoryGridElementUiCache(element);
-        Image[] images = cache?.FavoriteBorderImages ?? GetFavoriteBorderEdges(border);
-        foreach (Image image in images)
-        {
-            image.color = color;
+            if (image.color != FavoriteBorderColor) image.color = FavoriteBorderColor;
         }
 
         UpdateRestockSlotMark(border, element, player, inventory, pos);
-        border.gameObject.SetActive(true);
-        border.SetAsLastSibling();
+        if (!border.gameObject.activeSelf) border.gameObject.SetActive(true);
+        int index = cache.transform.childCount - 1;
+        RectTransform? pin = cache.PinnedTooltipMarker;
+        if (pin != null && pin.gameObject.activeSelf && pin.GetSiblingIndex() == index) index--;
+        if (border.GetSiblingIndex() != index) border.SetSiblingIndex(index);
     }
 
-    private static RectTransform? EnsureFavoriteBorder(InventoryElement element)
+    private static RectTransform EnsureFavoriteBorder(InventoryGridElementUiCache cache)
     {
-        if (IsUnityNull(element))
-        {
-            return null;
-        }
-
-        GameObject root = element!.gameObject!;
-        InventoryGridElementUiCache? cache = GetInventoryGridElementUiCache(element!);
-        RectTransform? border = cache != null && cache.FavoriteBorder != null && !IsUnityNull(cache.FavoriteBorder)
-            ? cache.FavoriteBorder
-            : null;
-        if (border == null)
-        {
-            Transform existing = root.transform.Find(FavoriteBorderName);
-            border = existing != null ? existing.GetComponent<RectTransform>() : null;
-        }
-
+        RectTransform? border = cache.FavoriteBorder;
         if (border == null)
         {
             GameObject go = new(FavoriteBorderName, typeof(RectTransform));
             border = (RectTransform)go.transform;
-            border.SetParent(root.transform, false);
+            border.SetParent(cache.transform, false);
+            cache.FavoriteBorder = border;
             CreateFavoriteBorderSide(border, "Top", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, FavoriteBorderThickness));
             CreateFavoriteBorderSide(border, "Bottom", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, FavoriteBorderThickness));
             CreateFavoriteBorderSide(border, "Left", new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, 0.5f), new Vector2(FavoriteBorderThickness, 0f));
             CreateFavoriteBorderSide(border, "Right", new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(1f, 0.5f), new Vector2(FavoriteBorderThickness, 0f));
         }
 
-        border.anchorMin = Vector2.zero;
-        border.anchorMax = Vector2.one;
-        border.offsetMin = Vector2.zero;
-        border.offsetMax = Vector2.zero;
-        border.localScale = Vector3.one;
-        border.localRotation = Quaternion.identity;
-        if (cache != null)
-        {
-            cache.FavoriteBorder = border;
-            if (cache.FavoriteBorderImages.Length == 0)
-            {
-                cache.FavoriteBorderImages = GetFavoriteBorderEdges(border);
-            }
-        }
-
+        if (border.anchorMin != Vector2.zero) border.anchorMin = Vector2.zero;
+        if (border.anchorMax != Vector2.one) border.anchorMax = Vector2.one;
+        if (border.offsetMin != Vector2.zero) border.offsetMin = Vector2.zero;
+        if (border.offsetMax != Vector2.zero) border.offsetMax = Vector2.zero;
+        if (border.localScale != Vector3.one) border.localScale = Vector3.one;
+        if (border.localRotation != Quaternion.identity) border.localRotation = Quaternion.identity;
+        if (cache.FavoriteBorderImages.Length == 0)
+            cache.FavoriteBorderImages = GetFavoriteBorderEdges(border);
         return border;
     }
 
@@ -106,6 +107,7 @@ public sealed partial class InventorySlotsPlugin
             return;
         }
 
+        int visiblePins = GetVisibleInventoryPinMask(grid);
         foreach (InventoryElement element in grid.m_elements)
         {
             if (IsUnityNull(element))
@@ -113,14 +115,14 @@ public sealed partial class InventorySlotsPlugin
                 continue;
             }
 
-            if (!element!.gameObject.activeSelf)
+            if (visiblePins == 0 || !element!.gameObject.activeSelf)
             {
                 HideInventoryPinnedTooltipBorder(element);
                 continue;
             }
 
             Vector2i pos = grid.GetButtonPos(element.gameObject);
-            UpdateInventoryPinnedTooltipBorder(grid, element, pos);
+            UpdateInventoryPinnedTooltipBorder(grid, element, pos, visiblePins);
         }
     }
 
@@ -136,16 +138,22 @@ public sealed partial class InventorySlotsPlugin
         UpdateInventoryPinnedTooltipGridBorders(gui.m_containerGrid);
     }
 
-    private static void UpdateInventoryPinnedTooltipBorder(InventoryGrid grid, InventoryElement element, Vector2i pos)
+    private static int GetVisibleInventoryPinMask(InventoryGrid grid)
     {
-        if (grid.m_inventory == null || IsOutOfBounds(grid.m_inventory, pos))
+        int mask = 0;
+        int count = GetActivePinnedTooltipSlotCount();
+        for (int slot = 0; slot < count; slot++)
         {
-            HideInventoryPinnedTooltipBorder(element);
-            return;
+            RectTransform? panel = PinnedTooltips.Inventory.Panels[slot];
+            if (panel != null && PinnedTooltips.Inventory.Grids[slot] == grid && panel.gameObject.activeSelf)
+                mask |= 1 << slot;
         }
+        return mask;
+    }
 
-        ItemData? item = grid.m_inventory.GetItemAt(pos.x, pos.y);
-        if (item?.m_shared == null || !IsInventoryItemTooltipPinned(grid, pos, item))
+    private static void UpdateInventoryPinnedTooltipBorder(InventoryGrid grid, InventoryElement element, Vector2i pos, int visiblePins)
+    {
+        if (visiblePins == 0 || !IsInventoryItemTooltipPinned(grid, pos, visiblePins))
         {
             HideInventoryPinnedTooltipBorder(element);
             return;
@@ -157,23 +165,21 @@ public sealed partial class InventorySlotsPlugin
             return;
         }
 
-        ConfigureInventoryPinnedTooltipMarker(marker);
-        marker.gameObject.SetActive(true);
-        marker.SetAsLastSibling();
+        if (!marker.gameObject.activeSelf) marker.gameObject.SetActive(true);
+        if (marker.GetSiblingIndex() != marker.parent.childCount - 1) marker.SetAsLastSibling();
     }
 
-    private static bool IsInventoryItemTooltipPinned(InventoryGrid grid, Vector2i pos, ItemData item)
+    private static bool IsInventoryItemTooltipPinned(InventoryGrid grid, Vector2i pos, int visiblePins)
     {
-        for (int slot = 0; slot < GetActivePinnedTooltipSlotCount(); slot++)
+        for (int slot = 0; slot < PinnedTooltipSlotCount; slot++)
         {
-            RectTransform? panel = PinnedTooltips.Inventory.Panels[slot];
-            if (panel != null &&
-                !IsUnityNull(panel) &&
-                panel.gameObject.activeSelf &&
-                IsSameInventoryPinnedTooltipTarget(slot, grid, pos, item))
-            {
+            if ((visiblePins & (1 << slot)) == 0 || PinnedTooltips.Inventory.Positions[slot] != pos)
+                continue;
+            Inventory inventory = grid.m_inventory;
+            if (inventory == null || IsOutOfBounds(inventory, pos)) return false;
+            ItemData? item = inventory.GetItemAt(pos.x, pos.y);
+            if (item?.m_shared != null && IsSameInventoryPinnedTooltipTarget(slot, grid, pos, item))
                 return true;
-            }
         }
 
         return false;
@@ -181,38 +187,15 @@ public sealed partial class InventorySlotsPlugin
 
     private static RectTransform? EnsureInventoryPinnedTooltipMarker(InventoryElement element)
     {
-        if (IsUnityNull(element))
-        {
-            return null;
-        }
-
-        GameObject root = element!.gameObject!;
-        InventoryGridElementUiCache? cache = GetInventoryGridElementUiCache(element!);
-        RectTransform? marker = cache != null && cache.PinnedTooltipMarker != null && !IsUnityNull(cache.PinnedTooltipMarker)
-            ? cache.PinnedTooltipMarker
-            : null;
+        var cache = GetInventoryCellMarkers(element);
+        if (cache == null) return null;
+        RectTransform? marker = cache.PinnedTooltipMarker;
         if (marker == null)
         {
-            Transform existing = root.transform.Find(InventoryPinnedTooltipMarkerName);
-            marker = existing != null ? existing.GetComponent<RectTransform>() : null;
-        }
-
-        if (marker == null)
-        {
-            marker = CreateTextRect(InventoryPinnedTooltipMarkerName, root.transform, out TMP_Text text, active: false);
+            marker = CreateTextRect(InventoryPinnedTooltipMarkerName, cache.transform, out TMP_Text text, active: false);
             text.text = "T";
-            if (cache != null)
-            {
-                cache.PinnedTooltipText = text;
-            }
-        }
-
-        if (cache != null)
-        {
             cache.PinnedTooltipMarker = marker;
-            cache.PinnedTooltipText ??= marker.GetComponent<TMP_Text>();
         }
-
         ConfigureInventoryPinnedTooltipMarker(marker);
         return marker;
     }
@@ -254,15 +237,7 @@ public sealed partial class InventorySlotsPlugin
 
     private static void HideInventoryPinnedTooltipBorder(InventoryElement element)
     {
-        if (IsUnityNull(element))
-        {
-            return;
-        }
-
-        InventoryGridElementUiCache? cache = GetInventoryGridElementUiCache(element!);
-        Transform existing = cache?.PinnedTooltipMarker != null && !IsUnityNull(cache.PinnedTooltipMarker)
-            ? cache.PinnedTooltipMarker
-            : element!.gameObject.transform.Find(InventoryPinnedTooltipMarkerName);
+        RectTransform? existing = GetInventoryCellMarkers(element)?.PinnedTooltipMarker;
         if (existing != null && existing.gameObject.activeSelf)
         {
             existing.gameObject.SetActive(false);
@@ -281,15 +256,7 @@ public sealed partial class InventorySlotsPlugin
 
     private static void HideFavoriteBorder(InventoryElement element)
     {
-        if (IsUnityNull(element))
-        {
-            return;
-        }
-
-        InventoryGridElementUiCache? cache = GetInventoryGridElementUiCache(element!);
-        Transform existing = cache?.FavoriteBorder != null && !IsUnityNull(cache.FavoriteBorder)
-            ? cache.FavoriteBorder
-            : element!.gameObject.transform.Find(FavoriteBorderName);
+        RectTransform? existing = GetInventoryCellMarkers(element)?.FavoriteBorder;
         if (existing != null && existing.gameObject.activeSelf)
         {
             existing.gameObject.SetActive(false);

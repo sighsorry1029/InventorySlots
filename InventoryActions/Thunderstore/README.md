@@ -1,99 +1,38 @@
 # InventoryActions
 
-Quick stack, restock, favorite, sort, and manage items while keeping your existing inventory layout. InventoryActions brings the inventory tools from InventorySlots into a standalone mod.
+Unload matching items into nearby chests and refill your favorite slots before you head out again. InventoryActions works with your existing backpack layout.
 
-[User guide](https://github.com/sighsorry1029/InventorySlots/blob/main/docs/user/inventory-actions.md) · [Controller controls](https://github.com/sighsorry1029/InventorySlots/blob/main/docs/user/controller.md)
-
-## See it in action
-
-Click any image or animation to view the original.
-
-<a href="https://i.ibb.co/b5qGKm8k/Inventory-Button.gif"><img src="https://i.ibb.co/b5qGKm8k/Inventory-Button.gif" alt="Restock, auto pickup exclusion, and trash buttons sliding into view" width="320"></a>
-
-Hover a button or select it with a controller to set restock targets, manage automatic pickup, or delete an unwanted item with confirmation.
-
-| Quick stack | Restock favorites |
+| <a href="https://i.ibb.co/rJYRL18/quickstack.gif"><img src="https://i.ibb.co/rJYRL18/quickstack.gif" alt="Quick Stack moving supplies from a backpack into nearby chests" width="400"></a> | <a href="https://i.ibb.co/kgqHWzbk/restock.gif"><img src="https://i.ibb.co/kgqHWzbk/restock.gif" alt="Restock filling favorite slots with supplies from nearby chests" width="400"></a> |
 | --- | --- |
-| <a href="https://i.ibb.co/rJYRL18/quickstack.gif"><img src="https://i.ibb.co/rJYRL18/quickstack.gif" alt="Holding Use at a chest to quick stack nearby" width="400"></a> | <a href="https://i.ibb.co/kgqHWzbk/restock.gif"><img src="https://i.ibb.co/kgqHWzbk/restock.gif" alt="Restocking favorite stacks from nearby chests" width="400"></a> |
+| **Quick Stack** · Hold **E** at a chest.<br>Store items in chests that already hold them. | **Restock** · Hold **Left Alt + E** at a chest.<br>Refill favorite stacks from nearby chests. |
 
-Look at a chest and **hold E** to store matching items, or **hold Alt + E** to refill favorites. Both actions include that chest and nearby eligible chests.
-
-| Chest actions | Restock targets |
+| <a href="https://i.ibb.co/xtpGM34P/quickstackchest.png"><img src="https://i.ibb.co/xtpGM34P/quickstackchest.png" alt="Chest interaction prompt showing both shortcuts" width="320"></a> | <a href="https://i.ibb.co/b5qGKm8k/Inventory-Button.gif"><img src="https://i.ibb.co/b5qGKm8k/Inventory-Button.gif" alt="Restock, Exclude, and Trash buttons sliding into view below the backpack" width="320"></a> |
 | --- | --- |
-| <a href="https://i.ibb.co/xtpGM34P/quickstackchest.png"><img src="https://i.ibb.co/xtpGM34P/quickstackchest.png" alt="Quick stack and restock hints at a chest" width="300"></a> | <a href="https://i.ibb.co/yFQWpxjF/restocklimit.png"><img src="https://i.ibb.co/yFQWpxjF/restocklimit.png" alt="Per-item restock target controls" width="480"></a> |
+| **Chest shortcuts**<br>Look at a chest to see your key bindings. | **Restock, Exclude, and Trash**<br>Drop an item on the button you want to use. |
 
-Choose a target quantity for each item and whether to restore its remembered empty favorite slots.
+<a href="https://i.ibb.co/yFQWpxjF/restocklimit.png"><img src="https://i.ibb.co/yFQWpxjF/restocklimit.png" alt="Restock target editor showing per-item quantities and the Include empty option" width="760"></a>
 
-## What you get
+*Choose how many to keep in each favorite slot. Turn on **Include empty** to refill a slot even after you use its last item.*
 
-| Feature | What it does |
-| --- | --- |
-| Favorite slots | Mark items for restock. Quick Stack keeps each favorite stack's target quantity. |
-| Sorting | Top up existing favorite stacks, then merge and sort eligible ordinary stacks. Favorite slots stay in place and never donate to one another. |
-| Nearby chest actions | Hold the normal Use key at a chest to quick stack; add the restock modifier to refill favorites. |
-| Restock targets | Set a quantity per favorite stack and choose Off or Include empty for each item. |
-| Pickup exclusions | Turn automatic pickup off for an item without blocking manual pickup. |
-| Trash | Delete the quantity held from a player-inventory slot. |
+## Getting started
 
-## Start here
+Install InventoryActions with a Valheim mod manager, or place `InventoryActions.dll` in `BepInEx/plugins` with **BepInExPack Valheim 5.4.2360** installed.
 
-**Path of Valheiman:** InventoryActions protects PoV equipment and storage cells and uses the ordinary backpack. PoV supplies the Tidy Pack unlock; InventoryActions supplies sorting and nearby quick stack. PoV's separate controls, execution and response claim/save hooks are disabled. Its generic storage-item protection remains on delegated vanilla stack transfers. The adapter is currently checked against PoV 5.1.1, using public inventory queries and checked native hooks. Player actions pause during loading and when an external PoV Storage API provider is registered or suspended, because empty reserved cells cannot be verified. InventoryActions' existing native/MultiUserChest transfer paths and placement protections remain in use. See [compatibility details and validation limits](https://github.com/sighsorry1029/InventorySlots/blob/main/docs/user/compatibility.md#path-of-valheiman).
+- **Left Alt + left-click** a backpack slot to mark or unmark it as a favorite. Click **S** on your backpack or an open chest to sort it. Favorite slots stay in place.
+- Drop an item on **Restock** to set a target or **Exclude** to block auto pickup. **Trash** asks for confirmation by default.
+- **On a controller**, highlight a slot with an empty cursor and tap the **right stick** to open its action menu.
+- Press **F6** to cycle the in-game guide. On a controller, use **LT + right stick** with the inventory open.
 
-These are the default keyboard and mouse controls. In-game hints follow your configured bindings.
+By default, a favorite stack targets half its maximum. For wood in a regular backpack slot, that’s **25 out of 50**. Quick Stack stores the excess, and Restock tops the stack back up to 25. Restock leaves one piece in each source chest so Quick Stack can find it again.
 
-| To… | Do this |
-| --- | --- |
-| Favorite a player inventory slot | **Left Alt + left click** the slot. |
-| Sort an inventory | Click its **S** button. |
-| Quick stack nearby | Look at a chest and **hold E**. |
-| Restock favorites nearby | Look at a chest and **hold Left Alt + E**. |
-| Set a restock target | Pick up an item and drop it on **Restock**. The item stays in your inventory. |
-| Exclude an item from auto pickup | Drop it on **Exclude**. Uncheck its entry to allow pickup again without removing it. |
-| Delete an item | Drop it on **Trash**. Confirmation is on by default. Turn **Confirm Trash Deletion** off for immediate deletion. |
+## Compatibility
 
-**On a controller:** open the inventory, select a slot without picking up its item, and briefly click and release the **right stick** to open the Favorite/Sort menu. Move down from the last inventory row to reach Restock, Exclude, and Trash. See the [controller guide](https://github.com/sighsorry1029/InventorySlots/blob/main/docs/user/controller.md) for panel navigation and optional shortcuts.
+InventoryActions can be used client-side on a vanilla server. If installed on the server, all clients need the same version and use the server’s synced settings.
 
-## Restock, your way
+Install only one of **InventoryActions**, **InventorySlots**, or **Quick Stack Store**. InventorySlots already includes these actions.
 
-**Default Restock Percentage** sets the target for each occupied favorite stack without an item rule (50% of its maximum by default, rounded to the nearest item, minimum one). Hold **Alt+E** to fill up to the target. Hold **E** or use **Place stacks** to store the excess from eligible regular slots. For wood with a maximum stack of 50, the default keeps 25. Hotbar and supported special slots stay protected from Quick Stack.
+InventoryActions recognizes equipment slots from **ExtraSlots**, **AzuExtendedPlayerInventory**, and **Equipment and Quick Slots**. With **Path of Valheiman**, the **Tidy Pack** mastery unlocks backpack sorting and nearby Quick Stack by default. [Multiplayer and mod compatibility](https://github.com/sighsorry1029/InventorySlots/blob/main/docs/user/compatibility.md)
 
-| Mode | Behavior |
-| --- | --- |
-| **Off** | Skip restocking and keep the entire favorite stack during Quick Stack. The target quantity stays saved. |
-| **Include empty** | Use the item's fixed quantity as its target and refill empty favorites that last held it. A gray item icon marks these empty slots. |
+[Inventory actions guide](https://github.com/sighsorry1029/InventorySlots/blob/main/docs/user/inventory-actions.md) · [Controller guide](https://github.com/sighsorry1029/InventorySlots/blob/main/docs/user/controller.md) · [Report an issue](https://github.com/sighsorry1029/InventorySlots/issues) · [Discord](https://discord.gg/jkcJCq2sK5)
 
-Favorites do **not** stop crafting, building, or other normal item consumption. Include empty helps restore a favorite slot after its stack runs out. **Restock Leave One Item**, enabled by default, keeps one item of each kind in each source chest so future quick stack can still recognize it.
-
-The open-chest **Take stacks** button fills matching non-favorite stacks. It is separate from favorite restock. [Full rules and examples](https://github.com/sighsorry1029/InventorySlots/blob/main/docs/user/inventory-actions.md).
-
-## Installation
-
-Install with a Valheim mod manager, or place `InventoryActions.dll` in `BepInEx/plugins`. Requires **BepInExPack Valheim 5.4.2360**. Launch once to generate the config.
-
-Guide state and character-specific favorites are saved in `BepInEx/config/InventoryActions.ClientState.yml`. Previous `InventoryActions.Favorites.<playerId>.txt` files are not imported; re-register favorites when updating from that format.
-
-- **Client only:** you can join a vanilla server. Other players do not need InventoryActions; your local settings apply.
-- **Installed on the server:** all clients need the same InventoryActions version, and server-synced settings follow the server.
-- **Do not install alongside InventorySlots or Quick Stack Store.** InventorySlots already includes these tools.
-
-ExtraSlots, Equipment and Quick Slots, and AzuExtendedPlayerInventory have optional integrations. **MultiUserChest** supports area Quick Stack and favorite Restock when its required API is compatible, including configured empty favorite slots, with one transfer request at a time. Version numbers alone do not disable these actions; API or hook failures are logged. Concurrent changes still carry risks under MUC's protocol; see the [compatibility guide](https://github.com/sighsorry1029/InventorySlots/blob/main/docs/user/compatibility.md) for reviewed versions and limitations.
-
-EpicLoot materials, tokens, Runestones, and ShardStones support compatible stack merging, favorite filling, and container actions without a separate stacking add-on. Different effects and incompatible item data stay separate.
-
-## Settings and help
-
-Press **F6** to cycle the quick guide: **Expanded → Collapsed → Hidden → Expanded**, with the inventory open or closed. Or choose **Feature Guide State** directly under **2 - Client**. Your choice is saved in the config. Change or unset **Toggle Feature Guide Key** in the same section; Configuration Manager is optional. [Guide controls](https://github.com/sighsorry1029/InventorySlots/blob/main/docs/user/inventory-actions.md#show-or-hide-the-quick-guide).
-
-The three buttons default to **On**: each stays fully visible. Choose **Auto** to expand a button on hover or controller focus, or **Off** to hide it. Saved restock and pickup rules remain active when their button is hidden.
-
-Look under **3 - Inventory Buttons** for button display, restock targets, pickup exclusions, and rule tooltip settings. These preferences are client-side.
-
-- [Favorites, sorting, and item rules](https://github.com/sighsorry1029/InventorySlots/blob/main/docs/user/inventory-actions.md)
-- [Controller controls](https://github.com/sighsorry1029/InventorySlots/blob/main/docs/user/controller.md)
-- [Multiplayer and compatibility](https://github.com/sighsorry1029/InventorySlots/blob/main/docs/user/compatibility.md)
-
-[GitHub](https://github.com/sighsorry1029/InventorySlots) · [Report an issue](https://github.com/sighsorry1029/InventorySlots/issues) · [Discord](https://discord.gg/jkcJCq2sK5) · [Changelog](https://github.com/sighsorry1029/InventorySlots/blob/main/InventoryActions/Thunderstore/CHANGELOG.md)
-
-## Credits
-
-Quick stack, restock, and inventory favorite code is based on [QuickStackStore](https://github.com/Goldenrevolver/QuickStackStore).
+Quick Stack, Restock, and inventory favorites are based on Goldenrevolver’s [QuickStackStore](https://github.com/Goldenrevolver/QuickStackStore).

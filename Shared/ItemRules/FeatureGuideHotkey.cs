@@ -1,3 +1,4 @@
+using InventoryLocalization;
 using System;
 using BepInEx.Configuration;
 using TMPro;
@@ -15,9 +16,9 @@ public sealed partial class InventoryActionsPlugin
 {
     public enum FeatureGuideState
     {
-        Expanded,
-        Collapsed,
-        Hidden
+        [ConfigChoice("value_expanded", "Expanded")] Expanded,
+        [ConfigChoice("value_collapsed", "Collapsed")] Collapsed,
+        [ConfigChoice("value_hidden", "Hidden")] Hidden
     }
 
     private static ConfigEntry<FeatureGuideState> _featureGuideState = null!;

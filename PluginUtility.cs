@@ -2,6 +2,7 @@ using System.IO;
 using System.Linq;
 using BepInEx;
 using BepInEx.Configuration;
+using InventoryLocalization;
 using UnityEngine;
 
 namespace InventorySlots;
@@ -82,10 +83,7 @@ public sealed partial class InventorySlotsPlugin
 
     private static ConfigEntry<T> ConfigEntry<T>(string group, string name, T value, ConfigDescription description, bool synchronizedSetting = true)
     {
-        ConfigDescription extendedDescription = new(
-            $"{description.Description} [{(synchronizedSetting ? "Synced with Server" : "Not Synced with Server")}]",
-            description.AcceptableValues,
-            description.Tags);
+        ConfigDescription extendedDescription = LocalizedConfigDescription.Create(group, name, description, synchronizedSetting);
         ConfigEntry<T> configEntry = _instance.Config.Bind(group, name, value, extendedDescription);
         ConfigSync.AddConfigEntry(configEntry).SynchronizedConfig = synchronizedSetting;
         return configEntry;

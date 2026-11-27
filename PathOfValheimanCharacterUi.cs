@@ -20,9 +20,12 @@ public sealed partial class InventorySlotsPlugin
     private static readonly AccessTools.FieldRef<InventoryGui, GameObject> PovCharacterDragGo = AccessTools.FieldRefAccess<InventoryGui, GameObject>("m_dragGo");
     private static PovCharacterView? _povCharacterView;
     private static InventoryGui? _povCharacterFailedGui;
-    private const int CraftingTab = -1, AppearanceTab = 0, SkillsTab = 1, StatsTab = 2, PovStatsTab = 3;
-    private static readonly int[] CharacterNavigationTabs = { CraftingTab, AppearanceTab, StatsTab, SkillsTab };
+    private const int CraftingTab = -1, AppearanceTab = 0, SkillsTab = 1, StatsTab = 2, PovStatsTab = 3, EncyclopediaTab = 4;
+    private const int CharacterPageCount = EncyclopediaTab + 1;
+    private static readonly int[] CharacterNavigationTabs = { CraftingTab, EncyclopediaTab, AppearanceTab, StatsTab, SkillsTab };
     private static (RectTransform? Panel, float HeightDelta, float AnchorSpan) _appearancePanelBaseline;
+
+    private enum CraftingMaskState { Released, Applied, Retained }
 
     private sealed class PovCharacterView
     {
@@ -37,13 +40,17 @@ public sealed partial class InventorySlotsPlugin
         internal int PreferredStatsTab = StatsTab;
         internal int NavigationMask = -1;
         internal float NavigationWidth = -1f;
-        internal readonly RectTransform[] Pages = new RectTransform[4];
-        internal readonly bool[] Failed = new bool[4];
-        internal readonly PathOfValheimanCharacterPanelFactory.Panel?[] Native = new PathOfValheimanCharacterPanelFactory.Panel?[4];
+        internal readonly RectTransform[] Pages = new RectTransform[CharacterPageCount];
+        internal readonly bool[] Failed = new bool[CharacterPageCount];
+        internal readonly PathOfValheimanCharacterPanelFactory.Panel?[] Native = new PathOfValheimanCharacterPanelFactory.Panel?[CharacterPageCount];
         internal CharacterStatsPage? Stats;
         internal AppearanceGallery? Gallery;
+        internal EncyclopediaPage? Encyclopedia;
+        internal EncyclopediaCatalog? LookupCatalog;
+        internal string? LookupTarget;
         internal int AvailableTabs = -1;
         internal CanvasGroup CraftingGroup = null!;
+        internal CraftingMaskState CraftingMask;
         internal bool OwnGroup, OriginalInteractable, OriginalRaycasts, Active, Closing;
         // Remember navigation for this player/GUI, independently of visible UI and preview state.
         internal bool CharacterSelected;
@@ -79,6 +86,7 @@ public sealed partial class InventorySlotsPlugin
     }
 
     private static string PovCharacterText(string key) => Localization.instance.Localize("$inventoryslots_pov_" + key);
+    private static string EncyclopediaText(string key) => Localization.instance.Localize("$inventoryslots_encyclopedia_" + key);
 
     private static void InitializeCharacterAppearanceCamera(Harmony harmony)
     {
@@ -105,6 +113,7 @@ public sealed partial class InventorySlotsPlugin
         bool stats = ShowStatsTab;
         int tabs = stats ? 1 << StatsTab : 0;
         if (NativeTransmogEnabled) tabs |= 1 << AppearanceTab;
+        if (ShowEncyclopedia) tabs |= 1 << EncyclopediaTab;
         if (_povCloseEnchant == null) return tabs;
         try
         {
@@ -165,6 +174,8 @@ public sealed partial class InventorySlotsPlugin
             Log.LogWarning("Character UI unavailable for this GUI: " + error.GetBaseException().Message);
             ClearPathOfValheimanCharacterUi();
         }
+        // Restoration can fall back to crafting (e.g. a disabled or failed page).
+        FlushVisibleCraftingRefresh();
     }
 
     private static void UpdatePathOfValheimanCharacterUiCore()
@@ -188,9 +199,10 @@ public sealed partial class InventorySlotsPlugin
                 SetAppearanceActionPhase(viewWithAction, AppearanceActionPhase.None);
             Log.LogWarning("Appearance combat input unavailable: " + error.GetBaseException().Message);
         }
-        // IsVisible ends before the animator's outro. Preserve the page and the
-        // masked crafting panel until the actual inventory root has disappeared.
-        if (_povCharacterView is { Closing: true } closing && gui != null &&
+        // A chest preview keeps the same animated inventory root alive. Once it takes
+        // over, the sibling character page must finish closing even if that root stays visible.
+        bool containerPreview = ShouldBlockContainerPreviewInteraction(gui);
+        if (!containerPreview && _povCharacterView is { Closing: true } closing && gui != null &&
             gui.m_inventoryRoot != null && gui.m_inventoryRoot.gameObject.activeInHierarchy)
         {
             // This runs in LateUpdate, after the native animator. Keep following its
@@ -202,9 +214,16 @@ public sealed partial class InventorySlotsPlugin
             }
             return;
         }
-        if (gui == null || !CanShowPathOfValheimanCharacter(player) || !InventoryGui.IsVisible())
+        if (gui == null || !CanShowPathOfValheimanCharacter(player))
         {
             ClosePathOfValheimanCharacterUi();
+            return;
+        }
+        if (containerPreview || !InventoryGui.IsVisible())
+        {
+            bool keepMask = _povCharacterView is { CraftingMask: CraftingMaskState.Retained } parked &&
+                (parked.Tab == AppearanceTab ? NativeTransmogEnabled : ShowEncyclopedia);
+            ClosePathOfValheimanCharacterUi(keepCraftingMask: keepMask);
             return;
         }
         if (IsInventoryPanelClosing(gui)) return;
@@ -216,16 +235,20 @@ public sealed partial class InventorySlotsPlugin
         }
         if (_povCharacterView == null) _povCharacterView = CreatePathOfValheimanCharacterView(gui, player);
         PovCharacterView view = _povCharacterView;
-        if (view.Closing) ClosePathOfValheimanCharacterUi();
+        if (view.Closing) ClosePathOfValheimanCharacterUi(keepCraftingMask: HasPendingCharacterCraftingRefresh(gui));
         if (view.AvailableTabs != available)
         {
             view.AvailableTabs = available;
+            if (!CanUseCharacterTab(view, EncyclopediaTab) && view.Tab == EncyclopediaTab)
+                view.CharacterSelected = false;
             if (!CanUseCharacterTab(view, view.Tab))
             {
                 if (view.Active) ClosePathOfValheimanCharacterUi();
                 int fallback = view.Tab == PovStatsTab && CanUseCharacterTab(view, StatsTab) ? StatsTab : FirstCharacterTab(view);
                 view.Tab = Math.Max(0, fallback);
             }
+            if (!CanUseCharacterTab(view, AppearanceTab)) view.Gallery?.ReleaseTarget();
+            SetEncyclopediaAvailable(view, (available & (1 << EncyclopediaTab)) != 0);
             view.Size = Vector2.zero;
         }
         if (view.CharacterSelected && !view.Active) SetPathOfValheimanCharacter(view, true, view.Tab);
@@ -235,30 +258,26 @@ public sealed partial class InventorySlotsPlugin
         PlacePovCharacterAfter(gui.m_crafting, view.Root);
         PlacePovCharacterAfter(view.Root, view.Navigation);
         UpdateCharacterNavigation(view, craft);
-        if (view.Language != _uiLocalizationVersion)
+        RefreshCharacterNavigationLabels(view);
+        HandleCodexLookup(view);
+        if (!view.Active)
         {
-            view.Language = _uiLocalizationVersion;
-            for (int i = 0; i < CharacterNavigationTabs.Length; i++)
-            {
-                string key = CharacterNavigationTabs[i] switch
-                {
-                    CraftingTab => "crafting", AppearanceTab => "appearance", SkillsTab => "skills", _ => "stats"
-                };
-                view.NavigationButtons[i].GetComponentInChildren<TMP_Text>(true).text = PovCharacterText(key);
-            }
-            view.StatsChoices[0].GetComponentInChildren<TMP_Text>(true).text = AppearanceText("base_stats");
-            view.StatsChoices[1].GetComponentInChildren<TMP_Text>(true).text = AppearanceText("pov_stats");
-            view.RefreshAt = 0f;
+            // A drag or a disabled page can still interrupt restoration after Show.
+            RestoreCharacterCraftingMask(view);
+            return;
         }
-        if (!view.Active) return;
         ValidatePathOfValheimanLookPreview();
-        view.CraftingGroup.alpha = 0f;
-        view.CraftingGroup.blocksRaycasts = view.CraftingGroup.interactable = false;
+        var group = view.CraftingGroup;
+        if (group.alpha != 0f) group.alpha = 0f;
+        if (group.interactable) group.interactable = false;
+        if (group.blocksRaycasts) group.blocksRaycasts = false;
         Vector2 size = view.Root.rect.size;
         if (view.Size != size)
         {
             view.Size = size;
             LayoutPathOfValheimanCharacter(view);
+            if (view.Tab == AppearanceTab) view.Gallery?.Layout();
+            if (view.Tab == EncyclopediaTab) view.Encyclopedia?.Layout();
         }
         try
         {
@@ -266,15 +285,51 @@ public sealed partial class InventorySlotsPlugin
             else
             {
                 if (view.Tab == AppearanceTab) view.Gallery?.HandleWheel();
-                if (Time.unscaledTime >= view.RefreshAt)
+                if (view.Tab == EncyclopediaTab)
                 {
-                    view.RefreshAt = Time.unscaledTime + 0.5f;
-                    if (view.Tab == StatsTab) view.Stats?.Refresh(player);
-                    else view.Gallery?.Refresh();
+                    view.Encyclopedia?.ContinueRowCheck();
+                    view.Encyclopedia?.HandleInput();
                 }
+                if ((view.Tab == StatsTab && view.Stats?.UpdateHover() == true) || Time.unscaledTime >= view.RefreshAt)
+                    RefreshCharacterPage(view);
             }
         }
         catch (Exception error) { FailPathOfValheimanCharacterTab(view, view.Tab, error); }
+    }
+
+    private static void RefreshCharacterNavigationLabels(PovCharacterView view)
+    {
+        if (view.Language == _uiLocalizationVersion) return;
+        view.Language = _uiLocalizationVersion;
+        for (int i = 0; i < CharacterNavigationTabs.Length; i++)
+        {
+            if (view.NavigationButtons[i] == null) continue;
+            string caption = CharacterNavigationTabs[i] switch
+            {
+                CraftingTab => PovCharacterText("crafting"),
+                EncyclopediaTab => EncyclopediaText("title"),
+                AppearanceTab => PovCharacterText("appearance"),
+                SkillsTab => PovCharacterText("skills"),
+                _ => PovCharacterText("stats")
+            };
+            view.NavigationButtons[i].GetComponentInChildren<TMP_Text>(true).text = caption;
+        }
+        view.StatsChoices[0].GetComponentInChildren<TMP_Text>(true).text = AppearanceText("base_stats");
+        view.StatsChoices[1].GetComponentInChildren<TMP_Text>(true).text = AppearanceText("pov_stats");
+        view.RefreshAt = 0f;
+    }
+
+    private static void RequestCharacterPageRefresh(int tab)
+    {
+        if (_povCharacterView is { Active: true } view && view.Tab == tab) view.RefreshAt = 0f;
+    }
+
+    private static void RefreshCharacterPage(PovCharacterView view)
+    {
+        view.RefreshAt = Time.unscaledTime + 0.5f;
+        if (view.Tab == EncyclopediaTab) view.Encyclopedia?.Refresh();
+        else if (view.Tab == AppearanceTab) view.Gallery?.Refresh();
+        else if (view.Tab == StatsTab) view.Stats?.Refresh(view.Player);
     }
 
     private static PovCharacterView CreatePathOfValheimanCharacterView(InventoryGui gui, Player player)
@@ -313,11 +368,13 @@ public sealed partial class InventorySlotsPlugin
         for (int i = 0; i < CharacterNavigationTabs.Length; i++)
         {
             int tab = CharacterNavigationTabs[i];
+            if (tab == EncyclopediaTab) continue;
             view.NavigationButtons[i] = NewPovCharacterButton(gui, view.Navigation, "Navigate " + tab,
                 () => SelectCharacterNavigation(view, tab), CharacterButtonStyle.Tab);
         }
         for (int i = 0; i < view.Pages.Length; i++)
         {
+            if (i == EncyclopediaTab) continue;
             view.Pages[i] = NewPovCharacterRect("Page " + i, view.Root);
             view.Pages[i].gameObject.SetActive(false);
         }
@@ -327,6 +384,31 @@ public sealed partial class InventorySlotsPlugin
             () => SetPathOfValheimanCharacter(view, true, PovStatsTab), CharacterButtonStyle.Tab);
         view.Root.gameObject.SetActive(false);
         return view;
+    }
+
+    private static void SetEncyclopediaAvailable(PovCharacterView view, bool enabled)
+    {
+        int index = Array.IndexOf(CharacterNavigationTabs, EncyclopediaTab);
+        if (enabled)
+        {
+            if (view.NavigationButtons[index] != null) return;
+            view.NavigationButtons[index] = NewPovCharacterButton(view.Gui, view.Navigation, "Navigate Item Browser",
+                () => SelectCharacterNavigation(view, EncyclopediaTab), CharacterButtonStyle.Tab);
+            view.Language = -1;
+            return;
+        }
+        if (view.NavigationButtons[index] != null)
+        {
+            UnityEngine.Object.Destroy(view.NavigationButtons[index].gameObject);
+            view.NavigationButtons[index] = null!;
+        }
+        if (view.Pages[EncyclopediaTab] != null)
+        {
+            UnityEngine.Object.Destroy(view.Pages[EncyclopediaTab].gameObject);
+            view.Pages[EncyclopediaTab] = null!;
+        }
+        view.Encyclopedia = null;
+        view.LookupCatalog = null;
     }
 
     internal static void CaptureAppearancePanelBaseline(InventoryGui gui)
@@ -355,15 +437,32 @@ public sealed partial class InventorySlotsPlugin
     {
         RectTransform craft = view.Gui.m_crafting;
         Vector2 sizeDelta = craft.sizeDelta;
-        if (view.Active && view.Tab == AppearanceTab) sizeDelta.y = GetAppearancePanelHeightDelta(craft);
+        if (view.Active && view.Tab is AppearanceTab or EncyclopediaTab) sizeDelta.y = GetAppearancePanelHeightDelta(craft);
         CopyPovCharacterRect(craft, view.Root, sizeDelta);
     }
 
-    private static void CopyPovCharacterRect(RectTransform source, RectTransform target, Vector2 sizeDelta)
+    private static void CopyPovCharacterRect(RectTransform source, RectTransform target, Vector2 sizeDelta, float parentHeightDelta = 0f)
     {
-        target.anchorMin = source.anchorMin; target.anchorMax = source.anchorMax; target.pivot = source.pivot;
-        target.sizeDelta = sizeDelta; target.anchoredPosition3D = source.anchoredPosition3D;
-        target.localScale = source.localScale; target.localRotation = source.localRotation;
+        Vector2 min = source.anchorMin, max = source.anchorMax, pivot = source.pivot;
+        Vector3 position = source.anchoredPosition3D;
+        if (parentHeightDelta != 0f)
+        {
+            // Keep both vertical edge margins when the themed background follows a taller or shorter panel.
+            float bottom = -parentHeightDelta * min.y;
+            float top = parentHeightDelta * (1f - max.y);
+            sizeDelta.y += top - bottom;
+            position.y += bottom + pivot.y * (top - bottom);
+        }
+
+        if (target.anchorMin != min) target.anchorMin = min;
+        if (target.anchorMax != max) target.anchorMax = max;
+        if (target.pivot != pivot) target.pivot = pivot;
+        if (target.sizeDelta != sizeDelta) target.sizeDelta = sizeDelta;
+        if (target.anchoredPosition3D != position) target.anchoredPosition3D = position;
+        Vector3 scale = source.localScale;
+        if (target.localScale != scale) target.localScale = scale;
+        Quaternion rotation = source.localRotation;
+        if (target.localRotation != rotation) target.localRotation = rotation;
     }
 
     private static void SyncPathOfValheimanCharacterBackground(PovCharacterView view)
@@ -371,23 +470,18 @@ public sealed partial class InventorySlotsPlugin
         if (view.CraftingBackground != null && view.CraftingBackground.parent == view.Gui.m_crafting)
         {
             RectTransform source = view.CraftingBackground;
-            CopyPovCharacterRect(source, view.Background, source.sizeDelta);
-            // Stretch backgrounds already follow the root. Preserve the original
-            // edge margins for themes that anchor their wood to one side instead.
             float extra = view.Root.rect.height - view.Gui.m_crafting.rect.height;
-            if (extra != 0f)
-            {
-                if (source.anchorMin.y != 0f) view.Background.offsetMin -= Vector2.up * (extra * source.anchorMin.y);
-                if (source.anchorMax.y != 1f) view.Background.offsetMax += Vector2.up * (extra * (1f - source.anchorMax.y));
-            }
+            CopyPovCharacterRect(source, view.Background, source.sizeDelta, extra);
             return;
         }
         // A theme may omit the native Bkg. Other panels supply style only, never their coordinates.
-        view.Background.anchorMin = Vector2.zero;
-        view.Background.anchorMax = Vector2.one;
-        view.Background.offsetMin = view.Background.offsetMax = Vector2.zero;
-        view.Background.localScale = Vector3.one;
-        view.Background.localRotation = Quaternion.identity;
+        RectTransform background = view.Background;
+        if (background.anchorMin != Vector2.zero) background.anchorMin = Vector2.zero;
+        if (background.anchorMax != Vector2.one) background.anchorMax = Vector2.one;
+        if (background.sizeDelta != Vector2.zero) background.sizeDelta = Vector2.zero;
+        if (background.anchoredPosition != Vector2.zero) background.anchoredPosition = Vector2.zero;
+        if (background.localScale != Vector3.one) background.localScale = Vector3.one;
+        if (background.localRotation != Quaternion.identity) background.localRotation = Quaternion.identity;
     }
 
     private static void PlacePovCharacterAfter(Transform anchor, Transform target)
@@ -475,10 +569,12 @@ public sealed partial class InventorySlotsPlugin
     {
         RectTransform nav = view.Navigation;
         RectTransform header = view.Gui.m_info;
-        nav.position = header != null && header.gameObject.activeInHierarchy
+        Vector3 position = header != null && header.gameObject.activeInHierarchy
             ? header.TransformPoint(new Vector3(header.rect.xMin, header.rect.yMin - 2f, 0f))
             : craft.TransformPoint(new Vector3(craft.rect.xMin, craft.rect.yMax + 32f, 0f));
-        nav.localScale = craft.localScale;
+        if (nav.position != position) nav.position = position;
+        Vector3 scale = craft.localScale;
+        if (nav.localScale != scale) nav.localScale = scale;
         int mask = 0;
         int count = 0;
         bool canNavigate = PovCharacterCraftTimer(view.Gui) < 0f && PovCharacterDragItem(view.Gui) == null;
@@ -492,7 +588,8 @@ public sealed partial class InventorySlotsPlugin
             bool selected = view.Active ? tab == view.Tab : tab == CraftingTab;
             view.NavigationButtons[i].SetTabState(selected, canNavigate);
         }
-        nav.gameObject.SetActive(count > 1 && craft.gameObject.activeInHierarchy);
+        bool show = count > 1 && craft.gameObject.activeInHierarchy;
+        if (nav.gameObject.activeSelf != show) nav.gameObject.SetActive(show);
         float width = craft.rect.width;
         if (view.NavigationMask == mask && view.NavigationWidth == width) return;
         view.NavigationMask = mask;
@@ -504,6 +601,7 @@ public sealed partial class InventorySlotsPlugin
         for (int i = 0; i < view.NavigationButtons.Length; i++)
         {
             Button button = view.NavigationButtons[i];
+            if (button == null) continue;
             bool visible = (mask & (1 << i)) != 0;
             button.gameObject.SetActive(visible);
             if (visible)
@@ -528,19 +626,26 @@ public sealed partial class InventorySlotsPlugin
         float top = chooseStats ? 48f : 4f;
         SetTopLeftRectLayout(page, new Vector2(8f, -top), new Vector2(width - 16f, height - top - 8f));
         if (view.Native[view.Tab] is { } panel) panel.Fit(Vector2.zero, page.rect.size);
-        if (view.Tab == AppearanceTab) view.Gallery?.Layout();
     }
 
     private static void SetPathOfValheimanCharacter(PovCharacterView view, bool active, int tab)
     {
         if (IsPathOfValheimanAnvilActive(view.Gui)) return;
         if (view.Closing || !CanShowPathOfValheimanCharacter(view.Player) || PovCharacterCraftTimer(view.Gui) >= 0f || PovCharacterDragItem(view.Gui) != null) return;
-        if (!active) { view.CharacterSelected = false; ClosePathOfValheimanCharacterUi(); return; }
+        if (!active)
+        {
+            view.CharacterSelected = false;
+            ClosePathOfValheimanCharacterUi();
+            FlushVisibleCraftingRefresh();
+            return;
+        }
         if (!CanUseCharacterTab(view, tab)) return;
         if (view.Active && view.Tab == tab) return;
+        if (view.Active && view.Tab == AppearanceTab) view.Gallery?.Suspend();
+        if (view.Tab == EncyclopediaTab) view.Encyclopedia?.Blur();
+        if (view.Tab == StatsTab) view.Stats?.Blur();
         view.ActionPhase = AppearanceActionPhase.None;
         ResetPathOfValheimanAppearanceCamera();
-        ClearPathOfValheimanLookPreview();
         if (!view.Active)
         {
             try
@@ -559,33 +664,40 @@ public sealed partial class InventorySlotsPlugin
             ClearCraftingQueue();
             CraftingController.ClearHoveredRecipe();
             HideCraftingPinnedTooltips();
-            view.OriginalAlpha = view.CraftingGroup.alpha;
-            view.OriginalInteractable = view.CraftingGroup.interactable;
-            view.OriginalRaycasts = view.CraftingGroup.blocksRaycasts;
+            CaptureCharacterCraftingMask(view);
         }
         if (view.Native[view.Tab] is { } previous) { previous.Show(false); previous.Closed?.Invoke(); }
-        view.Gallery?.ReleaseTarget();
         view.CharacterSelected = view.Active = true; view.Tab = tab; view.Language = -1;
         if (tab is StatsTab or PovStatsTab) view.PreferredStatsTab = tab;
         view.Root.gameObject.SetActive(true);
         SyncCharacterPanelRect(view);
         SyncPathOfValheimanCharacterBackground(view);
         view.Size = view.Root.rect.size;
+        if (tab == EncyclopediaTab && view.Pages[tab] == null)
+            view.Pages[tab] = NewPovCharacterRect("Item Browser", view.Root);
         LayoutPathOfValheimanCharacter(view);
         for (int i = 0; i < view.Pages.Length; i++)
-            view.Pages[i].gameObject.SetActive(i == tab);
+            view.Pages[i]?.gameObject.SetActive(i == tab);
         try
         {
+            RefreshCharacterNavigationLabels(view);
             if (tab == AppearanceTab)
             {
                 view.Gallery ??= new AppearanceGallery(view);
                 view.Gallery.Layout();
-                view.Gallery.Refresh();
+                view.Gallery.Resume();
+                RefreshCharacterPage(view);
+            }
+            else if (tab == EncyclopediaTab)
+            {
+                view.Encyclopedia ??= new EncyclopediaPage(view);
+                view.Encyclopedia.Layout();
+                RefreshCharacterPage(view);
             }
             else if (tab == StatsTab)
             {
                 view.Stats ??= new CharacterStatsPage(view.Pages[tab]);
-                view.Stats.Refresh(view.Player);
+                RefreshCharacterPage(view);
             }
             else
             {
@@ -623,14 +735,24 @@ public sealed partial class InventorySlotsPlugin
         view.Pages[tab].gameObject.SetActive(false);
         view.CharacterSelected = false;
         ClosePathOfValheimanCharacterUi();
+        if (tab == AppearanceTab) view.Gallery?.ReleaseTarget();
         view.Tab = Math.Max(0, FirstCharacterTab(view));
+    }
+
+    internal static void RetainCharacterCraftingMask(InventoryGui gui)
+    {
+        if (_povCharacterView is { Active: true, CraftingMask: CraftingMaskState.Applied } view && view.Gui == gui)
+            view.CraftingMask = CraftingMaskState.Retained;
     }
 
     internal static void SuspendPathOfValheimanCharacterUi()
     {
+        _pendingCraftingRefresh = null;
         ResetPathOfValheimanAppearanceCamera();
-        ClearPathOfValheimanLookPreview();
         if (_povCharacterView is not { } view) return;
+        if (view.Active && !view.Closing && view.Tab == AppearanceTab) view.Gallery?.Suspend();
+        if (view.Tab == EncyclopediaTab) view.Encyclopedia?.Blur();
+        if (view.Tab == StatsTab) view.Stats?.Blur();
         view.ActionPhase = AppearanceActionPhase.None;
         view.Closing = true;
         view.Navigation.gameObject.SetActive(false);
@@ -643,26 +765,53 @@ public sealed partial class InventorySlotsPlugin
         }
     }
 
-    internal static void ClosePathOfValheimanCharacterUi()
+    private static void CaptureCharacterCraftingMask(PovCharacterView view)
+    {
+        var group = view.CraftingGroup;
+        // Keep the original values across a personal reopen. A value changed
+        // away from our mask while closed is the new baseline for that property.
+        bool retained = view.CraftingMask == CraftingMaskState.Retained;
+        if (!retained || group.alpha != 0f) view.OriginalAlpha = group.alpha;
+        if (!retained || group.interactable) view.OriginalInteractable = group.interactable;
+        if (!retained || group.blocksRaycasts) view.OriginalRaycasts = group.blocksRaycasts;
+        view.CraftingMask = CraftingMaskState.Applied;
+    }
+
+    private static void RestoreCharacterCraftingMask(PovCharacterView view)
+    {
+        if (view.CraftingMask == CraftingMaskState.Released) return;
+        var group = view.CraftingGroup;
+        if (group != null)
+        {
+            if (view.CraftingMask == CraftingMaskState.Retained) CaptureCharacterCraftingMask(view);
+            if (group.alpha != view.OriginalAlpha) group.alpha = view.OriginalAlpha;
+            if (group.interactable != view.OriginalInteractable) group.interactable = view.OriginalInteractable;
+            if (group.blocksRaycasts != view.OriginalRaycasts) group.blocksRaycasts = view.OriginalRaycasts;
+        }
+        view.CraftingMask = CraftingMaskState.Released;
+    }
+
+    internal static void ClosePathOfValheimanCharacterUi(bool keepCraftingMask = false)
     {
         ResetPathOfValheimanAppearanceCamera();
-        ClearPathOfValheimanLookPreview();
         if (_povCharacterView is not { } view) return;
         view.ActionPhase = AppearanceActionPhase.None;
-        if (!view.Active && !view.Closing) { if (view.Navigation != null) view.Navigation.gameObject.SetActive(false); return; }
+        if (!view.Active && !view.Closing)
+        {
+            if (!keepCraftingMask) RestoreCharacterCraftingMask(view);
+            if (view.Navigation != null) view.Navigation.gameObject.SetActive(false);
+            return;
+        }
+        if (view.Active && !view.Closing && view.Tab == AppearanceTab) view.Gallery?.Suspend();
+        if (view.Tab == EncyclopediaTab) view.Encyclopedia?.Blur();
+        if (view.Tab == StatsTab) view.Stats?.Blur();
         foreach (var panel in view.Native)
         {
             try { panel?.Show(false); panel?.Closed?.Invoke(); }
             catch (Exception error) { Log.LogWarning("PoV character view hide: " + error.GetBaseException().Message); }
         }
-        view.Target = null;
-        view.Gallery?.ReleaseTarget();
-        if (view.Active && view.CraftingGroup != null)
-        {
-            view.CraftingGroup.alpha = view.OriginalAlpha;
-            view.CraftingGroup.interactable = view.OriginalInteractable;
-            view.CraftingGroup.blocksRaycasts = view.OriginalRaycasts;
-        }
+        if (!keepCraftingMask || view.CraftingMask != CraftingMaskState.Retained)
+            RestoreCharacterCraftingMask(view);
         view.Active = view.Closing = false; view.Language = -1;
         if (view.Root != null) view.Root.gameObject.SetActive(false);
         if (view.Navigation != null) view.Navigation.gameObject.SetActive(false);

@@ -88,6 +88,7 @@ internal static class Localizer
             Merge(translations, LoadLanguageDictionary(language, files[language]));
         }
 
+        ConfigText.SetLanguage(translations);
         foreach (KeyValuePair<string, string> translation in translations)
         {
             localization.AddWord(translation.Key, translation.Value);

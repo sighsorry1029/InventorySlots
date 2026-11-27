@@ -40,6 +40,8 @@ public sealed partial class InventorySlotsPlugin
         public GameObject? SimpleNameTooltip;
         public RectTransform? SimpleNameTooltipRect;
         public TMP_Text? SimpleNameTooltipText;
+        public Image? SimpleHintBackground;
+        public float SimpleHintWidthLimit;
         public string SimpleNameTooltipValue = "";
         public SimpleNameTooltipPlacement SimpleNameTooltipPlacement = SimpleNameTooltipPlacement.RightOfCursor;
         public readonly SimpleTooltipOwnershipCore SimpleNameTooltipOwner = new();
@@ -190,18 +192,14 @@ public sealed partial class InventorySlotsPlugin
 
     internal static bool ShouldAllowTooltipLateUpdate(UITooltip tooltip)
     {
-        if (tooltip == null || IsUnityNull(tooltip) || !ShouldSuppressVanillaLateUpdate(tooltip))
+        UITooltip? owned = _inventorySlotsOwnedHoverTooltipSource;
+        bool hasOwnedSource = owned != null && owned == tooltip;
+        if (!hasOwnedSource && (UITooltip.m_current is null || UITooltip.m_current != tooltip))
         {
             return true;
         }
 
-        bool hasOwnedSource =
-            _inventorySlotsOwnedHoverTooltipSource != null &&
-            !IsUnityNull(_inventorySlotsOwnedHoverTooltipSource) &&
-            _inventorySlotsOwnedHoverTooltipSource == tooltip;
-        bool isActiveOwnedSource = hasOwnedSource || UITooltip.m_current == tooltip;
-
-        if (!isActiveOwnedSource)
+        if (tooltip == null || !ShouldSuppressVanillaLateUpdate(tooltip))
         {
             return true;
         }
@@ -1069,11 +1067,22 @@ public sealed partial class InventorySlotsPlugin
             return;
         }
 
+        var control = owner as InventorySlotsSimpleTooltipHover;
+        bool controlHint = control != null;
+        RectTransform? leftAnchor = control?.LeftAnchor;
+        Vector2 padding = controlHint ? new Vector2(6f, 3f) : Vector2.zero;
+        float widthLimit = 320f;
+        if (controlHint && rect.parent is RectTransform canvasRect && canvasRect.rect.width > 0f)
+        {
+            float canvasWidth = Mathf.Max(1f, canvasRect.rect.width - 2f * padding.x);
+            widthLimit = leftAnchor != null ? canvasWidth : Mathf.Min(canvasWidth, widthLimit);
+        }
         bool contentChanged =
             !InventorySimpleNameTooltipOwner.Visible ||
             !ReferenceEquals(InventorySimpleNameTooltipOwner.Owner, owner) ||
             !string.Equals(_inventorySimpleNameTooltipValue, text, StringComparison.Ordinal) ||
-            _inventorySimpleNameTooltipPlacement != placement;
+            _inventorySimpleNameTooltipPlacement != placement ||
+            (controlHint && !Mathf.Approximately(InventoryHoverTooltipRuntime.SimpleHintWidthLimit, widthLimit));
 
         InventorySimpleNameTooltipOwner.Show(owner);
         simpleTooltip.SetActive(true);
@@ -1081,27 +1090,41 @@ public sealed partial class InventorySlotsPlugin
         if (contentChanged)
         {
             label.text = text;
-            label.ForceMeshUpdate(ignoreActiveState: true, forceTextReparsing: true);
-            Vector2 preferred = label.GetPreferredValues(text, 320f, 0f);
-            float width = Mathf.Clamp(Mathf.Ceil(preferred.x) + 8f, 24f, 340f);
-            float height = Mathf.Clamp(Mathf.Ceil(preferred.y) + 4f, 18f, 96f);
-            rect.sizeDelta = new Vector2(width, height);
+            InventoryHoverTooltipRuntime.SimpleHintBackground!.enabled = controlHint;
+            if (controlHint)
+            {
+                float naturalWidth = label.GetPreferredValues(text, Mathf.Infinity, Mathf.Infinity).x;
+                float width = Mathf.Clamp(Mathf.Ceil(naturalWidth), 1f, widthLimit);
+                float height = Mathf.Ceil(label.GetPreferredValues(text, width, Mathf.Infinity).y);
+                rect.sizeDelta = new Vector2(width, height) + 2f * padding;
+                InventoryHoverTooltipRuntime.SimpleHintWidthLimit = widthLimit;
+            }
+            else
+            {
+                Vector2 preferred = label.GetPreferredValues(text, 320f, 0f);
+                rect.sizeDelta = new Vector2(Mathf.Clamp(Mathf.Ceil(preferred.x) + 8f, 24f, 340f),
+                    Mathf.Clamp(Mathf.Ceil(preferred.y) + 4f, 18f, 96f));
+            }
+            SetStretchRectLayout(label.rectTransform, padding, -padding);
             _inventorySimpleNameTooltipValue = text;
             _inventorySimpleNameTooltipPlacement = placement;
         }
 
         rect.anchorMin = new Vector2(0f, 1f);
         rect.anchorMax = new Vector2(0f, 1f);
-        rect.pivot = new Vector2(0f, 1f);
-        rect.position = GetSimpleNameTooltipPosition(rect.sizeDelta.x, placement);
+        if (leftAnchor != null)
+        {
+            Rect bounds = leftAnchor.rect;
+            rect.pivot = Vector2.one;
+            rect.position = leftAnchor.TransformPoint(new Vector3(bounds.xMin - 6f, bounds.yMax - 8f, 0f));
+        }
+        else
+        {
+            rect.pivot = new Vector2(0f, 1f);
+            rect.position = GetSimpleNameTooltipPosition(rect.sizeDelta.x, placement);
+        }
         Utils.ClampUIToScreen(rect);
         rect.SetAsLastSibling();
-
-        RectTransform textRect = label.rectTransform;
-        textRect.anchorMin = Vector2.zero;
-        textRect.anchorMax = Vector2.one;
-        textRect.offsetMin = Vector2.zero;
-        textRect.offsetMax = Vector2.zero;
     }
 
     private static Vector3 GetSimpleNameTooltipPosition(float width, SimpleNameTooltipPlacement placement)
@@ -1143,8 +1166,14 @@ public sealed partial class InventorySlotsPlugin
         rect.localScale = Vector3.one;
         rect.localRotation = Quaternion.identity;
 
+        var background = _inventorySimpleNameTooltip.AddComponent<Image>();
+        background.color = Color.black;
+        background.raycastTarget = false;
+        background.enabled = false;
+        InventoryHoverTooltipRuntime.SimpleHintBackground = background;
         CreateTextRect("Text", rect, out TMP_Text label);
         label.alignment = TextAlignmentOptions.Center;
+        label.richText = true;
         label.fontSize = 16f;
         label.color = Color.white;
         label.outlineColor = new Color32(0, 0, 0, 230);

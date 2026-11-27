@@ -77,7 +77,8 @@ public sealed partial class InventorySlotsPlugin
         }
 
         Vector3 offset = new(0f, verticalDirection * extraHeight, 0f);
-        containerPanel.localPosition = InventoryPanels.ContainerPanelBasePosition + offset;
+        var position = InventoryPanels.ContainerPanelBasePosition + offset;
+        if (containerPanel.localPosition != position) containerPanel.localPosition = position;
         InventoryPanels.ContainerPanelAppliedOffset = offset;
     }
 
@@ -110,7 +111,8 @@ public sealed partial class InventorySlotsPlugin
         }
 
         float yOffset = ContainerWeightPanelFixedYOffset;
-        weightPanel.localPosition = InventoryPanels.ContainerWeightPanelBasePosition + new Vector3(0f, yOffset, 0f);
+        var position = InventoryPanels.ContainerWeightPanelBasePosition + new Vector3(0f, yOffset, 0f);
+        if (weightPanel.localPosition != position) weightPanel.localPosition = position;
         InventoryPanels.ContainerWeightPanelAppliedYOffset = yOffset;
     }
 

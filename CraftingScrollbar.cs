@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
@@ -24,7 +25,8 @@ public sealed partial class InventorySlotsPlugin
 
         int pageCount = GetCraftingRecipePageCount(gui);
         bool visible = pageCount > 1;
-        CraftingRecipeScrollbarStamp stamp = new(pageCount, _craftingRecipePage, visible, grid.anchoredPosition.x, grid.anchoredPosition.y);
+        Vector2 trackPosition = GetCraftingRecipeScrollbarPosition(gui, grid);
+        CraftingRecipeScrollbarStamp stamp = new(pageCount, _craftingRecipePage, visible, trackPosition.x, trackPosition.y);
         if (CraftingController.CanReuseRecipeScrollbar(stamp))
         {
             return;
@@ -46,9 +48,9 @@ public sealed partial class InventorySlotsPlugin
         }
 
         float height = _craftingListViewActive
-            ? GetCraftingRecipeIconAreaSize()
+            ? CraftingListHeight
             : CraftingRecipeIconRows * CraftingRecipeGridCellSpace - 6f;
-        SetTopLeftRectLayout(gui.m_crafting, rect, GetCraftingRecipeScrollbarPosition(gui, grid), new Vector2(_craftingListViewActive ? CraftingListScrollbarWidth : 16f, height));
+        SetTopLeftRectLayout(gui.m_crafting, rect, trackPosition, new Vector2(_craftingListViewActive ? CraftingListScrollbarWidth : 16f, height));
         SetCraftingRecipeScrollbarGraphicsVisible(rect, visible: true);
         scrollbar.direction = Scrollbar.Direction.BottomToTop;
         int visibleRows = CraftingViewCore.VisibleRows(GetCraftingRecipeGridCapacity(), GetCraftingRecipeGridDimension());
@@ -62,7 +64,7 @@ public sealed partial class InventorySlotsPlugin
 
     private static void EnsureCraftingVanillaRecipeScrollbarsHidden(InventoryGui gui)
     {
-        if (_craftingVanillaRecipeScrollbarsHidden)
+        if (gui.m_crafting == null || (_craftingVanillaRecipeScrollbarsHidden && HasSuppressedCraftingScrollbars(gui)))
         {
             return;
         }
@@ -201,46 +203,101 @@ public sealed partial class InventorySlotsPlugin
         }
     }
 
-    private static void SetCraftingVanillaRecipeScrollbarsVisible(InventoryGui gui, bool visible)
+    private static bool HasSuppressedCraftingScrollbars(InventoryGui gui) =>
+        CraftingScrollbar.SuppressionOwner == gui && CraftingScrollbar.SuppressionRoot == gui.m_crafting;
+
+    internal static void ClearSuppressedCraftingScrollbars(InventoryGui? owner = null)
     {
+        if (!ReferenceEquals(owner, null) && !ReferenceEquals(owner, CraftingScrollbar.SuppressionOwner)) return;
+        CraftingScrollbar.SuppressionOwner = null;
+        CraftingScrollbar.SuppressionRoot = null;
+        CraftingScrollbar.SuppressedControls.Clear();
+        CraftingScrollbar.SuppressedGraphics.Clear();
+        _craftingVanillaRecipeScrollbarsHidden = false;
+    }
+
+    private static void SetCraftingVanillaRecipeScrollbarsVisible(InventoryGui gui, bool visible, bool restoreSuppressedOnly = false)
+    {
+        // Active handoffs must rediscover the native controls, including replacements
+        // installed by another tab. A closed, unchanged panel can use the hide pass.
+        if (!restoreSuppressedOnly || !HasSuppressedCraftingScrollbars(gui) || gui.m_crafting == null)
+            ClearSuppressedCraftingScrollbars();
         if (gui.m_crafting == null)
         {
             return;
         }
 
-        foreach (Scrollbar scrollbar in gui.m_crafting.GetComponentsInChildren<Scrollbar>(includeInactive: true))
+        SetVanillaScrollbarControlsVisible(gui, visible);
+        SetVanillaScrollbarGraphicsVisible(gui, visible);
+        if (visible)
+            ClearSuppressedCraftingScrollbars();
+        else
         {
+            CraftingScrollbar.SuppressionOwner = gui;
+            CraftingScrollbar.SuppressionRoot = gui.m_crafting;
+        }
+    }
+
+    private static void SetVanillaScrollbarControlsVisible(InventoryGui gui, bool visible)
+    {
+        bool tracked = visible && HasSuppressedCraftingScrollbars(gui);
+        IReadOnlyList<Scrollbar> controls = tracked ? CraftingScrollbar.SuppressedControls :
+            gui.m_crafting.GetComponentsInChildren<Scrollbar>(includeInactive: true);
+        for (int i = 0; i < controls.Count; i++)
+        {
+            Scrollbar scrollbar = controls[i];
             if (scrollbar == null || IsUnityNull(scrollbar) || scrollbar == CraftingScrollbar.RecipeScrollbarComponent)
             {
                 continue;
             }
 
             Transform transform = scrollbar.transform;
-            if (IsOwnedCraftingUiTransform(transform) ||
-                IsForeignCraftingUiTransform(gui, transform))
+            if ((tracked && !transform.IsChildOf(gui.m_crafting)) || !CanControlCraftingScrollbar(gui, transform, tracked))
             {
                 continue;
             }
 
+            if (!visible && scrollbar.gameObject.activeSelf) CraftingScrollbar.SuppressedControls.Add(scrollbar);
             scrollbar.gameObject.SetActive(visible);
         }
+    }
 
-        foreach (Graphic graphic in gui.m_crafting.GetComponentsInChildren<Graphic>(includeInactive: true))
+    private static void SetVanillaScrollbarGraphicsVisible(InventoryGui gui, bool visible)
+    {
+        bool tracked = visible && HasSuppressedCraftingScrollbars(gui);
+        IReadOnlyList<Graphic> graphics = tracked ? CraftingScrollbar.SuppressedGraphics :
+            gui.m_crafting.GetComponentsInChildren<Graphic>(includeInactive: true);
+        var scrollParents = tracked ? null : new Dictionary<Transform, bool>();
+        for (int i = 0; i < graphics.Count; i++)
         {
-            if (graphic == null || IsUnityNull(graphic) || !ShouldControlVanillaCraftingScrollGraphic(gui, graphic.transform))
+            Graphic graphic = graphics[i];
+            if (graphic == null || IsUnityNull(graphic) || !ShouldControlVanillaCraftingScrollGraphic(gui, graphic.transform, tracked, scrollParents))
             {
                 continue;
             }
 
+            if (!visible && graphic.enabled) CraftingScrollbar.SuppressedGraphics.Add(graphic);
             graphic.enabled = visible;
             if (!visible)
             {
                 graphic.raycastTarget = false;
             }
+            // A mod's Graphic callbacks can rename or reparent the next candidate.
+            scrollParents?.Clear();
         }
     }
 
-    private static bool ShouldControlVanillaCraftingScrollGraphic(InventoryGui gui, Transform transform)
+    private static bool CanControlCraftingScrollbar(InventoryGui gui, Transform transform, bool tracked)
+    {
+        if (IsOwnedCraftingUiTransform(transform)) return false;
+        if (gui.m_recipeListScroll != null && transform.IsChildOf(gui.m_recipeListScroll.transform)) return true;
+        if (!tracked && !transform.IsChildOf(gui.m_crafting)) return true;
+        // The expensive native-row exception matters only under a foreign owner.
+        return !HasForeignCraftingUiAncestor(gui, transform) || IsKnownVanillaCraftingTransform(gui, transform);
+    }
+
+    private static bool ShouldControlVanillaCraftingScrollGraphic(InventoryGui gui, Transform transform, bool tracked = false,
+        Dictionary<Transform, bool>? scrollParents = null)
     {
         if (transform == null || gui.m_crafting == null || !transform.IsChildOf(gui.m_crafting))
         {
@@ -252,21 +309,34 @@ public sealed partial class InventorySlotsPlugin
         if (gui.m_recipeListScroll != null &&
             (transform == gui.m_recipeListScroll.transform || transform.IsChildOf(gui.m_recipeListScroll.transform)))
         {
-            return !IsOwnedCraftingUiTransform(transform) && !IsForeignCraftingUiTransform(gui, transform);
+            return CanControlCraftingScrollbar(gui, transform, tracked);
         }
 
-        Transform? cursor = transform;
-        while (cursor != null && cursor != gui.m_crafting)
-        {
-            if (cursor.name.IndexOf("scroll", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                return !IsOwnedCraftingUiTransform(transform) && !IsForeignCraftingUiTransform(gui, transform);
-            }
+        if (transform == gui.m_crafting) return false;
+        // Row graphics usually share several levels of unnamed parents.
+        bool named = transform.name.IndexOf("scroll", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            HasCraftingScrollParent(transform.parent, gui.m_crafting, scrollParents);
+        return named && CanControlCraftingScrollbar(gui, transform, tracked);
+    }
 
+    private static bool HasCraftingScrollParent(Transform? parent, Transform panel, Dictionary<Transform, bool>? known)
+    {
+        bool named = false;
+        Transform? cursor = parent;
+        while (cursor != null && cursor != panel)
+        {
+            if (known != null && known.TryGetValue(cursor, out named)) break;
+            named = cursor.name.IndexOf("scroll", StringComparison.OrdinalIgnoreCase) >= 0;
+            if (named) break;
             cursor = cursor.parent;
         }
-
-        return false;
+        if (known != null)
+        {
+            for (Transform? node = parent; node != null && node != cursor; node = node.parent)
+                known[node] = named;
+            if (named && cursor != null) known[cursor] = true;
+        }
+        return named;
     }
 
     private static void OnCraftingRecipeScrollbarChanged(float value)

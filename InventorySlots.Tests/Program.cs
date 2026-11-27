@@ -7,6 +7,7 @@ TestRunner.Run(
     ("Character previews preserve native storage while live players and occupied Quick rows stay protected", PlayerInitializationTests.Run),
     ("YAML matching and equipment unlock preserve live rules with bounded repeated work", YamlMatchingTests.Run),
     ("Small equipment YAML and panel layout preserve storage and PoV roles", EquipmentPanelLayoutTests.Run),
+    ("Idle player grids reuse cell geometry and preserve native slot updates", PlayerCellLayoutTests.Run),
     ("Shared item-rule panel wheel modes align rows and adapt pages", ItemRuleScrollTests.Run),
     ("Quick HUD On/Off and empty contexts preserve visibility policy", QuickSlotHudTests.PersistentModes),
     ("Quick HUD whole-panel use holds then fades and restarts", QuickSlotHudTests.WholePanelTiming),
@@ -25,6 +26,7 @@ TestRunner.Run(
     ("Container preview follows GUI lifecycle and cached hover state", Tests.ContainerPreviewFollowsGuiLifecycleAndCachedHoverState),
     ("Occupied locked rows remain visible without opening equipment storage", Tests.OccupiedLockedRowsRemainVisible),
     ("Default YAML parses with expected sections", Tests.DefaultYamlParsesWithExpectedSections),
+    ("Optional slot switches preserve YAML order and suppress automatic fallback", Tests.OptionalSlotSwitches),
     ("Slot armor opt-in defaults false for every YAML slot identity", Tests.SlotArmorOptInDefaultsFalse),
     ("Default YAML explicitly opts in circlet armor only", Tests.DefaultYamlHasExplicitAccessoryArmorPolicy),
     ("Malformed YAML is rejected", Tests.MalformedYamlIsRejected),
@@ -71,7 +73,7 @@ TestRunner.Run(
     ("Divider geometry tracks the visible page, including the last 8x8 cell", SortBoundaryTests.ViewportChanges),
     ("Only ordinary-to-ordinary transitions draw a green divider", SortBoundaryTests.FavoriteTransitions),
     ("Adjacent favorites trim only the affected portion of a divider", SortBoundaryTests.ClipNearFavorites),
-    ("Green dividers clear merged and individual favorite outlines", SortBoundaryTests.OutlinesAndDividersDoNotIntersect),
+    ("Green dividers clear favorite outlines for every grid arrangement", SortBoundaryTests.OutlinesAndDividersDoNotIntersect),
     ("Favorite outlines join list rows and leave isolated favorites separate", FavoriteOutlineTests.List),
     ("Favorite outlines follow stepped grid shapes across gutters", FavoriteOutlineTests.SteppedGrid),
     ("Favorite outlines keep diagonal items separate and preserve holes", FavoriteOutlineTests.DiagonalsAndHoles),
@@ -88,6 +90,7 @@ TestRunner.Run(
     ("Jewelcrafting socket actions refresh and guard the selected recipe pair", Tests.JewelcraftingSocketActionsRefreshAndGuardSelectedRecipePair),
     ("Client state normalize creates missing roots", Tests.ClientStateNormalizeCreatesMissingRoots),
     ("Client state YAML preserves unset and saved HUD positions", Tests.ClientStateHudPositionRoundTrips),
+    ("Appearance and Codex zoom default and persist independently", Tests.ClientGridZoomRoundTrips),
     ("Client state normalize trims players and lists", Tests.ClientStateNormalizeTrimsPlayersAndLists),
     ("Client state normalize repairs non-finite layout values", Tests.ClientStateNormalizeRepairsNonFiniteLayoutValues),
     ("Client state writer recognizes symbolic-link replacement failures", Tests.ClientStateWriterRecognizesSymbolicLinkFailures),
@@ -304,24 +307,58 @@ internal static class Tests
         Assert.Equal(1, hipLanternSlots.Count);
         YamlSlot hipLanternSlot = hipLanternSlots[0];
         Assert.Contains(hipLanternSlot.Items, "HipLantern");
-        Assert.Contains(root.QuickSlots, "Melee");
+        Assert.True(root.QuickSlots.SequenceEqual(new[] { "Melee", "Ranged", "Magic", "food", "mead", "potion" }),
+            "Default quick slots accept ordinary foods through the food subgroup");
         Assert.False(root.QuickSlots.Contains("balancedfood", StringComparer.OrdinalIgnoreCase), "QuickSlots should not include the removed balancedfood group");
         Assert.Contains(root.QuickSlots, "mead");
         Assert.Contains(root.QuickSlots, "potion");
         Assert.False(root.Groups["Food"].Contains("balancedfood", StringComparer.OrdinalIgnoreCase), "Food should not expose the removed balancedfood group");
         Assert.False(root.Groups["Food"].Contains("uncooked", StringComparer.OrdinalIgnoreCase), "Food should not expose uncooked station inputs as a default subgroup");
-        Assert.Equal("healthfood", root.Groups["Food"][0]);
-        Assert.Equal("feast", root.Groups["Food"][root.Groups["Food"].Count - 1]);
-        Assert.True(root.Groups["Consumable"].Contains("mead", StringComparer.OrdinalIgnoreCase), "Consumable should expose fermenter outputs as mead");
-        Assert.True(root.Groups["Consumable"].Contains("potion", StringComparer.OrdinalIgnoreCase), "Consumable should expose direct status-effect consumables as potion");
+        foreach (var section in ItemGroupRegistry.Sections)
+            Assert.True(root.Groups[section.YamlName].SequenceEqual(section.Subgroups), "Template and display defaults agree for " + section.YamlName);
+        Assert.False(root.Groups.ContainsKey("Meadbase"), "Mead bases share the Consumable button");
+        Assert.False(root.Groups.ContainsKey("Material"), "Materials share the Misc button");
+        Assert.True(root.Groups["Misc"].SequenceEqual(new[] { "trophy", "valuable", "fish", "bait", "ammo", "material" }),
+            "Misc lists materials after the other named subgroups");
         Assert.False(root.Groups["Melee"].Contains("torch", StringComparer.OrdinalIgnoreCase), "torch should be folded into tool rather than listed as its own subgroup");
         Assert.True(root.Groups["Melee"].IndexOf("tankards") > root.Groups["Melee"].IndexOf("tool"), "tankards should be a configurable subgroup after tool");
-        Assert.Contains(root.Groups["tankards"], "Tankard");
-        Assert.Contains(root.Groups["tankards"], "Tankard_dvergr");
-        Assert.Contains(root.Groups["tankards"], "TankardAnniversary");
+        Assert.False(root.Groups.ContainsKey("tankards"), "Stock YAML uses automatic tankard detection");
         Assert.Equal(1, root.InventoryLimits["FishingRod"]);
         Assert.Equal(3, root.InventoryLimits["tankards"]);
         Assert.Equal(3, root.InventoryLimits["FLG_TamingOrb"]);
+    }
+
+    public static void OptionalSlotSwitches()
+    {
+        const string ring = "jewelcrafting.ring";
+        const string necklace = "jewelcrafting.necklace";
+        const string bag = "rustybags.bag";
+        YamlRoot config = InventorySlotsConfigCore.ParseYaml("""
+            Slots:
+              - id: Jewelcrafting.Ring
+                enabled: false
+                items: [Wishbone]
+              - id: circlet
+                items: [HelmetDverger]
+              - id: rustybags.bag
+                name: Satchel
+              - id: wishbone
+                enabled: false
+              # - id: jewelcrafting.necklace
+            """);
+        var entries = InventorySlotsConfigCore.GetEnabledSlotEntries(config.Slots, ring, necklace, bag).ToArray();
+        Assert.True(entries.Select(e => e.Id).SequenceEqual(new[] { "circlet", bag, necklace }),
+            "An explicitly disabled slot stays out, even if its mod is installed");
+        Assert.Equal("Satchel", entries[1].Slot.Name);
+        Assert.Equal(0, entries[2].Slot.Items.Count);
+        Assert.Equal(4, config.Slots.Count, "Auto-detection must not rewrite the configured list");
+
+        config.Slots[0].Enabled = true;
+        entries = InventorySlotsConfigCore.GetEnabledSlotEntries(config.Slots, ring, necklace, bag).ToArray();
+        Assert.Equal(ring, entries[0].Id);
+        Assert.Equal("Wishbone", entries[0].Slot.Items.Single());
+        Assert.False(InventorySlotsConfigCore.TryParseYaml("Slots: [{id: circlet, enabled: maybe}]", out _, out _),
+            "Invalid switches must reject the configuration");
     }
 
     public static void SlotArmorOptInDefaultsFalse()
@@ -412,12 +449,19 @@ internal static class Tests
         InventoryLimits:
           FishingRod: 1
           tankards: 3
+          Food: 20
+          food: 8
         """);
 
         Dictionary<string, int> limits = InventorySlotsConfigCore.BuildInventoryLimits(root);
 
         Assert.Equal(1, limits["fishingrod"]);
         Assert.Equal(3, limits["TANKARDS"]);
+        Assert.Equal(20, limits["Food"]);
+        Assert.Equal(8, limits["food"]);
+        Assert.Equal(8, limits["FOOD"]);
+        Assert.False(InventorySlotsConfigCore.TryParseYaml("InventoryLimits:\n  food: 8\n  FOOD: 4", out _, out _),
+            "Two spellings of the same ordinary-food rule still conflict");
     }
 
     public static void InventoryLimitsRejectNegativeValues()
@@ -888,6 +932,8 @@ internal static class Tests
 
         Assert.True(baseline.Equals(same), "same tooltip topic and body should reuse the tooltip stamp");
         Assert.False(baseline.Equals(delimiterCollision), "topic and body must remain separate fields");
+        Assert.False(baseline.Equals(new CraftingSimpleTooltipStamp("a|b", "c", favoriteHint: true)),
+            "reused buttons must update the tooltip anchor even when their text matches");
     }
 
     public static void CraftingRequirementVisibilityFollowsNativeUpgraderStationPolicy()
@@ -1160,6 +1206,23 @@ internal static class Tests
         Assert.Equal(ClientStateCore.DefaultQuickSlotsPanelY, placedAgain.QuickSlotsPanelPosition.Y);
     }
 
+    public static void ClientGridZoomRoundTrips()
+    {
+        var reader = new DeserializerBuilder().WithNamingConvention(CamelCaseNamingConvention.Instance).Build();
+        var writer = new SerializerBuilder().WithNamingConvention(CamelCaseNamingConvention.Instance).Build();
+        var state = ClientStateCore.Normalize(reader.Deserialize<InventorySlotsClientState>("inventory: {lastExpandableRows: 5}"));
+        Assert.Equal(8, state.Inventory.AppearanceGridColumns);
+        Assert.Equal(8, state.Inventory.CodexGridColumns);
+        state.Inventory.AppearanceGridColumns = 5;
+        state.Inventory.CodexGridColumns = 7;
+        var restored = ClientStateCore.Normalize(reader.Deserialize<InventorySlotsClientState>(writer.Serialize(state))).Inventory;
+        Assert.Equal(5, restored.AppearanceGridColumns);
+        Assert.Equal(7, restored.CodexGridColumns);
+        var clamped = ClientStateCore.Normalize(reader.Deserialize<InventorySlotsClientState>("inventory: {appearanceGridColumns: 0, codexGridColumns: 99}")).Inventory;
+        Assert.Equal(4, clamped.AppearanceGridColumns);
+        Assert.Equal(8, clamped.CodexGridColumns);
+    }
+
     public static void ClientStateNormalizeTrimsPlayersAndLists()
     {
         InventorySlotsClientState state = new()
@@ -1179,6 +1242,7 @@ internal static class Tests
                     FavoriteSlots = null!,
                     CraftingFavorites = null!,
                     AppearanceFavorites = null!,
+                    EncyclopediaFavorites = null!,
                     UpgradeFavorites = null!
                 },
                 ["NullValue"] = null!
@@ -1206,6 +1270,9 @@ internal static class Tests
         Assert.True(normalized.Players["NullValue"].FavoriteSlots != null, "null player state should be recreated");
 
         normalized.Players["PlayerOne"].AppearanceFavorites!.Add("LootCape");
+        normalized.Players["PlayerOne"].EncyclopediaFavorites!.Add("Iron");
+        normalized.Players["PlayerOne"].EncyclopediaSort = CraftingRecipeSortMode.GroupThenTier;
+        normalized.Players["PlayerOne"].EncyclopediaListSort = CodexListSort.Mod;
         normalized.Players["PlayerOne"].CraftingFavorites!.Add("IronNails");
         string saved = new SerializerBuilder().WithNamingConvention(CamelCaseNamingConvention.Instance)
             .Build().Serialize(normalized);
@@ -1213,6 +1280,12 @@ internal static class Tests
             .Build().Deserialize<InventorySlotsClientState>(saved));
         Assert.True(reloaded.Players["PlayerOne"].AppearanceFavorites.SetEquals(new[] { "LootCape" }),
             "the saved appearance bookmark is keyed by look");
+        Assert.True(reloaded.Players["PlayerOne"].EncyclopediaFavorites.SetEquals(new[] { "Iron" }) &&
+            reloaded.Players["PlayerOne"].EncyclopediaSort == CraftingRecipeSortMode.GroupThenTier &&
+            reloaded.Players["PlayerOne"].EncyclopediaListSort == CodexListSort.Mod &&
+            reloaded.Players["NullValue"].EncyclopediaListSort == null &&
+            reloaded.Players["NullValue"].EncyclopediaFavorites.Count == 0 && reloaded.Players["NullValue"].EncyclopediaSort == null,
+            "item browser favorites and sort survive a reload independently per character");
         Assert.True(reloaded.Players["PlayerOne"].CraftingFavorites.SequenceEqual(new[] { "IronNails" })
             && reloaded.Players["NullValue"].AppearanceFavorites.Count == 0,
             "appearance favorites are isolated from crafting favorites and other characters");

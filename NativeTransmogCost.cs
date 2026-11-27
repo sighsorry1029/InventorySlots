@@ -1,3 +1,4 @@
+using InventoryLocalization;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -8,7 +9,13 @@ namespace InventorySlots;
 
 public sealed partial class InventorySlotsPlugin
 {
-    private enum NativeTransmogCostMode { Coins, Materials, Free, PoV }
+    private enum NativeTransmogCostMode
+    {
+        [ConfigChoice("value_coins", "Coins")] Coins,
+        [ConfigChoice("value_materials", "Materials")] Materials,
+        [ConfigChoice("value_free", "Free")] Free,
+        [ConfigChoice("value_pov", "Path of Valheiman")] PoV
+    }
     private const string NativePoVRunePrefab = "PT_RuneOfGuise";
 
     internal sealed class NativeTransmogCost
@@ -31,7 +38,7 @@ public sealed partial class InventorySlotsPlugin
             price == 0 ? Free : new NativeTransmogCost(new[] { ("Coins", price) }, coinPrice: true);
 
         internal static NativeTransmogCost Materials(IReadOnlyDictionary<string, int> costs) =>
-            costs.Count == 0 ? Free : new NativeTransmogCost(costs.OrderBy(e => e.Key, StringComparer.Ordinal)
+            costs.Count == 0 ? Free : new NativeTransmogCost(NativeTransmogPricing.OrderMaterials(costs)
                 .Select(e => (e.Key, e.Value)).ToArray(), pullFromContainers: true);
 
         internal bool Matches(NativeTransmogCost other) =>
@@ -104,7 +111,7 @@ public sealed partial class InventorySlotsPlugin
     }
 
     internal static bool TryGetNativeRecipeMaterials(ItemData appearance, out IReadOnlyDictionary<string, int> materials,
-        out string sourceOrReason)
+        out string sourceOrReason, int? coinPrice = null)
     {
         materials = NoNativeMaterials;
         sourceOrReason = "No enabled recipe for this equipment";
@@ -123,7 +130,7 @@ public sealed partial class InventorySlotsPlugin
             {
                 if (!recipe.m_enabled || recipe.m_noCraftOnlyUpgrade != upgradeOnly || recipe.m_item == null ||
                     NativeCostPrefabKey(recipe.m_item) != key) continue;
-                if (!TryPriceNativeRecipe(db, recipe, blacklist, out var costs, out sourceOrReason)) return false;
+                if (!TryPriceNativeRecipe(db, recipe, blacklist, key, coinPrice, out var costs, out sourceOrReason)) return false;
                 if (selected != null && (selected.Count != costs.Count ||
                     selected.Any(e => !costs.TryGetValue(e.Key, out int amount) || amount != e.Value)))
                 {
@@ -143,7 +150,7 @@ public sealed partial class InventorySlotsPlugin
     }
 
     private static bool TryPriceNativeRecipe(ObjectDB db, Recipe recipe, NativeTransmogRecipeBlacklist blacklist,
-        out Dictionary<string, int> costs, out string reason)
+        string appearanceKey, int? coinPrice, out Dictionary<string, int> costs, out string reason)
     {
         costs = new Dictionary<string, int>(StringComparer.Ordinal);
         if (recipe.m_requireOnlyOneIngredient || recipe.m_amount <= 0)
@@ -176,17 +183,36 @@ public sealed partial class InventorySlotsPlugin
             reason = "No eligible quality-one materials";
             return false;
         }
+        reason = "";
+        int percent = NativeTransmogMaterialPercent;
+        if (percent == 0) return true;
+
+        int replacedTypes = 0;
         foreach (var ingredient in totals)
         {
-            decimal amount = decimal.Ceiling(ingredient.Value * (decimal)NativeTransmogMaterialPercent / (100m * recipe.m_amount));
+            decimal perOutput = ingredient.Value * (decimal)percent / (100m * recipe.m_amount);
+            decimal amount = decimal.Round(perOutput, MidpointRounding.AwayFromZero);
             if (amount > int.MaxValue)
             {
                 reason = $"Material amount exceeds the stack-count limit for {ingredient.Key}";
                 return false;
             }
-            if (amount > 0) costs.Add(ingredient.Key, (int)amount);
+            if (amount == 0) ++replacedTypes;
+            else costs.Add(ingredient.Key, (int)amount);
         }
-        reason = "";
+        if (replacedTypes == 0) return true;
+
+        int price = coinPrice ?? NativeTransmogPriceForKey(appearanceKey);
+        decimal substitute = decimal.Round((decimal)price * replacedTypes / totals.Count, MidpointRounding.AwayFromZero);
+        if (substitute == 0) return true;
+        costs.TryGetValue("Coins", out int recipeCoins);
+        decimal totalCoins = recipeCoins + substitute;
+        if (totalCoins > int.MaxValue)
+        {
+            reason = "Material amount exceeds the stack-count limit for Coins";
+            return false;
+        }
+        costs["Coins"] = (int)totalCoins;
         return true;
     }
 

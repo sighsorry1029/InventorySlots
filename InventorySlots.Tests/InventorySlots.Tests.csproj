@@ -7,6 +7,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\Localization\ConfigChoiceAttribute.cs" Link="ConfigChoiceAttribute.cs" />
+    <Compile Include="..\Shared\Localization\ConfigText.cs" Link="ConfigText.cs" />
     <Compile Include="..\ClientStateCore.cs" Link="ClientStateCore.cs" />
     <Compile Include="..\ClientStateModels.cs" Link="ClientStateModels.cs" />
     <Compile Include="..\ContainerActionCore.cs" Link="ContainerActionCore.cs" />

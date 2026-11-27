@@ -113,7 +113,7 @@ public sealed partial class InventoryActionsPlugin
         TMP_Text guideText = CreateFeatureGuideText("Text", root, TextAlignmentOptions.TopLeft);
         TMP_Text titleText = CreateFeatureGuideText("Title", root, TextAlignmentOptions.Left);
         titleText.textWrappingMode = TextWrappingModes.NoWrap;
-        titleText.overflowMode = TextOverflowModes.Ellipsis;
+        titleText.overflowMode = TextOverflowModes.Truncate;
 
         GameObject toggleObject = new(
             "Toggle",
@@ -356,7 +356,7 @@ public sealed partial class InventoryActionsPlugin
         float desiredHeight = FeatureGuideToggleSize + FeatureGuideVerticalPadding * 2f + bodyHeight;
         float height = Mathf.Min(desiredHeight, guideArea.height);
         _featureGuideText.overflowMode = height + 0.1f < desiredHeight
-            ? TextOverflowModes.Ellipsis
+            ? TextOverflowModes.Truncate
             : TextOverflowModes.Overflow;
 
         RectTransform root = _featureGuideRoot;

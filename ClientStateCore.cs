@@ -6,6 +6,8 @@ namespace InventorySlots;
 internal static class ClientStateCore
 {
     public const int DefaultLastExpandableRows = 4;
+    internal const int MinGridColumns = 4;
+    internal const int MaxGridColumns = 8;
     // Keep the wood-panel edges close after matching the native 14-unit inset.
     public const float DefaultEquipmentSlotsPanelX = -82f;
     public const float DefaultEquipmentSlotsPanelY = 0f;
@@ -23,6 +25,8 @@ internal static class ClientStateCore
     {
         state ??= new InventorySlotsClientState();
         state.Inventory ??= new InventorySlotsClientInventoryState();
+        state.Inventory.AppearanceGridColumns = Math.Max(MinGridColumns, Math.Min(MaxGridColumns, state.Inventory.AppearanceGridColumns));
+        state.Inventory.CodexGridColumns = Math.Max(MinGridColumns, Math.Min(MaxGridColumns, state.Inventory.CodexGridColumns));
         state.Inventory.EquipmentSlotsPanelPosition = NormalizePanelPosition(
             state.Inventory.EquipmentSlotsPanelPosition,
             DefaultEquipmentSlotsPanelX,
@@ -57,6 +61,7 @@ internal static class ClientStateCore
             playerState.CraftingFavorites ??= new List<string>();
             playerState.UpgradeFavorites ??= new List<string>();
             playerState.AppearanceFavorites ??= new HashSet<string>(StringComparer.Ordinal);
+            playerState.EncyclopediaFavorites ??= new HashSet<string>(StringComparer.Ordinal);
             players[entry.Key.Trim()] = playerState;
         }
 

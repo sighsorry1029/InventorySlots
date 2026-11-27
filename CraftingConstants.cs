@@ -27,10 +27,9 @@ public sealed partial class InventorySlotsPlugin
     private const string CraftingRecipeGridZoomHintName = "InventorySlots_CraftingRecipeGridZoomHint";
     private const string CraftingPinnedTooltipMarkerName = "InventorySlots_CraftingPinnedTooltipMarker";
     private const string CraftingSocketWarningName = "InventorySlots_CraftingSocketWarning";
-    private const string CraftingBottomControlsHiddenSignature = "hidden";
 
-    private const int CraftingRecipeGridMinDimension = 4;
-    private const int CraftingRecipeGridMaxDimension = 8;
+    private const int CraftingRecipeGridMinDimension = ClientStateCore.MinGridColumns;
+    private const int CraftingRecipeGridMaxDimension = ClientStateCore.MaxGridColumns;
     private const int CraftingRecipeGridColumns = 8;
     private const int CraftingRecipeGridRows = 9;
     private const int CraftingRecipeIconRows = 8;

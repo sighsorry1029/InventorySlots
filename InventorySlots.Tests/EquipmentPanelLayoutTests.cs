@@ -28,7 +28,7 @@ internal static class EquipmentPanelLayoutTests
         string model = Tree("InventorySlotsModels.cs").DescendantNodes().OfType<ClassDeclarationSyntax>()
             .Single(c => c.Identifier.ValueText == "SlotDefinition").ToFullString();
         string members = Methods("PathOfValheimanStoragePanel.cs", "IsEquipmentPanelSlot", "IsPathOfValheimanRingSlot", "UpdatePathOfValheimanRingSlots") +
-            Methods("InventoryUiController.cs", "SetEmptySmallEquipmentSlotTooltip") +
+            Methods("InventoryUiController.cs", "SetEmptySmallEquipmentSlotTooltip", "HidePlayerGridCell") +
             Methods("InventorySlotLayout.cs", "TryGetSlotGridPos") +
             Methods("InventoryRows.cs", "GetCustomPanelColumns");
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
@@ -55,7 +55,8 @@ using ItemData = ItemDrop.ItemData;
 public class ItemDrop { public class ItemData { } }
 public class Player { }
 public class UITooltip { public string m_topic="",m_text=""; }
-public class InventoryElement { public UITooltip m_tooltip=new(); }
+public class InventoryElement { public UITooltip m_tooltip=new(); public GameObject gameObject=new(); public bool m_used; }
+public class GameObject { public bool activeSelf=true; public void SetActive(bool visible)=>activeSelf=visible; }
 public class Inventory { public int GetWidth() => 8; }
 public record struct Vector2i(int x, int y);
 namespace UnityEngine
@@ -76,6 +77,12 @@ namespace InventorySlots
     {
         private const int CustomSlotPanelRows=3;
         private static int _quickHudLayoutVersion;
+        private static object? _pov;
+        private static int ActionLayouts;
+        private static int BorderClears, BindingClears;
+        private static void HideFavoriteBorder(InventoryElement element)=>BorderClears++;
+        private static void HideInventoryPinnedTooltipBorder(InventoryElement element)=>BorderClears++;
+        private static void UpdateSlotBindingLabel(InventoryElement element,SlotDefinition? slot)=>BindingClears++;
         private static readonly List<SlotDefinition> SlotDefinitions=new(), PovVisibleRings=new();
         private static readonly Dictionary<UITooltip,ItemData> InventoryHoverTooltipItems=new();
         private static readonly HashSet<string> Locked=new(), Occupied=new();
@@ -86,7 +93,7 @@ namespace InventorySlots
         private static int GetFixedRegularRows()=>9;
         private static List<SlotDefinition> GetCustomPanelSlots(Player p, Inventory i)=>SlotDefinitions.Where(s=>
             IsEquipmentPanelSlot(s) && !IsPathOfValheimanRingSlot(s) && (!Locked.Contains(s.Id) || s.PovCell!=null && Occupied.Contains(s.Id))).ToList();
-        private static void UpdatePathOfValheimanActionSlots(Player p, Inventory i, int count) { }
+        private static void UpdatePathOfValheimanActionSlots(Player p, Inventory i, int count) { ActionLayouts++; }
         private static bool IsUnsupportedPathOfValheimanCell(string cell)=>false;
         private static bool IsQuickSlotUnlocked(Player p, SlotDefinition s)=>!Locked.Contains(s.Id);
         private static bool IsOccupiedSlot(Inventory i, SlotDefinition s)=>Occupied.Contains(s.Id);
@@ -105,10 +112,28 @@ namespace InventorySlots
             SetEmptySmallEquipmentSlotTooltip(emptyCell,demister);
             Expect(emptyCell.m_tooltip.m_topic=="" && emptyCell.m_tooltip.m_text=="demister" &&
                 !InventoryHoverTooltipItems.ContainsKey(emptyCell.m_tooltip),"empty hover shows slot name without stale item extensions");
+            HidePlayerGridCell(emptyCell,clearBinding:true);
+            emptyCell.m_used=false; // Native grid update before our postfix.
+            HidePlayerGridCell(emptyCell,clearBinding:true);
+            Expect(!emptyCell.gameObject.activeSelf && emptyCell.m_used && BorderClears==2 && BindingClears==1,
+                "hidden cells remain reserved without rebinding invisible markers");
+            emptyCell.gameObject.SetActive(true);
+            HidePlayerGridCell(emptyCell);
+            Expect(!emptyCell.gameObject.activeSelf && BorderClears==4 && BindingClears==1,
+                "an externally reactivated locked cell hides again and preserves the regular cell binding");
             Add("wishbone",true);Add("circlet",true);Add("jewelcrafting.ring",true);Add("custom",true);
             var quick=Add("quick1",true,SlotKind.Quick);
             var original=SlotDefinitions.ToArray();
             TryGetSlotGridPos(bag,demister,out var before);
+            UpdateInventoryPanelSlots(p,bag,1);
+            UpdateInventoryPanelSlots(p,bag,1);
+            Expect(ActionLayouts==1,"stable standalone slots reuse the existing partition");
+            UpdateInventoryPanelSlots(p,bag,2);
+            Expect(ActionLayouts==2,"new quick-slot count updates the panel");
+            (SlotDefinitions[0],SlotDefinitions[1])=(SlotDefinitions[1],SlotDefinitions[0]);
+            UpdateInventoryPanelSlots(p,bag,2);
+            Expect(ActionLayouts==3 && FullEquipmentPanelSlots[0].Id=="chest","equal-count reordering is applied on the next call");
+            (SlotDefinitions[0],SlotDefinitions[1])=(SlotDefinitions[1],SlotDefinitions[0]);
             UpdateInventoryPanelSlots(p,bag,1);
             Expect(FullEquipmentPanelSlots.Count==5 && SmallEquipmentPanelSlots.Count==5,"core armor stays full; five optional small cells");
             Expect(!SmallEquipmentPanelSlots.Contains(quick) && !IsSmallEquipmentPanelSlot(quick),"quick slots ignore equipment size flag");
@@ -132,7 +157,11 @@ namespace InventorySlots
             Expect(_equipmentPanelColumns==3 && GetSmallEquipmentPanelRows()==.5f,"seven full cells use three columns and six small cells per row");
             var ring=Add("pov.ring.0",false,SlotKind.Quick,"ring.0");
             var ring2=Add("pov.ring.1",false,SlotKind.Quick,"ring.1");
+            _pov=new object();
             Locked.Add(ring2.Id);Occupied.Add(ring2.Id);UpdateInventoryPanelSlots(p,bag,1);
+            int beforePov=ActionLayouts;
+            UpdateInventoryPanelSlots(p,bag,1);
+            Expect(ActionLayouts==beforePov+1,"external action and ring unlock checks remain live even on stable frames");
             Expect(SmallEquipmentPanelSlots.Count==6 && SmallEquipmentPanelSlots.Contains(ring2),"PoV rings share the small row, including locked occupied recovery");
             Expect(IsPathOfValheimanRingSlot(ring) && !IsPathOfValheimanRingSlot(utility),"visual size never grants PoV ring identity");
             Occupied.Clear();Locked.Add("wishbone");UpdateInventoryPanelSlots(p,bag,1);
@@ -144,6 +173,12 @@ namespace InventorySlots
             Expect(FullEquipmentPanelSlots.Count==0 && SmallEquipmentPanelSlots.Count==0,"empty layout has no panel cells");
             _quickHudLayoutVersion=42;ClearEquipmentPanelLayout();
             Expect(_quickHudLayoutVersion==-1 && GetSmallEquipmentPanelRows()==0,"GUI teardown invalidates following HUD geometry");
+            _pov=null;
+            int beforeClose=ActionLayouts;
+            UpdateInventoryPanelSlots(p,bag,1);
+            ClearEquipmentPanelLayout();
+            UpdateInventoryPanelSlots(p,bag,1);
+            Expect(ActionLayouts==beforeClose+2,"teardown forces a new projection even for an empty panel");
         }
     }
 }

@@ -501,7 +501,7 @@ public sealed partial class InventorySlotsPlugin
         float expandedBodyHeight = Mathf.Min(measuredExpandedBodyHeight, maximumBodyHeight);
 
         bodyText.overflowMode = expandedBodyHeight + 0.1f < measuredExpandedBodyHeight
-            ? TextOverflowModes.Ellipsis
+            ? TextOverflowModes.Truncate
             : TextOverflowModes.Overflow;
         float expandedOuterHeight =
             headerHeight +
@@ -548,7 +548,7 @@ public sealed partial class InventorySlotsPlugin
             renderedTitleWidth,
             TooltipUi.FeatureGuideTitleHeight);
         titleText.overflowMode = renderedTitleWidth + 0.1f < TooltipUi.FeatureGuideTitleWidth
-            ? TextOverflowModes.Ellipsis
+            ? TextOverflowModes.Truncate
             : TextOverflowModes.Overflow;
 
         RectTransform bodyRect = bodyText.rectTransform;
@@ -586,7 +586,16 @@ public sealed partial class InventorySlotsPlugin
             string guide = controllerHints ? GetControllerFeatureGuideText() : LocalizeUi(
                 "$inventoryslots_feature_guide",
                 "<b>InventorySlots quick guide</b>\n<color=#FFA94D>[{tooltipKey}]</color> over an inventory or chest item, or a crafting recipe: Pin tooltip\n<color=#FFA94D>[{favoriteKey}]</color> over an inventory slot or crafting recipe: Toggle favorite\nWhile looking at a chest, <color=#FFA94D>[Hold {useKey}]</color>: Store matching items nearby. Regular favorites keep their default or item target (Off keeps all)\nWhile looking at a chest, <color=#FFA94D>[Hold {restockKey}]</color>: Refill existing favorite stacks from nearby chests up to each stack's target\nCustom slots and rules: <color=#FFA94D>config/InventorySlots/InventorySlots.yml</color>");
-            if (!controllerHints) guide = AddInventoryButtonGuideHint(guide);
+            if (!controllerHints)
+            {
+                if (ShowEncyclopedia && _codexLookupKey.Value.MainKey != KeyCode.None)
+                {
+                    guide += "\n" + LocalizeUi("$inventoryslots_feature_guide_codex_lookup",
+                        "Hover over an inventory or chest item and press <color=#FFA94D>[{key}]</color> to open its Codex entry.")
+                        .Replace("{key}", _codexLookupKey.Value.GetDisplayText());
+                }
+                guide = AddInventoryButtonGuideHint(guide);
+            }
             if (!controllerHints && ItemLinksEnabled)
             {
                 string shareHint = "\n" + LocalizeUi("$inventoryslots_feature_guide_chat_share",

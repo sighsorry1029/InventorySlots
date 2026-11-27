@@ -24,40 +24,51 @@ public sealed partial class InventorySlotsPlugin
                 _craftingCountInputRect.gameObject.SetActive(false);
             }
 
-            CraftingController.StoreBottomControlsSignature(CraftingBottomControlsHiddenSignature);
+            CraftingController.StoreBottomControlsStamp(default);
             return;
         }
 
         bool jewelcraftingSocketTab = IsJewelcraftingSocketTabActive(gui);
-        Vector2 offset = CraftingBottomControlsFixedOffset;
-        Vector2 craftButtonSize = new(CraftingRecipeGridCellSize + CraftingRecipeGridCellSpace, 42f);
-        Vector2 countInputSize = new(CraftingRecipeGridCellSize, 42f);
-        Vector2 craftPosition = GetCraftingGridCenteredPosition(grid, 0, CraftingBottomControlRow, craftButtonSize, columnSpan: 2) + offset + CraftingCraftButtonFixedOffset;
-        Vector2 countPosition = GetCraftingGridCenteredPosition(grid, 2, CraftingBottomControlRow, countInputSize) + offset + CraftingCountInputFixedOffset;
-        Vector2 requirementPosition = GetCraftingGridCellPosition(grid, 3, CraftingBottomControlRow) + offset;
-        Vector2 requiredStationPosition = GetCraftingGridCellPosition(grid, 7, CraftingBottomControlRow) + offset;
+        Vector2 origin = grid.anchoredPosition;
+        Vector2 footer = origin + new Vector2(0f, -CraftingBottomControlRow * CraftingRecipeGridCellSpace) + CraftingBottomControlsFixedOffset;
+        Vector2 requirementPosition = footer + new Vector2(3 * CraftingRecipeGridCellSpace, 0f);
+        Vector2 requiredStationPosition = footer + new Vector2(7 * CraftingRecipeGridCellSpace, -4f);
         RectTransform? countRect = jewelcraftingSocketTab ? null : EnsureCraftingCountInput(gui);
         RectTransform? upgradeProgressionRect = jewelcraftingSocketTab ? null : EnsureCraftingUpgradeProgression(gui);
         List<int> visibleRequirements = GetVisibleCraftingRequirementIndices(gui);
-        string layoutSignature = GetCraftingBottomControlsLayoutSignature(gui, grid, countRect, upgradeProgressionRect, visibleRequirements.Count);
-        bool updateLayout = CraftingController.NeedsBottomControlsLayout(layoutSignature);
+        CraftingBottomControlsStamp stamp = GetCraftingBottomControlsStamp(gui, grid, origin,
+            jewelcraftingSocketTab ? CraftingTabAdapterKind.JewelcraftingSocket : CraftingTabAdapterKind.Vanilla,
+            countRect, upgradeProgressionRect, visibleRequirements.Count);
+        bool updateLayout = CraftingController.NeedsBottomControlsLayout(stamp);
 
-        UpdateCraftingActionControls(gui, countRect, upgradeProgressionRect, craftPosition, countPosition, craftButtonSize, countInputSize, updateLayout);
+        if (updateLayout) LayoutCraftingActionRects(gui, grid, countRect, upgradeProgressionRect);
+        UpdateCraftingActionControls(gui, countRect, upgradeProgressionRect);
         UpdateCraftingStationAndWarningControls(gui, grid, requiredStationPosition, updateLayout);
         UpdateCraftingRequirementStrip(gui, requirementPosition, visibleRequirements);
 
-        CraftingController.StoreBottomControlsSignature(layoutSignature);
+        CraftingController.StoreBottomControlsStamp(stamp);
     }
 
-    private static void UpdateCraftingActionControls(
-        InventoryGui gui,
-        RectTransform? countRect,
-        RectTransform? upgradeProgressionRect,
-        Vector2 craftPosition,
-        Vector2 countPosition,
-        Vector2 craftButtonSize,
-        Vector2 countInputSize,
-        bool updateLayout)
+    private static void LayoutCraftingActionRects(InventoryGui gui, RectTransform grid, RectTransform? countRect, RectTransform? upgradeProgressionRect)
+    {
+        Vector2 craftButtonSize = new(CraftingRecipeGridCellSize + CraftingRecipeGridCellSpace, 42f);
+        Vector2 countInputSize = new(CraftingRecipeGridCellSize, 42f);
+        Vector2 craftPosition = GetCraftingGridCenteredPosition(grid, 0, CraftingBottomControlRow, craftButtonSize, columnSpan: 2)
+                                + CraftingBottomControlsFixedOffset + CraftingCraftButtonFixedOffset;
+        Vector2 countPosition = GetCraftingGridCenteredPosition(grid, 2, CraftingBottomControlRow, countInputSize)
+                                + CraftingBottomControlsFixedOffset + CraftingCountInputFixedOffset;
+        if (gui.m_craftButton != null)
+            SetTopLeftRectLayout(gui.m_crafting, (RectTransform)gui.m_craftButton.transform, craftPosition, craftButtonSize);
+        if (gui.m_craftProgressPanel is RectTransform progressRect)
+        {
+            SetTopLeftRectLayout(gui.m_crafting, progressRect, craftPosition, craftButtonSize);
+            gui.m_craftProgressBar?.SetWidth(craftButtonSize.x);
+        }
+        if (countRect != null) SetTopLeftRectLayout(gui.m_crafting, countRect, countPosition, countInputSize);
+        if (upgradeProgressionRect != null) SetTopLeftRectLayout(gui.m_crafting, upgradeProgressionRect, countPosition, countInputSize);
+    }
+
+    private static void UpdateCraftingActionControls(InventoryGui gui, RectTransform? countRect, RectTransform? upgradeProgressionRect)
     {
         if (_craftingCountInputRect != null && countRect == null)
         {
@@ -72,40 +83,16 @@ public sealed partial class InventorySlotsPlugin
         if (gui.m_craftButton != null)
         {
             gui.m_craftButton.gameObject.SetActive(gui.m_selectedRecipe.Recipe != null && gui.m_craftTimer < 0f);
-            if (updateLayout)
-            {
-                RectTransform craftRect = (RectTransform)gui.m_craftButton.transform;
-                SetTopLeftRectLayout(gui.m_crafting, craftRect, craftPosition, craftButtonSize);
-            }
-        }
-
-        if (gui.m_craftProgressPanel is RectTransform progressRect)
-        {
-            if (updateLayout)
-            {
-                SetTopLeftRectLayout(gui.m_crafting, progressRect, craftPosition, craftButtonSize);
-                gui.m_craftProgressBar?.SetWidth(craftButtonSize.x);
-            }
         }
 
         if (countRect != null)
         {
-            if (updateLayout)
-            {
-                SetTopLeftRectLayout(gui.m_crafting, countRect, countPosition, countInputSize);
-            }
-
             countRect.gameObject.SetActive(gui.m_selectedRecipe.Recipe != null && gui.m_selectedRecipe.ItemData == null);
             UpdateCraftingCountInputState(gui);
         }
 
         if (upgradeProgressionRect != null)
         {
-            if (updateLayout)
-            {
-                SetTopLeftRectLayout(gui.m_crafting, upgradeProgressionRect, countPosition, countInputSize);
-            }
-
             UpdateCraftingUpgradeProgression(gui);
         }
 
@@ -173,9 +160,14 @@ public sealed partial class InventorySlotsPlugin
         CraftingController.MarkBottomControlsDirty();
     }
 
-    private static string GetCraftingBottomControlsLayoutSignature(InventoryGui gui, RectTransform grid, RectTransform? countRect, RectTransform? upgradeProgressionRect, int visibleRequirementCount)
+    private static CraftingBottomControlsStamp GetCraftingBottomControlsStamp(InventoryGui gui, RectTransform grid, Vector2 origin,
+        CraftingTabAdapterKind tab, RectTransform? countRect = null, RectTransform? upgradeProgressionRect = null, int visibleRequirements = 0)
     {
-        return $"{gui.m_crafting.GetInstanceID()}|{grid.GetInstanceID()}|{grid.anchoredPosition.x:0.###}|{grid.anchoredPosition.y:0.###}|{GetUnityObjectId(gui.m_craftButton)}|{GetUnityObjectId(gui.m_craftProgressPanel as UnityEngine.Object)}|{GetUnityObjectId(countRect)}|{GetUnityObjectId(upgradeProgressionRect)}|{GetUnityObjectId(gui.m_minStationLevelIcon)}|{GetUnityObjectId(gui.m_minStationLevelText)}|{visibleRequirementCount}|ownedReq={CraftingRequirements.OwnedSlots.Count}|{CraftingRecipeGridCellSize:0.###}|{CraftingRecipeGridCellSpace:0.###}|socket={IsJewelcraftingSocketTabActive(gui)}";
+        return new(tab, gui.m_crafting.GetInstanceID(), grid.GetInstanceID(),
+            CraftingStampMath.Quantize(origin.x), CraftingStampMath.Quantize(origin.y), GetUnityObjectId(gui.m_craftButton),
+            GetUnityObjectId(gui.m_craftProgressPanel as UnityEngine.Object), CraftingRequirements.OwnedSlots.Count,
+            GetUnityObjectId(countRect), GetUnityObjectId(upgradeProgressionRect), GetUnityObjectId(gui.m_minStationLevelIcon),
+            GetUnityObjectId(gui.m_minStationLevelText), visibleRequirements);
     }
 
     private static List<int> GetVisibleCraftingRequirementIndices(InventoryGui gui)
@@ -590,23 +582,28 @@ public sealed partial class InventorySlotsPlugin
     {
         // Keep the full three-digit text area fixed while centering the icon in the space to its left.
         const float textLeftInset = 28f;
-        RectTransform icon = EnsureHintImage(countRect, CraftingCountWheelIconName);
-        icon.anchorMin = new Vector2(0f, 0.5f);
-        icon.anchorMax = new Vector2(0f, 0.5f);
-        icon.pivot = new Vector2(0.5f, 0.5f);
-        icon.anchoredPosition = new Vector2(textLeftInset * 0.5f, 0f);
-        icon.sizeDelta = new Vector2(13f, 19f) * (MouseWheelHintScale * 1.2f);
-        icon.localScale = Vector3.one;
-        icon.localRotation = Quaternion.identity;
-        icon.SetAsLastSibling();
-
-        Image image = icon.GetComponent<Image>();
-        image.sprite = GetMouseWheelHintSprite();
-        image.enabled = image.sprite != null;
-        image.type = Image.Type.Simple;
-        image.preserveAspect = true;
-        image.raycastTarget = false;
-        image.color = locked ? new Color(0.68f, 0.88f, 1f, 0.32f) : new Color(0.68f, 0.88f, 1f, 0.82f);
+        Image? image = CraftingUi.CountWheelImage;
+        if (image == null || image.rectTransform.parent != countRect)
+        {
+            RectTransform? child = countRect.Find(CraftingCountWheelIconName) as RectTransform;
+            if (child == null) child = EnsureHintImage(countRect, CraftingCountWheelIconName);
+            image = child.GetComponent<Image>() ?? child.gameObject.AddComponent<Image>();
+            CraftingUi.CountWheelImage = image;
+            Vector2 left = new(0f, 0.5f);
+            SetRectLayout(child, left, left, new Vector2(0.5f, 0.5f), new Vector2(textLeftInset * 0.5f, 0f),
+                new Vector2(13f, 19f) * (MouseWheelHintScale * 1.2f));
+            image.type = Image.Type.Simple;
+            image.preserveAspect = true;
+            image.raycastTarget = false;
+        }
+        RectTransform icon = image.rectTransform;
+        SetHintActive(icon, true);
+        if (icon.GetSiblingIndex() != countRect.childCount - 1) icon.SetAsLastSibling();
+        Sprite? sprite = GetMouseWheelHintSprite();
+        if (image.sprite != sprite) image.sprite = sprite;
+        if (image.enabled != (sprite != null)) image.enabled = sprite != null;
+        Color tint = locked ? new Color(0.68f, 0.88f, 1f, 0.32f) : new Color(0.68f, 0.88f, 1f, 0.82f);
+        if (image.color != tint) image.color = tint;
 
         RectTransform? viewport = CraftingUi.CountInputViewport;
         if (viewport == null || IsUnityNull(viewport) || viewport.parent != countRect)
@@ -662,7 +659,6 @@ public sealed partial class InventorySlotsPlugin
         if (updateLayout)
         {
             SetTopLeftRectLayout(gui.m_crafting, iconRect, iconPosition, new Vector2(iconSize, iconSize));
-            SetTopLeftRectLayout(gui.m_crafting, textRect, iconPosition + new Vector2(0f, -(iconSize - 20f)), new Vector2(iconSize, 20f));
         }
 
         if (requiredStation.m_icon != null)
@@ -674,21 +670,15 @@ public sealed partial class InventorySlotsPlugin
         gui.m_minStationLevelIcon.color = Color.white;
         gui.m_minStationLevelIcon.gameObject.SetActive(true);
 
-        ApplyDefaultFontAsset(gui.m_minStationLevelText);
-        gui.m_minStationLevelText.text = stationRequirementKnown ? requiredLevel.ToString() : GetVeiledRecipeUnknownRequirementText();
-        gui.m_minStationLevelText.alignment = TextAlignmentOptions.BottomRight;
-        gui.m_minStationLevelText.enableAutoSizing = true;
-        gui.m_minStationLevelText.fontSizeMin = 12f;
-        gui.m_minStationLevelText.fontSizeMax = 18f;
-        bool missingLevel = stationRequirementKnown && (currentStation == null || currentStation.GetLevel() < requiredLevel);
-        gui.m_minStationLevelText.color = missingLevel && !ZoneSystem.instance.GetGlobalKey(GlobalKeys.NoCraftCost) && Mathf.Sin(Time.time * 10f) > 0f
-            ? Color.red
-            : gui.m_minStationLevelBasecolor;
-        gui.m_minStationLevelText.gameObject.SetActive(true);
-
+        gui.m_minStationLevelText.gameObject.SetActive(false);
         RectTransform? hitbox = EnsureCraftingRequiredStationLevelHitbox(gui, iconPosition, iconSize);
         if (hitbox != null)
         {
+            bool missingLevel = stationRequirementKnown && (currentStation == null || currentStation.GetLevel() < requiredLevel);
+            CodexLookupTarget.Bind(hitbox, stationRequirementKnown ? requiredStation.gameObject : null);
+            Color levelColor = missingLevel && !ZoneSystem.instance.GetGlobalKey(GlobalKeys.NoCraftCost) && Mathf.Sin(Time.time * 10f) > 0f
+                ? Color.red : gui.m_minStationLevelBasecolor;
+            SetCraftingStationBadge(hitbox, hitbox, stationRequirementKnown ? requiredLevel.ToString() : GetVeiledRecipeUnknownRequirementText(), levelColor);
             ConfigureSimpleTooltip(hitbox.gameObject, stationRequirementKnown ? GetCraftingStationDisplayName(requiredStation) : GetVeiledRecipeUnknownNameText(), enabled: true);
         }
     }
@@ -1320,7 +1310,7 @@ public sealed partial class InventorySlotsPlugin
         ConfigureSimpleTooltip(target, topic, "", enabled);
     }
 
-    private static void ConfigureSimpleTooltip(GameObject target, string topic, string text, bool enabled)
+    private static void ConfigureSimpleTooltip(GameObject target, string topic, string text, bool enabled, bool favoriteHint = false)
     {
         if (target == null || IsUnityNull(target))
         {
@@ -1360,14 +1350,14 @@ public sealed partial class InventorySlotsPlugin
             tooltip.enabled = false;
         }
 
-        CraftingSimpleTooltipStamp stamp = new(topic, text);
+        CraftingSimpleTooltipStamp stamp = new(topic, text, favoriteHint);
         if (state.Stamp.Equals(stamp))
         {
             return;
         }
 
         InventorySlotsSimpleTooltipHover simpleTooltip = target.GetComponent<InventorySlotsSimpleTooltipHover>() ?? target.AddComponent<InventorySlotsSimpleTooltipHover>();
-        simpleTooltip.Configure(topic, text);
+        simpleTooltip.Configure(topic, text, favoriteHint);
         state.Stamp = stamp;
     }
 

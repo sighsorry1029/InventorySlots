@@ -13,6 +13,7 @@ public sealed partial class InventorySlotsPlugin
     private const float SmallEquipmentSlotScale = 0.5f;
     private static int _equipmentPanelColumns = 1;
     private static int _equipmentPanelRows = CustomSlotPanelRows;
+    private static int _standaloneQuickCount = -1;
 
     private static bool IsSmallEquipmentPanelSlot(SlotDefinition slot) =>
         IsPathOfValheimanRingSlot(slot) ||
@@ -21,17 +22,36 @@ public sealed partial class InventorySlotsPlugin
 
     private static void UpdateInventoryPanelSlots(Player player, Inventory inventory, int quickCount)
     {
+        var visible = GetCustomPanelSlots(player, inventory);
+        // Keep discovery and external unlock checks live. Reuse the partition
+        // only when the actual slots, order, and full/small sizes still match.
+        if (_pov == null && _standaloneQuickCount == quickCount && MatchesEquipmentPanelSlots(visible)) return;
         UpdatePathOfValheimanActionSlots(player, inventory, quickCount);
-        UpdateEquipmentPanelSlots(player, inventory);
+        UpdateEquipmentPanelSlots(player, inventory, visible);
+        _standaloneQuickCount = _pov == null ? quickCount : -1;
     }
 
-    private static void UpdateEquipmentPanelSlots(Player player, Inventory inventory)
+    private static bool MatchesEquipmentPanelSlots(List<SlotDefinition> visible)
+    {
+        if (visible.Count != FullEquipmentPanelSlots.Count + SmallEquipmentPanelSlots.Count) return false;
+        int full = 0, small = 0;
+        foreach (var slot in visible)
+        {
+            bool isSmall = IsSmallEquipmentPanelSlot(slot);
+            var panel = isSmall ? SmallEquipmentPanelSlots : FullEquipmentPanelSlots;
+            int index = isSmall ? small++ : full++;
+            if (index >= panel.Count || !ReferenceEquals(panel[index], slot)) return false;
+        }
+        return true;
+    }
+
+    private static void UpdateEquipmentPanelSlots(Player player, Inventory inventory, List<SlotDefinition>? visible = null)
     {
         FullEquipmentPanelSlots.Clear();
         SmallEquipmentPanelSlots.Clear();
         // Apply the existing discovery and occupied-slot recovery rules before
         // partitioning the visible cells. Smallness must not unlock equipment.
-        foreach (SlotDefinition slot in GetCustomPanelSlots(player, inventory))
+        foreach (SlotDefinition slot in visible ?? GetCustomPanelSlots(player, inventory))
         {
             (IsSmallEquipmentPanelSlot(slot) ? SmallEquipmentPanelSlots : FullEquipmentPanelSlots).Add(slot);
         }
@@ -65,6 +85,7 @@ public sealed partial class InventorySlotsPlugin
 
     internal static void ClearEquipmentPanelLayout()
     {
+        _standaloneQuickCount = -1;
         FullEquipmentPanelSlots.Clear();
         SmallEquipmentPanelSlots.Clear();
         _equipmentPanelColumns = 1;

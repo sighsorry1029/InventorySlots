@@ -6,6 +6,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../Shared/Localization/ConfigChoiceAttribute.cs" Link="ConfigChoiceAttribute.cs" />
+    <Compile Include="../../Shared/Localization/ConfigText.cs" Link="ConfigText.cs" />
     <Compile Include="../../NativeTransmog.cs" Link="NativeTransmog.cs" />
     <Compile Include="../../NativeTransmogCost.cs" Link="NativeTransmogCost.cs" />
     <Compile Include="../../NativeTransmogAzu.cs" Link="NativeTransmogAzu.cs" />
@@ -15,6 +17,21 @@
     <Compile Include="../../NativeTransmogAcquisition.cs" Link="NativeTransmogAcquisition.cs" />
     <Compile Include="../../NativeTransmogContainerDiscovery.cs" Link="NativeTransmogContainerDiscovery.cs" />
     <Compile Include="../../NativeTransmogCatalog.cs" Link="NativeTransmogCatalog.cs" />
+    <Compile Include="../../EncyclopediaCatalog.cs" Link="EncyclopediaCatalog.cs" />
+    <Compile Include="../../EncyclopediaSource.cs" Link="EncyclopediaSource.cs" />
+    <Compile Include="../../CodexSourceCache.cs" Link="CodexSourceCache.cs" />
+    <Compile Include="../../CodexFiles.cs" Link="CodexFiles.cs" />
+    <Compile Include="../../YamlConfigurationDefaults.cs" Link="YamlConfigurationDefaults.cs" />
+    <EmbeddedResource Include="../../config/InventorySlots/codex.yml" LogicalName="InventorySlots.Codex.Default.yml" />
+    <Compile Include="../../EncyclopediaSearch.cs" Link="EncyclopediaSearch.cs" />
+    <Compile Include="../../EncyclopediaDropNSpawn.cs" Link="EncyclopediaDropNSpawn.cs" />
+    <Compile Include="../../EncyclopediaGroundwork.cs" Link="EncyclopediaGroundwork.cs" />
+    <Compile Include="../../EncyclopediaDetailRoutes.cs" Link="EncyclopediaDetailRoutes.cs" />
+    <Compile Include="../../SortKeyModels.cs" Link="SortKeyModels.cs" />
+    <Compile Include="../../SortBoundaryGeometry.cs" Link="SortBoundaryGeometry.cs" />
+    <Compile Include="../../CraftingViewCore.cs" Link="CraftingViewCore.cs" />
+    <Compile Include="../../CraftingTabAdapterModels.cs" Link="CraftingTabAdapterModels.cs" />
+    <Compile Include="../../EncyclopediaWorldIndex.cs" Link="EncyclopediaWorldIndex.cs" />
     <Compile Include="../../NativeTransmogRegistration.cs" Link="NativeTransmogRegistration.cs" />
     <Compile Include="../../WeaponFamily.cs" Link="WeaponFamily.cs" />
     <Compile Include="../../EquipmentFamilySort.cs" Link="EquipmentFamilySort.cs" />

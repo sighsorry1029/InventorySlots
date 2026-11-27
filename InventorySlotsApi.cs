@@ -8,6 +8,14 @@ namespace InventorySlots;
 public static class InventorySlotsApi
 {
     /// <summary>
+    /// Excludes this prefab instance from the Codex index and its recipe links.
+    /// Call on the game thread when creating a prefab, including each replacement instance.
+    /// Repeated calls for the same instance are harmless.
+    /// </summary>
+    public static void ExcludePrefabFromCodex(GameObject prefab) =>
+        InventorySlotsPlugin.EncyclopediaCatalog.ExcludePrefab(prefab);
+
+    /// <summary>
     /// Registers a custom-data field whose differing values do not prevent two
     /// otherwise identical stacks from merging. The callback receives the current
     /// destination and source values (either may be null) and returns the value to

@@ -24,7 +24,7 @@ internal static class NativeTransmogPricing
 
     internal static bool DefaultLookEnabled(string id) =>
         !id.StartsWith("FW_", StringComparison.Ordinal) && !id.StartsWith("SP_", StringComparison.Ordinal) &&
-        id is not ("ShieldKnight" or "ShieldIronSquare" or "CapeTest" or "PickaxeStone" or "SledgeCheat" or "SwordCheat" or "IceShoes" or "IceSkates");
+        id is not ("ShieldKnight" or "ShieldIronSquare" or "CapeTest" or "PickaxeStone" or "SledgeCheat" or "SwordCheat" or "IceShoes" or "IceSkates" or "HelmetDverger");
 
     internal static bool DefaultRequiresDiscovery(string id, bool requireDiscovery) =>
         requireDiscovery && id is not ("SwordIronFire" or "TankardOdin" or "HelmetOdin" or "CapeOdin");
@@ -117,6 +117,9 @@ internal static class NativeTransmogPricing
         return result;
     }
 
+    internal static IEnumerable<KeyValuePair<string, int>> OrderMaterials(IReadOnlyDictionary<string, int> materials) =>
+        materials.OrderBy(pair => pair.Key == "Coins").ThenBy(pair => pair.Key, StringComparer.Ordinal);
+
     internal static string FormatRow(string id, bool lookEnabled, bool requireDiscovery, string family,
         IReadOnlyDictionary<string, int>? materials, int? coins)
     {
@@ -124,7 +127,7 @@ internal static class NativeTransmogPricing
             .Append(requireDiscovery ? "true, " : "false, ").Append(family);
         if (materials?.Count == 0) line.Append(", free");
         if (materials != null)
-            foreach (var cost in materials.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            foreach (var cost in OrderMaterials(materials))
                 line.Append(", ").Append(Uri.EscapeDataString(cost.Key)).Append(':').Append(cost.Value.ToString(CultureInfo.InvariantCulture));
         if (coins.HasValue) line.Append(", coins=").Append(coins.Value.ToString(CultureInfo.InvariantCulture));
         return line.ToString();

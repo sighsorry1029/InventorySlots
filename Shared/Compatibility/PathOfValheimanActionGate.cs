@@ -63,7 +63,7 @@ public sealed partial class InventoryActionsPlugin
 
     private static bool CanUseTidyPackActions()
     {
-        if (!_povTidyPackRequired) return true;
+        if (!_povTidyPackRequired || _requirePovTidyPack?.Value == Toggle.Off) return true;
         // This is an additional progression gate, not a storage/access check.
         // An unavailable API restores ordinary actions; a valid false stays locked.
         try { return _povTidyPackAvailable?.Invoke() ?? true; }

@@ -49,6 +49,7 @@ public sealed partial class InventorySlotsPlugin
         var otherOre = Add("SimilarOre", ItemType.Other);
         otherOre.m_itemData.m_shared.m_name = ore.m_itemData.m_shared.m_name;
         var ammo = Add("Bolts", ItemType.Ammo);
+        var currency = Add("Coins", ItemType.Other);
         var trophy = Add("Trophy", ItemType.Trophy);
         var mold = Add("MoldArmorGoldChest", ItemType.Other);
         var suffixMold = Add("VAknife_gold_MOLD", ItemType.Other);
@@ -68,16 +69,38 @@ public sealed partial class InventorySlotsPlugin
         db.m_recipes.Add(recipe);
         NativeTransmogCost Price() => GetNativeTransmogCost(look.m_itemData);
         var quoted = Price();
-        Check(quoted.Items.SequenceEqual(new[] { ("Bolts", 1), ("Ore", 2) }),
-            "Quality-one amounts merge before rounding and skip gear, trophies, molds and upgrade-only resources by default");
+        Check(quoted.Items.SequenceEqual(new[] { ("Ore", 2), ("Coins", 6) }) && quoted.PullFromContainers,
+            "Per-output pricing merges duplicate ore, substitutes half the coin price for bolts and ignores excluded ingredients");
+        recipe.m_resources = new[] { Req(ore, 5), Req(ore, 5), Req(ammo, 1), Req(currency, 20) };
+        TestCoinPrice = 5;
+        Check(Price().Items.SequenceEqual(new[] { ("Ore", 1), ("Coins", 3) }),
+            "Two quarter-unit ore entries round up together; the recipe coin and rounded 5/3 coin share combine in the final cell");
+        recipe.m_resources = new[] { Req(ore, 10), Req(ammo, 1), Req(currency, 1) };
+        TestCoinPrice = 2;
+        Check(Price().Items.SequenceEqual(new[] { ("Ore", 1), ("Coins", 1) }),
+            "Two omitted types, including recipe coins, cost round(2 * 2/3) once");
+        recipe.m_resources = new[] { Req(ore, 10), Req(ammo, 1) };
+        TestCoinPrice = 5;
+        Check(Price().Items.SequenceEqual(new[] { ("Ore", 1), ("Coins", 3) }),
+            "A coin share of 2.5 rounds up to three");
+        TestCoinPrice = 0;
+        Check(Price().Items.SequenceEqual(new[] { ("Ore", 1) }), "Zero coin pricing preserves rounded material quantities");
+        TestCoinPrice = 12;
+        NativeTransmogMaterialPercent = 100;
+        recipe.m_amount = 3;
+        recipe.m_resources = new[] { Req(currency, int.MaxValue), Req(currency, int.MaxValue), Req(currency, int.MaxValue), Req(ammo, 1) };
+        Check(Price().Matches(NativeTransmogCost.Coins(12)),
+            "A valid recipe coin amount plus a substitution exceeding the integer limit uses the full coin fallback");
+        NativeTransmogMaterialPercent = 10;
+        recipe.m_amount = 2;
         var socket = Add("Simple_Red_Socket", ItemType.Other);
         var decoratedSocket = Add("Simple_Red_Socket_Extra", ItemType.Other);
         var ironMold = Add("IronMold", ItemType.Other);
-        recipe.m_resources = new[] { Req(ore, 1), Req(otherOre, 1), Req(socket, 1), Req(decoratedSocket, 1), Req(ironMold, 1),
+        recipe.m_resources = new[] { Req(ore, 1), Req(otherOre, 10), Req(socket, 1), Req(decoratedSocket, 32), Req(ironMold, 9),
             Req(mold, 1), Req(suffixMold, 1), Req(trophy, 1), Req(ammo, 1) };
         _nativeRecipeMaterialBlacklist = new(" oRE ; simple_*_SOCKET\r\nBoLtS, ");
-        Check(Price().Items.SequenceEqual(new[] { (ironMold.name, 1), (otherOre.name, 1), (decoratedSocket.name, 1) }),
-            "Custom whole-prefab exact and wildcard rules skip matches case-insensitively and preserve built-in mold exclusions");
+        Check(Price().Items.SequenceEqual(new[] { (otherOre.name, 1), (decoratedSocket.name, 2), (currency.name, 4) }),
+            "The blacklist and built-in exclusions leave three eligible types; a scaled amount of 0.45 contributes one coin share");
         _nativeRecipeMaterialBlacklist = new("*");
         Check(Price().Matches(NativeTransmogCost.Coins(12)), "Filtering every ingredient uses the configured coin price");
         _nativeRecipeMaterialBlacklist = new("");
@@ -85,9 +108,9 @@ public sealed partial class InventorySlotsPlugin
         Check(Price().Matches(quoted), "Clearing the list restores the default quote without changing recipes");
         db.m_recipes.Add(recipe);
         Check(Price().Matches(quoted), "Equivalent recipes should agree");
-        db.m_recipes[1] = new Recipe { m_item = look, m_resources = new[] { Req(ore, 10) } };
+        db.m_recipes[1] = new Recipe { m_item = look, m_resources = new[] { Req(ore, 20), Req(ammo, 1), Req(otherOre, 1) } };
         ResetNativeTransmogRecipeIndex();
-        Check(Price().Matches(NativeTransmogCost.Coins(12)), "Conflicting recipe prices must use fallback");
+        Check(Price().Matches(NativeTransmogCost.Coins(12)), "Equivalent material quantities with different coin shares use the fallback");
         db.m_recipes.RemoveAt(1);
         recipe.m_requireOnlyOneIngredient = true;
         Check(Price().CoinPrice, "Alternative ingredients must use fallback");
@@ -140,21 +163,25 @@ public sealed partial class InventorySlotsPlugin
         var reserve = Carry(ore, 90);
         player.Equipped.Add(reserve);
         var wrongOre = Carry(otherOre, 30);
-        var bolts = Carry(ammo, 1);
+        var materialCoins = Carry(currency, 6);
         var ore1 = Carry(ore, 1);
         Check(!Apply(quoted, out var message) && message == "$inventoryslots_transmog_need_materials" &&
-            bag.Contains(bolts) && bag.Contains(ore1) && GetNativeTransmogLook(player, target) == NativeLookOriginal,
+            materialCoins.m_stack == 6 && bag.Contains(ore1) && GetNativeTransmogLook(player, target) == NativeLookOriginal,
             "No partial charge or registration on shortage, including shared-name and equipped resources");
         var ore2 = Carry(ore, 2);
         _nativeRecipeMaterialBlacklist = new("Ore");
         Check(!Apply(quoted, out message) && message == "$inventoryslots_transmog_price_changed" &&
-            bag.Contains(bolts) && ore2.m_stack == 2, "Changing the blacklist invalidates an outstanding quote before charging");
+            materialCoins.m_stack == 6 && ore2.m_stack == 2, "Changing the blacklist invalidates an outstanding quote before charging");
         _nativeRecipeMaterialBlacklist = new("");
-        recipe.m_resources[0].m_amount = 31;
-        Check(!Apply(quoted, out message) && message == "$inventoryslots_transmog_price_changed" && bag.Contains(bolts),
+        TestCoinPrice = 16;
+        Check(!Apply(quoted, out message) && message == "$inventoryslots_transmog_price_changed" &&
+            materialCoins.m_stack == 6 && ore2.m_stack == 2, "Changing the coin basis invalidates a mixed quote before payment");
+        TestCoinPrice = 12;
+        recipe.m_resources[0].m_amount = 40;
+        Check(!Apply(quoted, out message) && message == "$inventoryslots_transmog_price_changed" && materialCoins.m_stack == 6,
             "In-place recipe edits invalidate the old quote");
         recipe.m_resources[0].m_amount = 30;
-        Check(Apply(quoted, out _) && !bag.Contains(bolts) && !bag.Contains(ore1) && ore2.m_stack == 1 &&
+        Check(Apply(quoted, out _) && !bag.Contains(materialCoins) && !bag.Contains(ore1) && ore2.m_stack == 1 &&
             reserve.m_stack == 90 && wrongOre.m_stack == 30 && Apply(quoted, out _) && ore2.m_stack == 1,
             "Commit all materials across stacks exactly once and keep equipment");
         Check(TryApplyNativeTransmog(player, target, NativeLookOriginal, out _, NativeTransmogCost.Free), "Free reset");
@@ -190,7 +217,7 @@ public sealed partial class InventorySlotsPlugin
         Check(Price().Matches(NativeTransmogCost.Coins(12)), "Coin mode remains independent of recipe materials");
         Check(TryApplyNativeTransmog(player, target, NativeLookOriginal, out _), "Reset the outfit before testing fixed prices");
         TestMaterials[look.name] = new Dictionary<string, int> { ["missingOverrideIngredient"] = 7 };
-        var coins = Carry(Add("Coins", ItemType.Other), 12);
+        var coins = Carry(currency, 12);
         CurrentTransmogCostMode = NativeTransmogCostMode.Free;
         var freeQuote = Price();
         Check(freeQuote.Matches(NativeTransmogCost.Free) && !Apply(NativeTransmogCost.Coins(12), out message) &&

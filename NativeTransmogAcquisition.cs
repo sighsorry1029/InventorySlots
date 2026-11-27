@@ -87,28 +87,16 @@ public sealed partial class InventorySlotsPlugin
     private static bool HasNativeTransmogAcquisition(Player player, string key, string? uniqueSharedName) =>
         GetNativeAppearanceAcquisitions(player).Has(key, uniqueSharedName);
 
-    private static bool TrySetNativeAppearanceAdminGrants(Player player, string target, bool learn, out int changed)
+    private static bool TrySetNativeAppearanceAdminGrants(Player player, bool learn, out int changed)
     {
         changed = 0;
-        if (!CanChangeNativeAppearance(player) || string.IsNullOrWhiteSpace(target)) return false;
+        if (!CanChangeNativeAppearance(player) || (learn && !EnsureNativeTransmogCatalog(recheckCatalog: true))) return false;
 
-        bool all = string.Equals(target, "all", StringComparison.OrdinalIgnoreCase);
         var record = AppearanceAcquisitionRecords.GetOrCreateValue(player).AdminGrants;
         var grants = record.Read(player);
-        // Grants for a removed mod prefab can still be revoked by ID or with "all".
-        if (learn || (!all && !grants.Contains(target)))
-        {
-            if (!EnsureNativeTransmogCatalog(recheckCatalog: true) || (!all && !AppearancePickupNames.ContainsKey(target))) return false;
-        }
-
         int before = grants.Count;
-        if (all)
-        {
-            if (learn) grants.UnionWith(AppearancePickupNames.Keys);
-            else grants.Clear();
-        }
-        else if (learn) grants.Add(target);
-        else grants.Remove(target);
+        if (learn) grants.UnionWith(AppearancePickupNames.Keys);
+        else grants.Clear();
         changed = Math.Abs(before - grants.Count);
         if (changed > 0)
         {

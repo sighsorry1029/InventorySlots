@@ -509,26 +509,23 @@ public sealed partial class InventorySlotsPlugin
             }
 
             RectTransform gemRect = gem.rectTransform;
-            string displayName = pinnedTooltip &&
-                                 gem.gameObject.activeSelf &&
-                                 gem.sprite != null &&
-                                 !IsUnityNull(gem.sprite)
-                ? GetJewelcraftingNativeGemDisplayName(gems, usedGems, gem.sprite)
-                : "";
+            string displayName = "", prefab = "";
+            if (pinnedTooltip && gem.gameObject.activeSelf && gem.sprite != null)
+            {
+                int index = FindMatchingJewelcraftingGemIcon(gems, usedGems, gem.sprite);
+                if (index >= 0)
+                {
+                    usedGems[index] = true;
+                    var match = gems[index];
+                    displayName = match.DisplayName;
+                    // Native icons expose only a sprite. Shared artwork cannot identify distinct gems.
+                    if (match.Sprite == gem.sprite && !gems.Exists(other => other.Sprite == gem.sprite && other.PrefabName != match.PrefabName))
+                        prefab = match.PrefabName;
+                }
+            }
             ConfigurePinnedGemIconTooltip(gemRect, displayName);
+            CodexLookupTarget.Bind(gem, null, prefab, lookupOnly: pinnedTooltip && gem.sprite != null);
         }
-    }
-
-    private static string GetJewelcraftingNativeGemDisplayName(IReadOnlyList<JewelcraftingGemIconData> gems, bool[] usedGems, Sprite sprite)
-    {
-        int index = FindMatchingJewelcraftingGemIcon(gems, usedGems, sprite);
-        if (index < 0)
-        {
-            return "";
-        }
-
-        usedGems[index] = true;
-        return gems[index].DisplayName;
     }
 
     private static JewelcraftingSourceRowUiCache GetJewelcraftingSourceRowUiCache(RectTransform row)

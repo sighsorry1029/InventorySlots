@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.0.0
+
+- Added a **Codex** tab for items, building pieces, creatures and world objects. Press **F7** over an item to see where it comes from and what uses it. Follow recipes, upgrades, drops and trader offers, filter by source mod, or go back to your previous entry. Servers can limit browsing to each character's discoveries. The Codex works alongside VNEI and can show harvest and drop data from Groundwork and DropNSpawn.
+- Added a standalone **Appearance** gallery. Discover looks by picking up gear or opening a chest, then preview them on equipped armor, accessories, shields and weapons. You can combine previews, zoom and rotate the camera, and try attacks in Action mode. Each character remembers one applied combination per equipment family. Restoring original looks and hiding supported pieces are free.
+- Appearance uses recipe materials by default. Servers can select Coins, Free or a Path of Valheiman Rune of Guise instead, and customize discovery, families and prices in `Transmog.yml` using the generated `Transmog.reference.yml`. Existing PoV appearances stay on their items. Turn off **Enable Transmog** to display those looks through PoV again.
+- Added a **Stats** tab with regeneration, resistances, equipment and effect bonuses. Hold **Shift** over a stat to see its sources. **History** shows the character's lifetime records across worlds, with searchable lists of crafts, kills and more. With Path of Valheiman installed, its Skills and Stats pages remain accessible.
+- Restock and Quick Stack now use the same per-favorite-stack target. Unlisted items default to 50% of their maximum stack, so Quick Stack can store the surplus from an eligible regular slot. Earlier `Existing` rules now use `IncludeEmpty` and can refill remembered empty favorites. Use `Off` to protect an item's entire favorite stack. The default nearby action range increased from 10 to 30 metres.
+- Added draggable ordering to the restock and pickup-exclusion lists, icons for remembered empty favorites, and an option to skip trash confirmation. Trash deletes only the quantity held.
+- Crafting grids now show item names, adjacent favorites share an outline, and sort dividers can mark groups or individual weapon families. With CraftFrom installed, material rows use its recipe quantities and repeat crafting waits for payment to finish.
+- Additional YAML equipment slots now accept `enabled: false`. Removing a built-in compatibility entry restores automatic detection. If you previously removed `magicsupremacy.belt` to wear Tomes in Utility, add it back with `enabled: false`. Item rules now distinguish weapon subtypes, cooking preparations, fish and bait. Lowercase `food` matches ordinary foods. Use `Food` to include the entire section, or add `feast` explicitly.
+- Added server settings for Path of Valheiman's Tidy Pack requirement, Bound Gear requirement and station salvage. Compatible stacks can now merge across PoV crafting, brewing and harvest batches. Merging food with FineDining keeps the earlier expiry.
+- Translation packs can now place `InventorySlots.<Language>.yml` anywhere under BepInEx. Personal translations under `BepInEx/config` override individual keys, and missing text falls back to English.
+
 ## 1.7.2
 
 - Reuse compatible vanilla recipe rows instead of destroying and recreating them on each rebuild. Reduced repeated item classification, YAML matching and tier lookups within crafting rebuilds, including large no-cost recipe lists. Rows still refresh their contents and selection callbacks; unrelated gameplay rules are unchanged.

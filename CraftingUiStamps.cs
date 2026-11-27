@@ -9,6 +9,12 @@ internal static class CraftingStampMath
         (int)Math.Round(value * 1000f, MidpointRounding.AwayFromZero);
 }
 
+internal readonly record struct CraftingBottomControlsStamp(
+    CraftingTabAdapterKind Tab, int Panel, int Grid, int GridX, int GridY,
+    int CraftButton, int ProgressPanel, int OwnedRequirements,
+    int CountInput = 0, int UpgradeProgression = 0, int StationIcon = 0,
+    int StationLevel = 0, int VisibleRequirements = 0);
+
 internal readonly struct CraftingFrameFastPathStamp : IEquatable<CraftingFrameFastPathStamp>
 {
     public CraftingFrameFastPathStamp(
@@ -623,19 +629,22 @@ internal readonly struct CraftingTextColorStamp : IEquatable<CraftingTextColorSt
 
 internal readonly struct CraftingSimpleTooltipStamp : IEquatable<CraftingSimpleTooltipStamp>
 {
-    public CraftingSimpleTooltipStamp(string topic, string text)
+    public CraftingSimpleTooltipStamp(string topic, string text, bool favoriteHint = false)
     {
         IsValid = true;
         Topic = topic ?? "";
         Text = text ?? "";
+        FavoriteHint = favoriteHint;
     }
 
     public bool IsValid { get; }
     private string Topic { get; }
     private string Text { get; }
+    private bool FavoriteHint { get; }
 
     public bool Equals(CraftingSimpleTooltipStamp other) =>
         IsValid == other.IsValid &&
+        FavoriteHint == other.FavoriteHint &&
         string.Equals(Topic, other.Topic, StringComparison.Ordinal) &&
         string.Equals(Text, other.Text, StringComparison.Ordinal);
 
@@ -649,6 +658,7 @@ internal readonly struct CraftingSimpleTooltipStamp : IEquatable<CraftingSimpleT
             int hash = IsValid ? 1 : 0;
             hash = hash * 397 ^ StringComparer.Ordinal.GetHashCode(Topic ?? "");
             hash = hash * 397 ^ StringComparer.Ordinal.GetHashCode(Text ?? "");
+            hash = hash * 397 ^ FavoriteHint.GetHashCode();
             return hash;
         }
     }

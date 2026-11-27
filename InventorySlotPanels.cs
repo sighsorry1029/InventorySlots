@@ -70,6 +70,7 @@ public sealed partial class InventorySlotsPlugin
     }
 
     private static readonly Dictionary<string, PlayerInventoryPanelBackgroundSnapshot> PlayerInventoryPanelBackgroundSnapshots = new(StringComparer.Ordinal);
+    private static readonly string[] PlayerInventoryBackgroundNames = { "Bkg", "Darken" };
 
     private static void UpdatePlayerInventoryPanelBackground(int visibleRegularRows)
     {
@@ -80,7 +81,7 @@ public sealed partial class InventorySlotsPlugin
 
         int extraRows = Mathf.Max(0, visibleRegularRows - BaseRows);
         Vector2 anchorMin = new(0f, -1f * ((float)extraRows / BaseRows - 0.01f * Mathf.Max(extraRows - 1, 0)));
-        foreach (string childName in new[] { "Bkg", "Darken" })
+        foreach (string childName in PlayerInventoryBackgroundNames)
         {
             RectTransform? rect = GetOrRestorePlayerInventoryPanelBackgroundChild(InventoryGui.instance.m_player, childName);
             if (rect != null)
@@ -98,7 +99,7 @@ public sealed partial class InventorySlotsPlugin
     private static RectTransform? GetOrRestorePlayerInventoryPanelBackgroundChild(RectTransform playerPanel, string childName)
     {
         Transform child = playerPanel.Find(childName);
-        RectTransform? rect = child != null ? child.GetComponent<RectTransform>() : null;
+        RectTransform? rect = child as RectTransform;
         if (rect != null)
         {
             return rect;
@@ -283,13 +284,14 @@ public sealed partial class InventorySlotsPlugin
             if (cache != null)
             {
                 cache.BindingText = binding;
+                cache.BindingLabel = null;
             }
         }
 
         bool quickStyle = slot != null && !IsEquipmentPanelSlot(slot);
         string text = slot == null || hideEquipmentSlotName ? "" : slot.PovCell != null ? GetPathOfValheimanSlotBindingText(slot) : slot.Kind == SlotKind.Quick ? GetQuickSlotBindingText(slot) : slot.Name;
-        string signature = $"{slot?.Id ?? ""}|{slot?.Kind.ToString() ?? ""}|{hideEquipmentSlotName}|{text}";
-        if (cache != null && string.Equals(cache.BindingSignature, signature, StringComparison.Ordinal))
+        if (cache != null && cache.BindingQuickStyle == quickStyle &&
+            string.Equals(cache.BindingLabel, text, StringComparison.Ordinal))
         {
             return;
         }
@@ -310,14 +312,15 @@ public sealed partial class InventorySlotsPlugin
         binding.fontSizeMin = quickStyle ? 12f : 7f;
         binding.fontSizeMax = quickStyle ? 16f : 12f;
         binding.textWrappingMode = TextWrappingModes.NoWrap;
-        binding.overflowMode = TextOverflowModes.Ellipsis;
+        binding.overflowMode = TextOverflowModes.Truncate;
         binding.alignment = quickStyle ? TextAlignmentOptions.TopLeft : TextAlignmentOptions.Center;
         binding.color = new Color(0.68f, 0.88f, 1f, 1f);
         binding.text = text;
         binding.enabled = !string.IsNullOrWhiteSpace(text);
         if (cache != null)
         {
-            cache.BindingSignature = signature;
+            cache.BindingQuickStyle = quickStyle;
+            cache.BindingLabel = text;
         }
     }
 
@@ -367,7 +370,7 @@ public sealed partial class InventorySlotsPlugin
                 cached.SetParent(playerGrid.m_gridRoot, false);
             }
 
-            cached.gameObject.SetActive(true);
+            if (!cached.gameObject.activeSelf) cached.gameObject.SetActive(true);
             return cached;
         }
 
@@ -414,7 +417,7 @@ public sealed partial class InventorySlotsPlugin
                 StopInventoryPanelDrag();
             }
 
-            cached!.gameObject.SetActive(false);
+            if (cached!.gameObject.activeSelf) cached.gameObject.SetActive(false);
             return null;
         }
 
@@ -674,7 +677,6 @@ public sealed partial class InventorySlotsPlugin
         {
             panel.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
         }
-        SetPanelBackgroundVisible(panel, visible: true);
         RectTransform background = EnsurePanelBackgroundChild(panel, "Bkg", fallbackColor: new Color(0f, 0f, 0f, 0.45f));
         RectTransform darken = EnsurePanelBackgroundChild(panel, "Darken", fallbackColor: new Color(0f, 0f, 0f, 0.2f));
         if (IsVanillaPlayerInventoryPanelBackground(background) || IsVanillaPlayerInventoryPanelBackground(darken))
@@ -682,6 +684,8 @@ public sealed partial class InventorySlotsPlugin
             return;
         }
 
+        if (!background.gameObject.activeSelf) background.gameObject.SetActive(true);
+        if (!darken.gameObject.activeSelf) darken.gameObject.SetActive(true);
         ConfigureBackgroundRect(background, width, height);
         ConfigureBackgroundRect(darken, width, height);
         // The stat host stays behind the equipment background. Reserve its
@@ -708,43 +712,11 @@ public sealed partial class InventorySlotsPlugin
         }
     }
 
-    private static void SetPanelBackgroundVisible(RectTransform panel, bool visible)
-    {
-        if (panel == null)
-        {
-            return;
-        }
-
-        foreach (string childName in new[] { "Bkg", "Darken", SlotPanelDragBorderName })
-        {
-            Transform? child = panel.Find(childName);
-            if (child != null)
-            {
-                child.gameObject.SetActive(visible);
-            }
-        }
-    }
-
     private static RectTransform EnsurePanelBackgroundChild(RectTransform panel, string childName, Color fallbackColor)
     {
         Transform? existing = panel.Find(childName);
-        RectTransform rect = existing != null ? existing.GetComponent<RectTransform>() : null!;
-        if (rect != null)
-        {
-            if (IsVanillaPlayerInventoryPanelBackground(rect))
-            {
-                rect = null!;
-            }
-            else
-            {
-                return rect;
-            }
-        }
-
-        if (rect != null)
-        {
-            return rect;
-        }
+        RectTransform? rect = existing as RectTransform;
+        if (rect != null && !IsVanillaPlayerInventoryPanelBackground(rect)) return rect;
 
         Transform? template = InventoryGui.instance != null && InventoryGui.instance.m_player != null ? InventoryGui.instance.m_player.Find(childName) : null;
         if (template != null)
@@ -788,13 +760,13 @@ public sealed partial class InventorySlotsPlugin
         {
             border.SetSiblingIndex(borderIndex);
         }
-        border.gameObject.SetActive(true);
+        if (!border.gameObject.activeSelf) border.gameObject.SetActive(true);
     }
 
     private static RectTransform EnsureSlotPanelDragBorder(RectTransform panel, string panelName)
     {
         Transform? existing = panel.Find(SlotPanelDragBorderName);
-        RectTransform border = existing != null ? existing.GetComponent<RectTransform>() : null!;
+        RectTransform? border = existing as RectTransform;
         if (border == null)
         {
             border = new GameObject(SlotPanelDragBorderName, typeof(RectTransform), typeof(Image), typeof(UIInputHandler), typeof(InventoryPanelDragMarker)).GetComponent<RectTransform>();
@@ -802,9 +774,10 @@ public sealed partial class InventorySlotsPlugin
         }
 
         Image image = border.GetComponent<Image>() ?? border.gameObject.AddComponent<Image>();
-        image.sprite = GetSolidUiSprite();
-        image.color = Color.clear;
-        image.raycastTarget = true;
+        var sprite = GetSolidUiSprite();
+        if (image.sprite != sprite) image.sprite = sprite;
+        if (image.color != Color.clear) image.color = Color.clear;
+        if (!image.raycastTarget) image.raycastTarget = true;
 
         InventoryPanelDragMarker marker = border.GetComponent<InventoryPanelDragMarker>() ?? border.gameObject.AddComponent<InventoryPanelDragMarker>();
         marker.PanelName = panelName;

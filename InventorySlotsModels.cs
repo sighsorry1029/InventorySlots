@@ -63,7 +63,8 @@ internal sealed class InventoryActionButtonMarker : MonoBehaviour
 {
     public bool Initialized { get; set; }
     public bool AutoSizeInitialized { get; set; }
-    public string LabelSignature { get; set; } = "";
+    public string? Label { get; set; }
+    public int LabelLanguageVersion { get; set; }
 }
 
 internal sealed class PinnedTooltipPanelUiCache : MonoBehaviour
@@ -108,13 +109,23 @@ internal sealed class JewelcraftingTooltipLayoutCache : MonoBehaviour
 
 internal sealed class InventoryGridElementUiCache : MonoBehaviour
 {
+    internal Action? PlayerGridLayoutChanged;
+    internal bool WatchCellDimensions;
+    private void OnEnable() => PlayerGridLayoutChanged?.Invoke();
+    private void OnDisable() => PlayerGridLayoutChanged?.Invoke();
+    private void OnTransformParentChanged() => PlayerGridLayoutChanged?.Invoke();
+    private void OnRectTransformDimensionsChange()
+    {
+        if (WatchCellDimensions) PlayerGridLayoutChanged?.Invoke();
+    }
     public TMP_Text? BindingText { get; set; }
-    public string BindingSignature { get; set; } = "";
+    public string? BindingLabel { get; set; }
+    public bool BindingQuickStyle { get; set; }
     public string EquipmentTooltipSignature { get; set; } = "";
+    internal bool MarkersResolved { get; set; }
     public RectTransform? FavoriteBorder { get; set; }
     public Image[] FavoriteBorderImages { get; set; } = Array.Empty<Image>();
     public RectTransform? PinnedTooltipMarker { get; set; }
-    public TMP_Text? PinnedTooltipText { get; set; }
 }
 
 internal sealed class RectTransformSnapshot
@@ -210,6 +221,16 @@ internal sealed class MovedPlayerStatPanel
 
 internal sealed class CraftingRecipeGridCell
 {
+    internal readonly record struct StyleAppearance(Button? Template, Sprite? Sprite, Material? Material, Image.Type Type,
+        float PixelScale, Color Tint, Color TextColor);
+    internal readonly record struct FoodAppearance(Sprite? Sprite, Material? Material, Image.Type Type, Color Tint);
+    internal readonly record struct DisplayState(Recipe? Recipe, ItemData? Item, int Index, int Slot, int Columns,
+        bool Pinned, bool Masked, Color Background, bool HasIcon, Sprite? Icon, string Amount, string Quality,
+        string? Caption, string Topic, string TooltipText, FoodAppearance Food, bool HasStyle, StyleAppearance Style,
+        int Language, TMP_FontAsset? Font, Material? FontMaterial);
+
+    internal DisplayState? Display;
+
     public CraftingRecipeGridCell(GameObject go)
     {
         Go = go;
@@ -250,6 +271,7 @@ internal sealed class CraftingRecipeGridCell
 internal sealed class CraftingRecipeGridMarker : MonoBehaviour
 {
     public int Index { get; set; }
+    internal GameObject? LookupPrefab;
     public UITooltip? Tooltip { get; set; }
     public bool Initialized { get; set; }
 }
@@ -406,7 +428,6 @@ internal sealed class CraftingRecipeGroupFilter
         "armor" => "Equip",
         "food" => "Food",
         "consumable" => "Use",
-        "meadbase" => "Base",
         "tool" => "Tool",
         "misc" => "Misc",
         _ => Id
@@ -484,6 +505,9 @@ internal sealed class CraftingGroupButtonMarker : MonoBehaviour
 
 internal static class KeyboardShortcutExtensions
 {
+    public static bool IsKeyHeld(this KeyboardShortcut shortcut) =>
+        shortcut.MainKey != KeyCode.None && IsShortcutKeyHeld(shortcut.MainKey) && shortcut.Modifiers.All(IsShortcutKeyHeld);
+
     public static bool IsKeyDown(this KeyboardShortcut shortcut)
     {
         return shortcut.MainKey != KeyCode.None && Input.GetKeyDown(shortcut.MainKey) && shortcut.Modifiers.All(IsShortcutKeyHeld);

@@ -1,3 +1,4 @@
+using InventoryLocalization;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -17,6 +18,7 @@ using Requirement = Piece.Requirement;
 namespace InventorySlots;
 
 [BepInPlugin(ModGUID, ModName, ModVersion)]
+[BepInDependency(BrowserJotunnGuid, BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency("sighsorry.STUWard", BepInDependency.DependencyFlags.SoftDependency)]
 [BepInIncompatibility("Azumatt.AzuExtendedPlayerInventory")]
 [BepInIncompatibility("shudnal.ExtraSlots")]
@@ -27,6 +29,7 @@ namespace InventorySlots;
 [BepInDependency("treextr.pathofvalheiman", BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency("Azumatt.AzuCraftyBoxes", BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency(NativeCraftFromGuid, BepInDependency.DependencyFlags.SoftDependency)]
+[BepInDependency(AdmGuid, BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency("org.bepinex.plugins.jewelcrafting", BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency("vapok.mods.adventurebackpacks", BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency("org.bepinex.plugins.backpacks", BepInDependency.DependencyFlags.SoftDependency)]
@@ -144,48 +147,48 @@ public sealed partial class InventorySlotsPlugin : BaseUnityPlugin
                                              (Application.isBatchMode && string.Equals(Paths.ProcessName, "valheim_server", StringComparison.OrdinalIgnoreCase));
     public enum Toggle
     {
-        Off,
-        On
+        [ConfigChoice("value_off", "Off")] Off,
+        [ConfigChoice("value_on", "On")] On
     }
 
     public enum CraftingHoverTooltipMode
     {
-        Full,
-        TitleOnly,
-        Off
+        [ConfigChoice("value_full", "Full")] Full,
+        [ConfigChoice("value_titleonly", "Title only")] TitleOnly,
+        [ConfigChoice("value_off", "Off")] Off
     }
 
     public enum InventoryRowsDisplayMode
     {
-        Fixed,
-        Expandable
+        [ConfigChoice("value_fixed", "Fixed")] Fixed,
+        [ConfigChoice("value_expandable", "Expandable")] Expandable
     }
 
     public enum PinnedTooltipSlotMode
     {
-        One = 1,
-        Two = 2,
-        Three = 3
+        [ConfigChoice("value_one", "1")] One = 1,
+        [ConfigChoice("value_two", "2")] Two = 2,
+        [ConfigChoice("value_three", "3")] Three = 3
     }
 
     public enum PlayerStatBarLengthScaling
     {
-        Linear,
-        Logarithmic
+        [ConfigChoice("value_linear", "Linear")] Linear,
+        [ConfigChoice("value_logarithmic", "Logarithmic")] Logarithmic
     }
 
     public enum GamepadUiScrollSource
     {
-        RightStickY,
-        DPadVertical,
-        RightStickYOrDPadVertical
+        [ConfigChoice("value_rightsticky", "Right stick up/down")] RightStickY,
+        [ConfigChoice("value_dpadvertical", "D-pad up/down")] DPadVertical,
+        [ConfigChoice("value_rightstickyordpadvertical", "Right stick or D-pad up/down")] RightStickYOrDPadVertical
     }
 
     public enum ControllerDPadHotkeyMode
     {
-        InventoryNavigation,
-        Hotkeys,
-        HotkeysWhileHoldingModifier
+        [ConfigChoice("value_inventorynavigation", "Inventory navigation")] InventoryNavigation,
+        [ConfigChoice("value_hotkeys", "Hotkeys")] Hotkeys,
+        [ConfigChoice("value_hotkeyswhileholdingmodifier", "Hotkeys while holding modifier")] HotkeysWhileHoldingModifier
     }
 
     public enum ControllerHotkeyAction

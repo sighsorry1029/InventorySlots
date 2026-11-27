@@ -5,12 +5,25 @@ namespace InventorySlots;
 [HarmonyPatch(typeof(Chat), nameof(Chat.HasFocus))]
 internal static class ChatHasFocusInventorySlotsInputPatch
 {
+    [System.ThreadStatic] private static bool _ignoreCodexSearch;
+
+    internal static bool HasFocusForCodexScroll(Chat chat)
+    {
+        // Keep the game's answer and other mods' focus guards when Codex polls its own wheel.
+        bool previous = _ignoreCodexSearch;
+        _ignoreCodexSearch = true;
+        try { return chat.HasFocus(); }
+        finally { _ignoreCodexSearch = previous; }
+    }
+
     private static void Postfix(ref bool __result)
     {
         // Sample the gesture even if TMP still has focus: EventSystem can deselect
         // it later in this frame, before PlayerController consumes the same press.
         __result = InventorySlotsPlugin.IsItemLinkInputBlocked() || __result ||
-                   InventorySlotsPlugin.IsCraftingSearchFocused() || InventorySlotsPlugin.IsItemRuleInputBlocked();
+                   InventorySlotsPlugin.IsCraftingSearchFocused(includeCodex: !_ignoreCodexSearch) ||
+                   !_ignoreCodexSearch && InventorySlotsPlugin.IsCodexPickerCancelReserved() ||
+                   InventorySlotsPlugin.IsItemRuleInputBlocked();
     }
 }
 

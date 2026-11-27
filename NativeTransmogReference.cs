@@ -158,18 +158,18 @@ public sealed partial class InventorySlotsPlugin
                 continue;
             }
 
+            int coins = NativeTransmogPricing.GetPrice(id, tier, _transmogOverrides, _transmogPrices, _nativeUnclassifiedPrice.Value);
             var materials = GetNativeMaterialOverride(id);
             string source = "materials override";
             if (materials == null)
             {
-                if (TryGetNativeRecipeMaterials(item, out var inferred, out string sourceOrReason))
+                if (TryGetNativeRecipeMaterials(item, out var inferred, out string sourceOrReason, coins))
                 {
                     materials = inferred;
                     source = sourceOrReason;
                 }
                 else source = "coin fallback: " + sourceOrReason.Replace('\n', ' ').Replace('\r', ' ');
             }
-            int coins = NativeTransmogPricing.GetPrice(id, tier, _transmogOverrides, _transmogPrices, _nativeUnclassifiedPrice.Value);
             string line = NativeTransmogPricing.FormatRow(id, lookEnabled, requireDiscovery, family!, materials, rule?.Coins);
             rows.Add((family, tier, id, $"{line}  # {source}; coins={coins}"));
         }
@@ -197,7 +197,9 @@ public sealed partial class InventorySlotsPlugin
             output.AppendLine("# Use auto for the detected family, omit materials for recipe pricing, or use free for an explicit zero material price.");
             output.AppendLine("# Explicit material prices can include trophies, molds and items on the Appearance Recipe Material Blacklist. Equipment cannot be used as payment.");
             output.AppendLine("# Add coins=N to override the coin price. The coins= value after # is informational.");
-            output.AppendLine($"# Materials use {NativeTransmogMaterialPercent}% of the eligible recipe.");
+            output.AppendLine($"# Automatic costs use {NativeTransmogMaterialPercent}% of each eligible ingredient per crafted item, rounded to the nearest unit (halves round up).");
+            output.AppendLine("# Each eligible ingredient type gets an equal share of the coin price. Shares for types that round to zero are added and rounded once.");
+            output.AppendLine("# At 0%, a recipe with eligible materials is free.");
         }
         output.AppendLine("# ResourceMap tiers below are numbered from 1.");
         output.AppendLine("# A look's tier uses its own ResourceMap entry and the base ingredients of its first enabled recipe.");
@@ -207,7 +209,7 @@ public sealed partial class InventorySlotsPlugin
         {
             if (family == null) return (int.MaxValue, int.MaxValue);
             if (!familyRanks.TryGetValue(family, out var order))
-                order = (TryReadAdditionalFamily(family, out var weapon) ? GetAdditionalWeaponSection(weapon.skill) : "", int.MaxValue);
+                order = (TryReadAdditionalFamily(family, out var weapon) ? GetAdditionalWeaponSection(weapon.skill) : "", int.MaxValue, int.MaxValue);
             return (order.Section switch { "melee" => 0, "ranged" => 1, "magic" => 2, "armor" => 3, _ => 4 }, order.Rank);
         }
 

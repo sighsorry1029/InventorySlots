@@ -11,6 +11,7 @@
   <ItemGroup>
     <Compile Include="$(LocalizationRoot)/LocalizationManager/Localizer.cs" Link="Localizer.cs" />
     <Compile Include="../../Shared/Localization/TranslationFiles.cs" Link="TranslationFiles.cs" />
+    <Compile Include="../../Shared/Localization/ConfigText.cs" Link="ConfigText.cs" />
     <Compile Include="../../Shared/ItemRules/UiLocalization.cs" Link="UiLocalization.cs" />
     <EmbeddedResource Include="$(LocalizationRoot)/translations/English.yml" LogicalName="translations.English.yml" />
     <EmbeddedResource Include="$(LocalizationRoot)/translations/Korean.yml" LogicalName="translations.Korean.yml" />

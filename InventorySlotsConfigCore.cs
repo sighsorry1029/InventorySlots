@@ -132,9 +132,20 @@ internal static class InventorySlotsConfigCore
         }
     }
 
+    // Food selects the whole section, while food (including FOOD) selects ordinary meals.
+    internal static readonly IEqualityComparer<string> InventoryLimitTargets = new LimitTargetComparer();
+
+    private sealed class LimitTargetComparer : IEqualityComparer<string>
+    {
+        public bool Equals(string? x, string? y) =>
+            (x == "Food") == (y == "Food") && StringComparer.OrdinalIgnoreCase.Equals(x, y);
+
+        public int GetHashCode(string value) => StringComparer.OrdinalIgnoreCase.GetHashCode(value);
+    }
+
     public static Dictionary<string, int> BuildInventoryLimits(YamlRoot config)
     {
-        Dictionary<string, int> result = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, int> result = new(InventoryLimitTargets);
         foreach (KeyValuePair<string, int> entry in config?.InventoryLimits ?? new Dictionary<string, int>())
         {
             string target = entry.Key?.Trim() ?? "";
@@ -175,6 +186,29 @@ internal static class InventorySlotsConfigCore
         return trimmed.StartsWith("$item_", StringComparison.OrdinalIgnoreCase)
             ? trimmed.Substring("$item_".Length)
             : trimmed.TrimStart('$');
+    }
+
+    public static IEnumerable<(string Id, YamlSlot Slot)> GetEnabledSlotEntries(
+        IEnumerable<YamlSlot> configured, params string[] automaticIds)
+    {
+        HashSet<string> configuredIds = new(StringComparer.Ordinal);
+        foreach (YamlSlot slot in configured)
+        {
+            string id = NormalizeSlotId(slot.Id);
+            if (id.Length > 0 && configuredIds.Add(id) && slot.Enabled)
+            {
+                yield return (id, slot);
+            }
+        }
+
+        // Missing compatibility entries use native acceptance and display defaults.
+        foreach (string id in automaticIds)
+        {
+            if (!configuredIds.Contains(id))
+            {
+                yield return (id, new YamlSlot { Id = id });
+            }
+        }
     }
 
     public static string NormalizeSlotId(string? id)

@@ -96,7 +96,6 @@ public sealed partial class InventorySlotsPlugin
         }
 
         int width = inventory.GetWidth();
-        const bool hideLockedRows = true;
         int totalRegularRows = usableRows;
         foreach (ItemData item in inventory.GetAllItems())
         {
@@ -123,8 +122,9 @@ public sealed partial class InventorySlotsPlugin
         List<SlotDefinition> quickPanelSlots = GetQuickPanelSlots(player);
         UpdateInventoryPanelSlots(player, inventory, quickPanelSlots.Count);
         List<SlotDefinition> customPanelSlots = FullEquipmentPanelSlots;
-        float displayedRows = viewportRows;
-        playerGrid.m_gridRoot.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, displayedRows * playerGrid.m_elementSpace);
+        float displayHeight = viewportRows * playerGrid.m_elementSpace;
+        if (!Mathf.Approximately(playerGrid.m_gridRoot.rect.height, displayHeight))
+            playerGrid.m_gridRoot.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, displayHeight);
         if (UpdateInventoryPanelDragging() && TryUpdateDraggedInventoryPanelPositionOnly(playerGrid, origin, width))
         {
             UpdateItemRuleUi(InventoryGui.instance, origin, viewportRows);
@@ -138,129 +138,17 @@ public sealed partial class InventorySlotsPlugin
         bool hasQuickPanel = quickPanelSlots.Count + PovVisibleActions.Count > 0;
         RectTransform? quickPanel = hasQuickPanel ? EnsureSlotPanel(playerGrid, QuickSlotPanelName, InventoryPanels.QuickSlotPanels) : DisableSlotPanel(playerGrid, QuickSlotPanelName, InventoryPanels.QuickSlotPanels);
         PrepareWalletFrame(playerGrid);
-        for (int i = 0; i < playerGrid.m_elements.Count; i++)
-        {
-            InventoryElement element = playerGrid.m_elements[i];
-            if (IsUnityNull(element))
-            {
-                continue;
-            }
-
-            int y = i / width;
-            int x = i - y * width;
-            Vector2i gridPos = new(x, y);
-            bool hideLockedCell = hideLockedRows &&
-                                  !IsExternalReservedCell(gridPos, includeRestockableSlots: true) &&
-                                  y >= usableRows &&
-                                  y < fixedRows &&
-                                  !ShouldShowLockedInventoryCellForRecovery(player, inventory, gridPos);
-            if (hideLockedCell)
-            {
-                element!.gameObject.SetActive(false);
-                element.m_used = true;
-                HideFavoriteBorder(element);
-                HideInventoryPinnedTooltipBorder(element);
-                continue;
-            }
-
-            if (y >= fixedRows)
-            {
-                int slotIndex = (y - fixedRows) * width + x;
-                if (slotIndex >= SlotDefinitions.Count)
-                {
-                    element!.gameObject.SetActive(false);
-                    element.m_used = true;
-                    UpdateSlotBindingLabel(element, null);
-                    HideFavoriteBorder(element);
-                    HideInventoryPinnedTooltipBorder(element);
-                    continue;
-                }
-
-                SlotDefinition slot = SlotDefinitions[slotIndex];
-                if (IsPathOfValheimanWalletSlot(slot))
-                {
-                    LayoutPathOfValheimanWallet(playerGrid, element!, player, inventory, slot, origin, viewportRows);
-                    continue;
-                }
-                bool smallSlot = IsSmallEquipmentPanelSlot(slot);
-                bool equipmentPanelSlot = IsEquipmentPanelSlot(slot);
-                bool povQuickSlot = slot.PovCell != null && !equipmentPanelSlot;
-                RectTransform? targetPanel = equipmentPanelSlot ? customPanel : quickPanel;
-                List<SlotDefinition> visibleSlots = smallSlot ? SmallEquipmentPanelSlots : equipmentPanelSlot ? customPanelSlots :
-                    povQuickSlot ? PovVisibleActions : quickPanelSlots;
-                int visibleIndex = visibleSlots.IndexOf(slot);
-                if (targetPanel == null || visibleIndex < 0)
-                {
-                    element!.gameObject.SetActive(false);
-                    element.m_used = true;
-                    UpdateSlotBindingLabel(element, null);
-                    HideFavoriteBorder(element);
-                    HideInventoryPinnedTooltipBorder(element);
-                    continue;
-                }
-
-                RectTransform elementRect = (RectTransform)element!.gameObject.transform;
-                if (elementRect.parent != targetPanel)
-                {
-                    elementRect.SetParent(targetPanel, false);
-                }
-                elementRect.localScale = Vector3.one * (smallSlot ? SmallEquipmentSlotScale : 1f);
-                if (smallSlot && element.m_icon != null) element.m_icon.rectTransform.localScale = Vector3.one;
-                elementRect.localRotation = Quaternion.identity;
-                elementRect.localPosition = smallSlot ? GetSmallEquipmentPanelPosition(visibleIndex, playerGrid.m_elementSpace, elementRect.rect) :
-                    equipmentPanelSlot ? GetCustomSlotPanelElementPosition(visibleIndex, playerGrid.m_elementSpace) :
-                    povQuickSlot ? GetPathOfValheimanActionPosition(visibleIndex, playerGrid.m_elementSpace) :
-                    GetQuickSlotPanelElementPosition(visibleIndex, playerGrid.m_elementSpace);
-                element.gameObject.SetActive(true);
-                if (!element.m_used && element.m_tooltip != null)
-                {
-                    element.m_tooltip.m_topic = "";
-                    element.m_tooltip.m_text = "";
-                }
-
-                bool equipmentSlotOccupied = UpdateEquipmentSlotElementState(element, player, inventory, slot, new Vector2i(x, y));
-                if (equipmentPanelSlot && slot.Kind == SlotKind.Quick) equipmentSlotOccupied = IsOccupiedSlot(inventory, slot);
-                if (smallSlot && !equipmentSlotOccupied && element.m_tooltip != null)
-                {
-                    SetEmptySmallEquipmentSlotTooltip(element, slot);
-                }
-                UpdateSlotBindingLabel(element, slot, smallSlot || equipmentPanelSlot && equipmentSlotOccupied);
-                UpdateFavoriteBorder(element, player, inventory, new Vector2i(x, y));
-                UpdateInventoryPinnedTooltipBorder(playerGrid, element, new Vector2i(x, y));
-            }
-            else
-            {
-                RectTransform elementRect = (RectTransform)element!.gameObject.transform;
-                elementRect.localScale = Vector3.one;
-                if (elementRect.parent != playerGrid.m_gridRoot)
-                {
-                    elementRect.SetParent(playerGrid.m_gridRoot, false);
-                }
-
-                if (y >= viewportRows || y >= totalRegularRows)
-                {
-                    element.gameObject.SetActive(false);
-                    element.m_used = true;
-                    HideFavoriteBorder(element);
-                    HideInventoryPinnedTooltipBorder(element);
-                    continue;
-                }
-
-                elementRect.localPosition = origin + new Vector3(x * playerGrid.m_elementSpace, -y * playerGrid.m_elementSpace, 0f);
-                element.gameObject.SetActive(true);
-                UpdateFavoriteBorder(element, player, inventory, new Vector2i(x, y));
-                UpdateInventoryPinnedTooltipBorder(playerGrid, element, new Vector2i(x, y));
-            }
-        }
+        EnsureFavoritesLoaded(player);
+        UpdatePlayerGridCells(playerGrid, player, inventory, origin, width, fixedRows, usableRows,
+            totalRegularRows, viewportRows, customPanel, quickPanel, quickPanelSlots);
 
         if (customPanel != null)
         {
             int columns = _equipmentPanelColumns;
             Vector3 sidePanelBasePosition = GetSidePanelBasePosition(origin, width, playerGrid.m_elementSpace);
-            customPanel.localPosition = sidePanelBasePosition + (Vector3)InventoryPanels.EquipmentSlotsPanelRuntimeOffset;
+            SetLocalPositionIfChanged(customPanel, sidePanelBasePosition + (Vector3)InventoryPanels.EquipmentSlotsPanelRuntimeOffset);
             UpdateVanillaPanelBackground(customPanel, columns * playerGrid.m_elementSpace,
                 (_equipmentPanelRows + GetSmallEquipmentPanelRows()) * playerGrid.m_elementSpace);
-            customPanel.gameObject.SetActive(hasEquipmentPanel);
             UpdatePlayerStatPanels(customPanel, columns, playerGrid.m_elementSpace);
         }
         else
@@ -276,7 +164,6 @@ public sealed partial class InventorySlotsPlugin
                 GetQuickSlotPanelDisplayOffset(playerGrid.m_elementSpace);
             PositionQuickSlotPanel(playerGrid, quickPanel, quickPanelTargetPosition, playerGrid.m_elementSpace);
             UpdateVanillaPanelBackground(quickPanel, _povQuickColumns * playerGrid.m_elementSpace, _povQuickContentRows * playerGrid.m_elementSpace);
-            quickPanel.gameObject.SetActive(true);
         }
 
         UpdateInventorySideHints(playerGrid, origin, playerGrid.m_elementSpace, totalRegularRows);
@@ -285,6 +172,23 @@ public sealed partial class InventorySlotsPlugin
         EnsureInventoryPinnedTooltipHandlers(InventoryGui.instance?.m_containerGrid);
         UpdateInventoryPinnedTooltipGridBorders(InventoryGui.instance?.m_containerGrid);
         UpdateContainerWeightPanelPosition();
+    }
+
+    private static void SetInventoryCellActive(GameObject cell, bool visible)
+    {
+        if (cell.activeSelf != visible) cell.SetActive(visible);
+    }
+
+    private static void HidePlayerGridCell(InventoryElement element, bool clearBinding = false)
+    {
+        // Native UpdateGui resets m_used every frame. Child visuals can wait
+        // until a visible bind, but clear them once when hiding a reused cell.
+        element.m_used = true;
+        if (!element.gameObject.activeSelf) return;
+        element.gameObject.SetActive(false);
+        if (clearBinding) UpdateSlotBindingLabel(element, null);
+        HideFavoriteBorder(element);
+        HideInventoryPinnedTooltipBorder(element);
     }
 
     private static void SetEmptySmallEquipmentSlotTooltip(InventoryElement element, SlotDefinition slot)

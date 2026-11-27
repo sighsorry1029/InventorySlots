@@ -140,15 +140,11 @@ public sealed partial class InventorySlotsPlugin
                 _craftingCountInputRect.gameObject.SetActive(false);
             }
 
-            CraftingController.StoreBottomControlsSignature(CraftingBottomControlsHiddenSignature);
+            CraftingController.StoreBottomControlsStamp(default);
             return;
         }
 
-        Vector2 offset = CraftingBottomControlsFixedOffset;
-        Vector2 craftButtonSize = new(CraftingRecipeGridCellSize + CraftingRecipeGridCellSpace, 42f);
-        Vector2 craftPosition = GetCraftingGridCenteredPosition(grid, 0, CraftingBottomControlRow, craftButtonSize, columnSpan: 2) + offset + CraftingCraftButtonFixedOffset;
-        string layoutSignature = GetRecycleNReclaimBottomControlsLayoutSignature(gui, grid);
-        bool updateLayout = CraftingController.NeedsBottomControlsLayout(layoutSignature);
+        CraftingBottomControlsStamp stamp = GetCraftingBottomControlsStamp(gui, grid, grid.anchoredPosition, CraftingTabAdapterKind.RecycleNReclaim);
 
         if (_craftingCountInputRect != null)
         {
@@ -173,17 +169,10 @@ public sealed partial class InventorySlotsPlugin
 
         HideCraftingRequiredStationLevelTooltip();
 
-        if (gui.m_craftButton != null && updateLayout)
+        if (CraftingController.NeedsBottomControlsLayout(stamp))
         {
-            RectTransform craftRect = (RectTransform)gui.m_craftButton.transform;
-            SetTopLeftRectLayout(gui.m_crafting, craftRect, craftPosition, craftButtonSize);
+            LayoutCraftingActionRects(gui, grid, null, null);
             SetActionButtonTextAutoSize(gui.m_craftButton);
-        }
-
-        if (gui.m_craftProgressPanel is RectTransform progressRect && updateLayout)
-        {
-            SetTopLeftRectLayout(gui.m_crafting, progressRect, craftPosition, craftButtonSize);
-            gui.m_craftProgressBar?.SetWidth(craftButtonSize.x);
         }
 
         bool hasSummary = TryPrepareRecycleNReclaimSelectedSummary(gui);
@@ -196,12 +185,7 @@ public sealed partial class InventorySlotsPlugin
             ApplyCraftingActionButtonTextStateColor(gui.m_craftButton, gui.m_craftButton.interactable);
         }
 
-        CraftingController.StoreBottomControlsSignature(layoutSignature);
-    }
-
-    private static string GetRecycleNReclaimBottomControlsLayoutSignature(InventoryGui gui, RectTransform grid)
-    {
-        return $"{gui.m_crafting.GetInstanceID()}|{grid.GetInstanceID()}|{grid.anchoredPosition.x:0.###}|{grid.anchoredPosition.y:0.###}|{GetUnityObjectId(gui.m_craftButton)}|{GetUnityObjectId(gui.m_craftProgressPanel as UnityEngine.Object)}|{CraftingRecipeGridCellSize:0.###}|{CraftingRecipeGridCellSpace:0.###}|reclaim|ownedReq={CraftingRequirements.OwnedSlots.Count}";
+        CraftingController.StoreBottomControlsStamp(stamp);
     }
 
     private static void LayoutRecycleNReclaimHud(

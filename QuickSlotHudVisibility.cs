@@ -1,3 +1,4 @@
+using InventoryLocalization;
 using System;
 using System.Collections.Generic;
 
@@ -5,10 +6,10 @@ namespace InventorySlots;
 
 internal enum QuickSlotHudMode
 {
-    Off,
-    AllOnUse,
-    UsedSlotOnUse,
-    On
+    [ConfigChoice("value_off", "Off")] Off,
+    [ConfigChoice("value_allonuse", "Show all slots on use")] AllOnUse,
+    [ConfigChoice("value_usedslotonuse", "Show used slots on use")] UsedSlotOnUse,
+    [ConfigChoice("value_on", "On")] On
 }
 
 // Transient display state only. Timers follow slot identities, not the items in them.

@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 namespace InventorySlots;
@@ -16,7 +17,8 @@ public sealed partial class InventorySlotsPlugin
             BindConfigs();
             BindItemLinksConfig();
             BindItemRuleConfigs();
-            BindNativeTransmogConfig();
+            BindCharacterTabConfigs();
+            BindCompatibilityConfigs();
             if (!InitializePathOfValheimanStorage()) return;
             InitializePathOfValheimanActionGate();
             EnsureDefaultYamlFiles();
@@ -32,8 +34,13 @@ public sealed partial class InventorySlotsPlugin
             _harmony.PatchAll();
             if (!IsDedicatedServer)
             {
+                if (ShowEncyclopedia) EnableBrowserPrefabTracking();
+                Config.SettingChanged += HandleInventoryKeyHintConfigChanged;
+                ZInput.OnInputLayoutChanged += InvalidateInventoryKeyHintBindings;
+                InitializeAdmStatsCompatibility();
                 InitializeNativeAppearanceRendering();
                 RegisterAppearanceCommand();
+                RegisterCodexCommands();
             }
             InitializeCharacterAppearanceCamera(_harmony);
             InitializePathOfValheimanCompatibility();
@@ -48,8 +55,12 @@ public sealed partial class InventorySlotsPlugin
         Log.LogInfo($"{ModName} loaded.");
     }
 
+    private Action? _unsubscribeCodexRecipes;
+
     private void Start()
     {
+        if (!IsDedicatedServer) _unsubscribeCodexRecipes = EncyclopediaCatalog.SubscribeToDataForgeRecipes();
+        if (!IsDedicatedServer && ShowEncyclopedia) CodexSourceCache.Start();
         if (_nativeHandAppearanceHarmony != null) InitializeCopiedSpearAppearance();
     }
 
@@ -64,6 +75,7 @@ public sealed partial class InventorySlotsPlugin
             return;
         }
 
+        if (_codexExport != null) AdvanceCodexExport();
         ProcessDeferredEquipmentVisuals();
         UpdateItemLinks();
         UpdateInventoryClosingLayout();
@@ -185,6 +197,7 @@ public sealed partial class InventorySlotsPlugin
 
     private void OnDisable()
     {
+        FinishCodexExport();
         ClearPathOfValheimanCharacterUi();
         RestoreCraftingStationLevelLayout();
         SetActionPanelActive(PinnedTooltips.Crafting.Host.Rect, false);
@@ -197,10 +210,31 @@ public sealed partial class InventorySlotsPlugin
 
     private void OnDestroy()
     {
+        if (!IsDedicatedServer)
+        {
+            Config.SettingChanged -= HandleInventoryKeyHintConfigChanged;
+            ZInput.OnInputLayoutChanged -= InvalidateInventoryKeyHintBindings;
+        }
+        try { _unsubscribeCodexRecipes?.Invoke(); }
+        catch (Exception ex) { Log.LogWarning($"Could not unsubscribe the Codex from DataForge recipe changes: {ex.Message}"); }
+        _unsubscribeCodexRecipes = null;
+        _admResistance = null;
+        _admFall = null;
+        StopBrowserPrefabTracking();
+        CodexSourceCache.Finish();
+        ItemClassifierRuntime.FeastTemplates.Clear();
+        ItemClassifierRuntime.FeastPrefabNames.Clear();
+        ItemClassifierRuntime.FoodPrepTemplates.Clear();
+        ItemClassifierRuntime.FoodPrepPrefabNames.Clear();
+        ItemClassifierRuntime.FoodSource = null;
+        CraftingRecipes.ResetSortKeys();
+        ClearItemClassifierCaches();
         ResetNativeContainerAppearanceDiscovery();
         UnregisterAppearanceCommand();
+        UnregisterCodexCommands();
         ShutdownNativeAppearanceRendering();
         CraftingRecipeRowReuse.Clear();
+        ClearSuppressedCraftingScrollbars();
         RestoreCraftingStationLevelLayout();
         _pov?.Unregister();
         _walletFrame?.Restore();
@@ -223,12 +257,14 @@ public sealed partial class InventorySlotsPlugin
         ClearInventoryClosingLayout();
         ResetItemLinks();
         ClearFeatureGuideLayout();
+        ReleaseContainerActionButtonLayout();
         ClearSortButtonLayer();
         InventoryPanels.InventoryKeyHints.Clear();
         InventoryPanels.ContainerKeyHints.Clear();
         RememberFavoriteSlotItems(Player.m_localPlayer, flush: true);
         if (_featureGuideState != null) _featureGuideState.SettingChanged -= OnFeatureGuideStateChanged;
         if (_sortButtonSide != null) _sortButtonSide.SettingChanged -= OnSortButtonSideChanged;
+        if (_enablePovStationSalvage != null) _enablePovStationSalvage.SettingChanged -= OnPovStationSalvageChanged;
         PendingEquipmentVisualPlayers.Clear();
         if (_craftingViewMode != null) _craftingViewMode.SettingChanged -= OnCraftingViewModeChanged;
         if (_foodForkColorMode != null) _foodForkColorMode.SettingChanged -= OnFoodForkColorModeChanged;
@@ -258,6 +294,8 @@ public sealed partial class InventorySlotsPlugin
         }
 
         CraftingController.MarkSearchInputDirty();
+        CraftingRecipes.ResetSortKeys();
+        InvalidateCraftingRecipeView();
         CraftingController.MarkGroupRailDirty();
         ClearCraftingEnglishLocalizationCaches();
         CraftingController.MarkRecipeGridLayoutDirty();

@@ -242,6 +242,7 @@ public sealed partial class InventorySlotsPlugin
         }
 
         RectTransform hitbox = EnsureCraftingRequirementHitbox(rect, marker);
+        CodexLookupTarget.Bind(hitbox, requirementKnown ? requirement.m_resItem?.gameObject : null);
         DisableCompetingCraftingRequirementTooltips(rect, hitbox, marker);
         GameObject tooltipTarget = hitbox.gameObject;
         if (tooltipTarget != null && !IsUnityNull(tooltipTarget) && requirement.m_resItem != null)

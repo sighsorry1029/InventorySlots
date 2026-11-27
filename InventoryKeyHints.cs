@@ -1,15 +1,54 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using BepInEx.Configuration;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+using Valheim.SettingsGui;
 
 namespace InventorySlots;
 
 public sealed partial class InventorySlotsPlugin
 {
+    private static int _inventoryHintSettingsVersion;
+
+    private static void InvalidateInventoryKeyHintBindings() => Interlocked.Increment(ref _inventoryHintSettingsVersion);
+
+    private static void HandleInventoryKeyHintConfigChanged(object? sender, SettingChangedEventArgs args)
+    {
+        var entry = args.ChangedSetting;
+        if (entry == _favoriteModifierKey || entry == _pinnedTooltipKey ||
+            entry == _controllerFavoriteModifierButton || entry == _controllerPinnedTooltipButton ||
+            entry == _controllerDPadHotkeyMode || entry == _controllerDPadModifierButton)
+            InvalidateInventoryKeyHintBindings();
+    }
+
+    private readonly record struct HintButtonBinding(ZInput.ButtonDef? Button, string? DisplayName, string? Path);
+    private readonly record struct HintControllerBindings(HintButtonBinding Favorite, HintButtonBinding Tooltip,
+        HintButtonBinding Modifier, GamepadGlyphs Glyph, GamepadType Device);
+
+    private static HintControllerBindings ReadHintControllerBindings(string favorite, string tooltip, string modifier)
+    {
+        if (favorite.Length == 0 && tooltip.Length == 0) return default;
+        var input = ZInput.instance;
+        if (input == null) return default;
+        // In-place rebinding and reset need not raise the layout event. Compare the same first
+        // effective path as GetBoundKeyString without formatting a glyph on each frame.
+        HintButtonBinding Read(string action)
+        {
+            var button = action.Length == 0 ? null : input.GetButtonDef(action);
+            if (button == null) return default;
+            if (button.DisplayNameOverride != null) return new(button, button.DisplayNameOverride, null);
+            var bindings = button.ButtonAction.bindings;
+            return new(button, null, bindings.Count == 0 ? null : bindings[0].effectivePath);
+        }
+        var glyph = ZInput.CurrentGlyph;
+        return new(Read(favorite), Read(tooltip), Read(modifier), glyph,
+            glyph == GamepadGlyphs.Auto ? ZInput.ConnectedGamepadType : default);
+    }
+
     private sealed class InventoryKeyHintGroupState
     {
         public GameObject? Group;
@@ -23,6 +62,9 @@ public sealed partial class InventorySlotsPlugin
         public TMP_FontAsset? Font;
         public Material? Material;
         public int LocalizationVersion = -1;
+        public int SettingsVersion;
+        public string FavoriteAction = "", TooltipAction = "", ModifierAction = "";
+        public HintControllerBindings Bindings;
         public int GroupChildCount;
         public int ParentChildCount;
         public bool WasVisible;
@@ -40,6 +82,7 @@ public sealed partial class InventorySlotsPlugin
             Tooltip = null;
             Font = null;
             Material = null;
+            Bindings = default;
             HasContent = false;
             WasVisible = false;
         }
@@ -92,16 +135,35 @@ public sealed partial class InventorySlotsPlugin
         }
         state.WasVisible = true;
 
+        int settingsVersion = Volatile.Read(ref _inventoryHintSettingsVersion);
+        bool bindingsChanged = !state.HasContent || settingsVersion != state.SettingsVersion;
+        if (bindingsChanged)
+        {
+            var favorite = _controllerFavoriteModifierButton?.Value ?? ControllerHotkeyAction.Off;
+            var tooltip = _controllerPinnedTooltipButton?.Value ?? ControllerHotkeyAction.Off;
+            state.FavoriteAction = IsControllerHotkeyConfigured(_controllerFavoriteModifierButton) ? GetControllerHotkeyActionName(favorite) : "";
+            state.TooltipAction = IsControllerHotkeyConfigured(_controllerPinnedTooltipButton) ? GetControllerHotkeyActionName(tooltip) : "";
+            state.ModifierAction = _controllerDPadHotkeyMode?.Value == ControllerDPadHotkeyMode.HotkeysWhileHoldingModifier &&
+                (IsControllerDPadAction(favorite) || IsControllerDPadAction(tooltip))
+                ? GetControllerHotkeyActionName(_controllerDPadModifierButton?.Value ?? ControllerHotkeyAction.Off) : "";
+        }
+        TMP_FontAsset? font = GetDefaultFontAsset();
+        Material? material = TooltipUi.DefaultFontMaterial;
+        bool appearanceChanged = !state.HasContent || state.LocalizationVersion != _uiLocalizationVersion ||
+                                 state.Font != font || state.Material != material;
+        if (!appearanceChanged && !bindingsChanged && state.FavoriteAction.Length == 0 && state.TooltipAction.Length == 0) return;
+        var bindings = ReadHintControllerBindings(state.FavoriteAction, state.TooltipAction, state.ModifierAction);
+        if (!appearanceChanged && !bindingsChanged && state.Bindings == bindings) return;
+        state.SettingsVersion = settingsVersion;
+        state.Bindings = bindings;
+
         bool favoriteVisible = _favoriteModifierKey != null;
         bool tooltipVisible = IsPinnedTooltipKeyConfigured();
         string favoriteLabel = LocalizeUi("$inventoryslots_keyhint_favorite", "Favorite");
         string favoriteKeys = GetFavoriteKeyHintDisplayText();
         string tooltipLabel = LocalizeUi("$inventoryslots_keyhint_tooltip", "Tooltip");
         string tooltipKeys = GetPinnedTooltipKeyDisplayText();
-        TMP_FontAsset? font = GetDefaultFontAsset();
-        Material? material = TooltipUi.DefaultFontMaterial;
-        if (state.HasContent && state.LocalizationVersion == _uiLocalizationVersion &&
-            state.Font == font && state.Material == material &&
+        if (!appearanceChanged &&
             state.FavoriteVisible == favoriteVisible && state.TooltipVisible == tooltipVisible &&
             state.FavoriteLabel == favoriteLabel && state.FavoriteKeys == favoriteKeys &&
             state.TooltipLabel == tooltipLabel && state.TooltipKeys == tooltipKeys)

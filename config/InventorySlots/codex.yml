@@ -1,0 +1,84 @@
+# Hide these exact, case-sensitive prefab IDs from your Codex. Use Blacklist: [] to clear this list.
+# YAML and icon exports include prefabs listed here.
+# is_refer writes the full prefab ID list to Codex.reference.yml beside this file.
+# is_icons exports all available Codex icons as PNGs under BepInEx/InventorySlots-Export/icons.
+Blacklist:
+  - CapeTest
+  - DvergerArbalest
+  - DvergerArbalest_shoot
+  - DvergerTest
+  - EvilHeart_Forest
+  - EvilHeart_Swamp
+  - FishAnglerRaw
+  - HealthUpgrade_Bonemass
+  - HealthUpgrade_GDKing
+  - Hive
+  - IceShoes
+  - IceSkates
+  - MineRock_Iron
+  - Pickable_BogIronOre
+  - Rock_destructible_test
+  - ShieldIronSquare
+  - ShieldKnight
+  - StaminaUpgrade_Greydwarf
+  - StaminaUpgrade_Troll
+  - StaminaUpgrade_Wraith
+  - TheHive
+  - TorchMist
+  - Trailership
+
+  # NPC equipment
+  - FW_ArmorBronzeChest
+  - FW_ArmorBronzeLegs
+  - FW_ArmorFenringChest
+  - FW_ArmorFenringLegs
+  - FW_ArmorMageChest
+  - FW_ArmorMageChest_Ashlands
+  - FW_ArmorMageLegs
+  - FW_ArmorMageLegs_Ashlands
+  - FW_ArmorPaddedCuirass
+  - FW_ArmorPaddedGreaves
+  - FW_ArmorTrollLeatherChest
+  - FW_ArmorTrollLeatherLegs
+  - FW_AxeBronze
+  - FW_BattleaxeCrystal
+  - FW_BowDraugrFang
+  - FW_CapeLinen
+  - FW_CapeTrollHide
+  - FW_CapeWolf
+  - FW_HelmetBronze
+  - FW_KnifeSilver
+  - FW_KnifeSkollAndHati
+  - FW_ShieldBlackmetalTower
+  - FW_StaffFireball
+  - FW_StaffLightning
+  - FW_SwordBlackmetal
+
+  - SP_ArmorBronzeChest
+  - SP_ArmorBronzeLegs
+  - SP_ArmorDress1
+  - SP_ArmorFenringChest
+  - SP_ArmorFenringLegs
+  - SP_ArmorLeatherLegs
+  - SP_ArmorMageChest
+  - SP_ArmorMageChest_Ashlands
+  - SP_ArmorMageLegs
+  - SP_ArmorMageLegs_Ashlands
+  - SP_ArmorPaddedCuirass
+  - SP_ArmorPaddedGreaves
+  - SP_ArmorTrollLeatherChest
+  - SP_ArmorTrollLeatherLegs
+  - SP_ArmorTunic5
+  - SP_AxeBronze
+  - SP_BattleaxeCrystal
+  - SP_BowDraugrFang
+  - SP_CapeLinen
+  - SP_CapeTrollHide
+  - SP_CapeWolf
+  - SP_HelmetBronze
+  - SP_KnifeSilver
+  - SP_KnifeSkollAndHati
+  - SP_ShieldBlackmetalTower
+  - SP_StaffFireball
+  - SP_StaffLightning
+  - SP_SwordBlackmetal

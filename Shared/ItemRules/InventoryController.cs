@@ -1,3 +1,4 @@
+using InventoryLocalization;
 using System.Collections.Generic;
 using System.Reflection;
 using BepInEx.Configuration;
@@ -23,8 +24,23 @@ public sealed partial class InventoryActionsPlugin
 {
     // Physical face buttons stay consistent in the inventory; world interaction
     // follows Valheim's semantic Use/AltKeys bindings and selected pad layout.
-    private enum InventoryControllerModifier { Off, JoyRStick, JoyLStick, JoyLTrigger, JoyRTrigger }
-    private enum RestockControllerModifier { Off, JoyAltKeys, JoyRStick, JoyLStick, JoyLTrigger, JoyRTrigger }
+    private enum InventoryControllerModifier
+    {
+        [ConfigChoice("value_off", "Off")] Off,
+        [ConfigChoice("value_joyrstick", "Right stick click")] JoyRStick,
+        [ConfigChoice("value_joylstick", "Left stick click")] JoyLStick,
+        [ConfigChoice("value_joyltrigger", "Left trigger")] JoyLTrigger,
+        [ConfigChoice("value_joyrtrigger", "Right trigger")] JoyRTrigger
+    }
+    private enum RestockControllerModifier
+    {
+        [ConfigChoice("value_off", "Off")] Off,
+        [ConfigChoice("value_joyaltkeys", "Alternate action")] JoyAltKeys,
+        [ConfigChoice("value_joyrstick", "Right stick click")] JoyRStick,
+        [ConfigChoice("value_joylstick", "Left stick click")] JoyLStick,
+        [ConfigChoice("value_joyltrigger", "Left trigger")] JoyLTrigger,
+        [ConfigChoice("value_joyrtrigger", "Right trigger")] JoyRTrigger
+    }
 #if !INVENTORY_SLOTS
     private const string ControllerInputConfigSection = "4 - Controller Input";
     private static ConfigEntry<Toggle> _enableControllerHotkeys = null!;

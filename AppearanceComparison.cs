@@ -96,6 +96,7 @@ public sealed partial class InventorySlotsPlugin
                 SetTopLeftRectLayout(rect, new Vector2(i * stride, -(42f - side) * .5f), Vector2.one * side);
                 choice.Icon.sprite = GetAppearanceItemIcon(item);
                 if (ReferenceEquals(choice.Item, item) && choice.Cell == item.m_gridPos && choice.Language == _uiLocalizationVersion) continue;
+                CodexLookupTarget.Bind(rect, item.m_dropPrefab);
                 ConfigureSimpleTooltip(rect.gameObject, GetLocalizedItemName(item), string.Format(AppearanceText("target_position"),
                     item.m_gridPos.x + 1, item.m_gridPos.y + 1), enabled: true);
                 _choices[i] = (choice.Background, choice.Icon, item, item.m_gridPos, _uiLocalizationVersion);
@@ -112,6 +113,7 @@ public sealed partial class InventorySlotsPlugin
             if (_display == display) return;
             _display = display;
             _before.sprite = GetAppearanceItemIcon(target);
+            CodexLookupTarget.Bind(_before, _before.sprite != null ? target.m_dropPrefab : null);
             ConfigureSimpleTooltip(_before.gameObject, GetLocalizedItemName(target), enabled: true);
             SetIcon(_after, target, selection.Key, selection.Look, selection.Variant);
         }
@@ -124,6 +126,7 @@ public sealed partial class InventorySlotsPlugin
             }
             else if (look != null) icon.sprite = GetAppearanceVariantIcon(look, variant);
             else icon.sprite = null;
+            CodexLookupTarget.Bind(icon, icon.sprite != null && key != NativeLookHidden ? look?.m_dropPrefab : null);
             string name = key == NativeLookHidden ? PovCharacterText("hidden") :
                 key == NativeLookOriginal ? PovCharacterText("original_look") : GetLocalizedItemName(look!);
             ConfigureSimpleTooltip(icon.gameObject, name, GetLocalizedItemName(target), enabled: true);

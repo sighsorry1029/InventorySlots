@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.0
+
+- Restock and Quick Stack now share a target for each occupied favorite stack without an item rule. **Default Restock Percentage** starts at 50%. For wood that stacks to 50, Restock tops up to 25 and Quick Stack can store the excess from a regular backpack slot. Set an item's rule to **Off** to keep its whole favorite stack and skip restocking it.
+- Saved **Existing** rules keep their quantities and now use **IncludeEmpty**. Restock can refill an empty favorite that last held the item. A faded item icon and parcel badge show what will return. Favorites with no remembered item stay empty.
+- Drag item names or icons to reorder the Restock targets and Auto pickup exclusions lists. Each panel remembers its order. Dropping an item on Restock opens its entry, and pressing Enter or leaving the quantity field saves the edit.
+- Increased the default nearby Quick Stack and Restock ranges from 10 to 30 meters for new configurations. Added **Confirm Trash Deletion**, enabled by default. Turn it off to delete just the held quantity immediately.
+- Servers using Path of Valheiman can turn off **Require PoV Tidy Pack** to allow backpack sorting and nearby Quick Stack before players learn the mastery. Updated stacking compatibility with PoV and FineDining so food keeps its freshness rules during transfers.
+- Localized Configuration Manager labels and descriptions. Translation packs can now supply `InventoryActions.<Language>.yml` anywhere under BepInEx. Personal translations under `BepInEx/config` take priority for the keys they contain.
+
 ## 1.2.2
 
 - Simplified the Restock targets and Auto pickup exclusions headers by removing repeated explanatory text and reclaiming unused space. Quantity-registration prompts and active controller instructions remain visible when needed.

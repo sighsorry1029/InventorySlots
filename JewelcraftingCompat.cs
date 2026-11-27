@@ -18,7 +18,7 @@ public sealed partial class InventorySlotsPlugin
     private static bool _lastJewelcraftingWisplightGemEnabled;
     private static bool _lastJewelcraftingWishboneGemEnabled;
 
-    private static void AddJewelcraftingSlot(YamlSlot? yamlSlot, string slotId)
+    private static void AddJewelcraftingSlot(YamlSlot yamlSlot, string slotId)
     {
         if (!HasJewelcraftingActive)
         {
@@ -30,7 +30,7 @@ public sealed partial class InventorySlotsPlugin
         {
             if (IsJewelcraftingNecklaceSlotEnabled() && SlotDefinitions.All(slot => slot.Id != JewelcraftingNecklaceSlotId))
             {
-                string name = yamlSlot == null || string.IsNullOrWhiteSpace(yamlSlot.Name) ? "Necklace" : yamlSlot.Name.Trim();
+                string name = string.IsNullOrWhiteSpace(yamlSlot.Name) ? "Necklace" : yamlSlot.Name.Trim();
                 SlotDefinitions.Add(new SlotDefinition(JewelcraftingNecklaceSlotId, name, SlotKind.CustomEquipment, IsJewelcraftingNecklaceItem));
             }
 
@@ -41,7 +41,7 @@ public sealed partial class InventorySlotsPlugin
             IsJewelcraftingRingSlotEnabled() &&
             SlotDefinitions.All(slot => slot.Id != JewelcraftingRingSlotId))
         {
-            string name = yamlSlot == null || string.IsNullOrWhiteSpace(yamlSlot.Name) ? "Ring" : yamlSlot.Name.Trim();
+            string name = string.IsNullOrWhiteSpace(yamlSlot.Name) ? "Ring" : yamlSlot.Name.Trim();
             SlotDefinitions.Add(new SlotDefinition(JewelcraftingRingSlotId, name, SlotKind.CustomEquipment, IsJewelcraftingRingItem));
         }
     }
@@ -212,6 +212,11 @@ public sealed partial class InventorySlotsPlugin
         }
 
         YamlSlot? yamlSlot = GetYamlSlot(slotId);
+        if (yamlSlot?.Enabled != true)
+        {
+            return false;
+        }
+
         List<string> items = GetSlotItems(yamlSlot);
         return items.Count > 0 && ItemMatchesSlotItems(item, items);
     }

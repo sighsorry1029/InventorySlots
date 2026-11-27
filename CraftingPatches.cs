@@ -15,7 +15,9 @@ internal static class InventoryGuiCraftingViewDestroyPatch
 {
     private static void Prefix(InventoryGui __instance)
     {
+        InventorySlotsPlugin.ForgetCharacterCraftingRefresh(__instance);
         CraftingRecipeRowReuse.Clear(__instance);
+        InventorySlotsPlugin.ClearSuppressedCraftingScrollbars(__instance);
         InventorySlotsPlugin.ClearPathOfValheimanAnvilUi(__instance);
         InventorySlotsPlugin.ClearPathOfValheimanCharacterUi();
         InventorySlotsPlugin.CancelInventoryClosingLayout(__instance);
@@ -60,9 +62,12 @@ internal static class InventoryGuiJewelcraftingPrimaryTabPreflightPatch
 internal static class InventoryGuiCraftingPanelRedesignPatch
 {
     [HarmonyAfter("treextr.pathofvalheiman")]
-    private static void Postfix(InventoryGui __instance)
+    private static void Postfix(InventoryGui __instance, bool __runOriginal)
     {
+        InventorySlotsPlugin.ApplyPathOfValheimanStationSalvagePolicy(__instance);
+        if (InventorySlotsPlugin.SkippedHiddenCraftingRows(__instance)) return;
         InventorySlotsPlugin.UpdateCraftingPanelRedesign(__instance, CraftingPanelUpdateReason.StateChanged);
+        if (__runOriginal) InventorySlotsPlugin.ForgetCharacterCraftingRefresh(__instance);
     }
 }
 
@@ -130,7 +135,8 @@ internal static class InventoryGuiCraftingQueueStartPatch
 {
     private static bool Prefix(InventoryGui __instance)
     {
-        if (InventorySlotsPlugin.IsPathOfValheimanCharacterActive(__instance) || !InventorySlotsPlugin.CanStartCraftingAction(__instance))
+        if (InventorySlotsPlugin.IsPathOfValheimanCharacterActive(__instance) ||
+            InventorySlotsPlugin.HasPendingCharacterCraftingRefresh(__instance) || !InventorySlotsPlugin.CanStartCraftingAction(__instance))
         {
             return false;
         }

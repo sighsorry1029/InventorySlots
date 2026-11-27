@@ -92,6 +92,10 @@ internal static class GallerySelectionChecks
         // Run the equipped browser, pick, cancel and apply paths with the grid,
         // acquisition lookup and final payment as boundaries. Rendering is covered by the other fixtures.
         Set("_view", view);
+        var filterControls = AccessTools.Inner(plugin, "AppearanceBrowseControls");
+        Set("_filters", FormatterServices.GetUninitializedObject(filterControls));
+        Stub(filterControls, "Blur", nameof(SkipUi));
+        Set("_suspendedPreviews", Activator.CreateInstance(AccessTools.Field(galleryType, "_suspendedPreviews").FieldType)!);
         AccessTools.Field(view.GetType(), "Gui").SetValue(view,
             FormatterServices.GetUninitializedObject(typeof(InventoryGui)));
         Set("_styles", new Dictionary<string, int>(StringComparer.Ordinal));
@@ -160,6 +164,10 @@ internal static class GallerySelectionChecks
         Equip("m_hiddenRightItem", blade);
         items.Add(blade);
         var browse = Get<object>("_browse");
+        bool DisplaysEquippedLook(ItemData target, ItemData look) => (bool)AccessTools.DeclaredMethod(browse.GetType(), "DisplaysEquippedLook")
+            .Invoke(browse, new object[] { target, look.m_shared.m_name });
+        bool CanPreviewOriginal(ItemData? item) => (bool)AccessTools.DeclaredMethod(browse.GetType(), "CanPreviewOriginal")
+            .Invoke(browse, new[] { player, item, find.Invoke(null, new object?[] { item }) });
         var filterType = AccessTools.Inner(plugin, "AppearanceBrowseFilter");
         object Filter(string name) => Enum.Parse(filterType, name);
         bool HasGroup(string name) =>
@@ -168,8 +176,9 @@ internal static class GallerySelectionChecks
         void UpdateBrowse(string query = "", string sort = "TierThenGroup") => AccessTools.DeclaredMethod(browse.GetType(), "Update")
             .Invoke(browse, new object[] { player, Get<object>("_filter"), query, Enum.Parse(sortType, sort) });
         int Count() => (int)AccessTools.Property(browse.GetType(), "Count").GetValue(browse);
-        bool StartsSection(int index) => (bool)AccessTools.DeclaredMethod(browse.GetType(), "StartsSortSection")
-            .Invoke(browse, new object[] { index });
+        var startsSection = AccessTools.DeclaredMethod(browse.GetType(), "StartsSortSection");
+        bool StartsSection(int index, string mode = "On") => (bool)startsSection.Invoke(browse,
+            new object[] { index, Enum.Parse(startsSection.GetParameters()[1].ParameterType, mode) });
         (string Key, ItemData Item, bool Known, bool Favorite, ItemData Target, bool Applied) Row(int i) =>
             ((string, ItemData, bool, bool, ItemData, bool))AccessTools.Property(browse.GetType(), "Item").GetValue(browse, new object[] { i });
         string[] Keys() => Enumerable.Range(0, Count()).Select(i => Row(i).Key).ToArray();
@@ -193,9 +202,12 @@ internal static class GallerySelectionChecks
         try
         {
             UpdateBrowse();
+            Expect(!CanPreviewOriginal(null) && !CanPreviewOriginal(legs), "An empty selection or an unchanged item has no original to preview.");
             Expect(Count() == 7 && Row(6).Item == unknown && !Row(6).Known, "All compatible looks include unknown silhouettes after acquired looks.");
             Expect(Enumerable.Range(0, 3).All(i => Row(i).Applied) && Keys().Take(3).OrderBy(key => key)
                 .SequenceEqual(new[] { "Blade", "GalleryCape", "GalleryLegs" }), "Each equipped original appears once in the applied group.");
+            Expect(DisplaysEquippedLook(cape, cape) && !DisplaysEquippedLook(cape, capeLook),
+                "A pending hide badge belongs to the currently worn look, not other compatible cape tiles.");
             Expect(ReferenceEquals(Row(Find(bladeLook)).Target, blade) && !Keys().Contains("AxeLook") && !Keys().Contains("HelmetLook"),
                 "The sheathed sword accepts sword looks alone, and unworn armor is absent.");
             UpdateBrowse("UnknownLook");
@@ -219,6 +231,8 @@ internal static class GallerySelectionChecks
             Expect(!StartsSection(1) && !StartsSection(2) && !StartsSection(3) &&
                 StartsSection(Math.Min(Find(legLook), Find(capeLook))),
                 "Group dividers keep applied equipment together and separate groups within the acquired looks.");
+            Expect(!StartsSection(1, "Groups") && StartsSection(Math.Min(Find(legLook), Find(capeLook)), "Groups"),
+                "The Groups option still separates ordinary look categories and skips applied looks.");
             UpdateBrowse();
             var beforePreview = Keys();
             player.m_customData["InventorySlots.Appearance.slots.v1.cape"] = "DifferentCape\nOtherLook";
@@ -230,6 +244,25 @@ internal static class GallerySelectionChecks
             var hiddenLegs = find.Invoke(null, new object[] { legs });
             Expect(hiddenLegs != null && Equals(AccessTools.Field(hiddenLegs.GetType(), "Key").GetValue(hiddenLegs), "$hidden") && Staged(cape),
                 "Hidden must affect just the last selected armor piece.");
+            Call("PickSpecial", true);
+            Expect(ReferenceEquals(hiddenLegs, find.Invoke(null, new object[] { legs })),
+                "Hiding an already hidden preview must keep the existing draft.");
+            var pendingCape = find.Invoke(null, new object[] { cape });
+            Call("Suspend"); Call("Suspend");
+            Expect(!Staged(legs) && !Staged(cape) && _payments == 0, "The closed gallery stops drawing both drafts without applying them.");
+            Call("Resume"); Call("Resume");
+            Expect(ReferenceEquals(pendingCape, find.Invoke(null, new object[] { cape })) &&
+                ReferenceEquals(hiddenLegs, find.Invoke(null, new object[] { legs })) && _payments == 0,
+                "Reopening restores the same hidden and donor selections without a purchase.");
+            Call("Suspend");
+            var replacement = legs.Clone();
+            items[items.IndexOf(legs)] = replacement;
+            Equip("m_legItem", replacement);
+            Call("Resume");
+            Expect(Staged(cape) && !Staged(legs) && !Staged(replacement),
+                "Replacing equipment with an identical item while closed discards only the draft attached to the old instance.");
+            items[items.IndexOf(replacement)] = legs;
+            Equip("m_legItem", legs);
             MixedPick(legLook); MixedPick(unknown);
             Expect(Selected(legLook) && Staged(cape) && _payments == 0, "An unknown choice cannot replace a staged look.");
             Equip("m_legItem", null); UpdateBrowse();
@@ -274,10 +307,15 @@ internal static class GallerySelectionChecks
             var save = AccessTools.DeclaredMethod(plugin, "SaveNativeTransmogRegistration");
             MixedPick(legs);
             Expect(CanCancel(), "An unchanged selection must not conceal another piece's pending change.");
+            Expect(!CanPreviewOriginal(legs) && CanPreviewOriginal(cape), "Only the cape has an appearance to restore.");
             Call("Cancel");
             Expect(!Staged(legs) && !Staged(cape) && !CanCancel(), "Cancel must clear all drafts together.");
             MixedPick(legs);
             Expect(!CanCancel(), "An unmodified outfit has no changes to cancel.");
+            var unchanged = find.Invoke(null, new object[] { legs });
+            Call("PickSpecial", false);
+            Expect(unchanged != null && ReferenceEquals(unchanged, find.Invoke(null, new object[] { legs })),
+                "Clicking Original on an already-original item must preserve the selection.");
             save.Invoke(null, new object?[] { player, legs, "GalleryLegs", "Blade", null }); UpdateBrowse(); MixedPick(legs);
             Expect(!CanCancel(), "The fallback for an incompatible saved look already shows the original.");
             save.Invoke(null, new object?[] { player, legs, "GalleryLegs", "$hidden", null }); UpdateBrowse("", "GroupThenTier");
@@ -288,23 +326,32 @@ internal static class GallerySelectionChecks
                 "A saved hidden piece can still be picked by its own applied tile.");
             Expect(!StartsSection(1) && !StartsSection(2), "A saved hidden piece stays in the uninterrupted applied block.");
             Set("_topRow", hidden / 4); Call("Pick", hidden % 4);
-            Expect(!CanCancel(), "Selecting the already applied Hidden appearance gives nothing to cancel.");
+            Expect(!CanCancel() && CanPreviewOriginal(legs), "An applied hidden look can be restored even without a pending change.");
             MixedPick(capeLook);
             Set("_topRow", hidden / 4); Call("Pick", hidden % 4);
             Call("PickSpecial", false);
             var originalLeg = find.Invoke(null, new object[] { legs });
             Expect(originalLeg != null && Equals(AccessTools.Field(originalLeg.GetType(), "Key").GetValue(originalLeg), "") && Staged(cape),
                 "Restoring from the hidden tile must stage only that piece's own original.");
-            Expect(CanCancel(), "Previewing the original over hidden armor must offer cancellation.");
+            Expect(CanCancel() && !CanPreviewOriginal(legs), "The original preview over hidden armor can be canceled or applied once.");
+            Call("PickSpecial", true);
+            var hiddenAgain = find.Invoke(null, new object[] { legs });
+            Expect(hiddenAgain != null && Equals(AccessTools.Field(hiddenAgain.GetType(), "Key").GetValue(hiddenAgain), "$hidden"),
+                "A visible preview over a saved hidden look can be hidden again.");
             Call("Cancel");
             Expect(!Staged(legs) && !Staged(cape) && !CanCancel() && _payments == 1 &&
                 player.m_customData[legSlot] == savedHiddenLegs &&
                 ReferenceEquals(AccessTools.Field(view.GetType(), "Target").GetValue(view), legs),
                 "Cancel must discard both drafts, preserve the saved hidden look and keep the focused equipment.");
+            Call("PickSpecial", true);
+            Expect(!Staged(legs), "An applied hidden look needs no new hidden preview.");
             save.Invoke(null, new object?[] { player, legs, "GalleryLegs", "LegLook", null }); UpdateBrowse();
             string savedCustomLegs = player.m_customData[legSlot];
+            Expect(CanPreviewOriginal(legs), "A saved custom look with no active preview can be restored.");
             Expect(Row(Find(legLook)).Applied && !Row(Find(legs)).Applied && !Keys().Contains("$hidden"),
                 "A changed registration must promote only the actual applied look.");
+            Expect(DisplaysEquippedLook(legs, legLook) && !DisplaysEquippedLook(legs, legs),
+                "When an equipped piece uses a donor look its applied donor tile owns the slot indicator.");
             MixedPick(legLook);
             Expect(!CanCancel(), "Previewing an already applied custom appearance gives nothing to cancel.");
             MixedPick(capeLook);
@@ -316,6 +363,15 @@ internal static class GallerySelectionChecks
                 "Canceling All Original must discard earlier previews and preserve paid registrations.");
             MixedPick(capeLook);
             AllOriginalChecks.Run(plugin, player, view, cape, legs, blade);
+            cape.m_shared.m_variants = 2;
+            cape.m_shared.m_icons = new[] { laterVariant, laterVariant };
+            save.Invoke(null, new object?[] { player, cape, "GalleryCape", "GalleryCape", 1 });
+            UpdateBrowse();
+            Expect(CanPreviewOriginal(cape), "A changed pattern on the same cape can be restored.");
+            cape.m_variant = 1;
+            Expect(!CanPreviewOriginal(cape), "The saved pattern already matches the equipped cape.");
+            cape.m_variant = 0;
+            save.Invoke(null, new object?[] { player, cape, "GalleryCape", "", null });
             items.Add(spare); Equip("m_rightItem", spare); UpdateBrowse();
             Expect(Keys().Count(key => key == "BladeLook") == 1, "An ambiguous look should have one gallery tile.");
             MixedPick(capeLook); MixedPick(bladeLook);
@@ -441,10 +497,10 @@ internal static class GallerySelectionChecks
             Equip("m_hiddenRightItem", null);
             Set("_filter", Filter("All"));
 
-            var ranks = (Dictionary<string, (string Section, int Rank)>)AccessTools.Field(browse.GetType(), "_groupRanks").GetValue(browse);
-            foreach (var family in new[] { new[] { "axe", "battleaxe", "dualaxe" }, new[] { "club", "sledge", "dualclub" },
-                          new[] { "sword", "greatsword", "dualsword" }, new[] { "buckler", "shield", "towershield" } })
-                Expect(family.All(id => ranks[id].Section == "melee") &&
+            var ranks = (Dictionary<string, (string Section, int Rank, int DividerRank)>)AccessTools.Field(browse.GetType(), "_groupRanks").GetValue(browse);
+            foreach (var family in new[] { new[] { "1haxe", "battleaxe", "dualaxe" }, new[] { "1hclub", "sledge", "dualclub" },
+                          new[] { "1hsword", "greatsword", "dualsword" }, new[] { "buckler", "standardshield", "towershield" } })
+                Expect(family.All(id => ranks[id].Section == "melee" && ranks[id].DividerRank == ranks[family[0]].DividerRank) &&
                     ranks[family[0]].Rank < ranks[family[1]].Rank && ranks[family[1]].Rank < ranks[family[2]].Rank,
                     "Default gallery order must distinguish " + string.Join(", ", family));
 
@@ -477,27 +533,78 @@ internal static class GallerySelectionChecks
             var sledgeLook = Weapon("SledgeLook", ItemType.TwoHandedWeapon, Skills.SkillType.Clubs, ItemData.AnimationState.TwoHandedClub, 1);
             var classifyRank = AccessTools.DeclaredMethod(plugin, "GetItemPredefinedGroupRank");
             var matches = AccessTools.DeclaredMethod(plugin, "ItemMatchesPredefinedGroup");
-            var meleeFamilies = ranks.Where(entry => entry.Value.Section == "melee")
-                .OrderBy(entry => entry.Value.Rank).Select(entry => entry.Key).ToList();
-            var groupOrders = new Dictionary<string, List<string>> { ["melee"] = meleeFamilies };
+            var displayGroup = AccessTools.DeclaredMethod(plugin, "GetDisplayItemGroupId");
+            var yamlRule = AccessTools.DeclaredMethod(plugin, "ItemMatchesYamlReferenceToken");
+            bool MatchesRule(ItemData item, string rule) => (bool)yamlRule.Invoke(null, new object[] { item, rule });
+            foreach (var (key, skill, type, attach, attack, subgroup) in new[] {
+                ("SwordGold", Skills.SkillType.Swords, ItemType.OneHandedWeapon, ItemType.None, "swing_longsword", "sword"),
+                ("THSwordGold", Skills.SkillType.Swords, ItemType.TwoHandedWeapon, ItemType.None, "greatsword", "sword"),
+                ("AtgeirGold", Skills.SkillType.Polearms, ItemType.TwoHandedWeapon, ItemType.Attach_Atgeir, "atgeir_attack", "polearm"),
+                ("BowGold", Skills.SkillType.Bows, ItemType.Bow, ItemType.None, "bow_fire", "bow"),
+                ("CrossbowGold", Skills.SkillType.Crossbows, ItemType.Bow, ItemType.Shield, "crossbow_fire", "crossbow"),
+                ("AxeGold", Skills.SkillType.Axes, ItemType.OneHandedWeapon, ItemType.None, "swing_axe", "axe"),
+                ("BattleaxeGold", Skills.SkillType.Axes, ItemType.TwoHandedWeapon, ItemType.None, "battleaxe_attack", "axe"),
+                ("MaceGold", Skills.SkillType.Clubs, ItemType.OneHandedWeapon, ItemType.None, "swing_longsword", "club"),
+                ("SledgeGold", Skills.SkillType.Clubs, ItemType.TwoHandedWeapon, ItemType.None, "swing_sledge", "club"),
+                ("SpearGold", Skills.SkillType.Spears, ItemType.OneHandedWeapon, ItemType.TwoHandedWeapon, "spear_poke", "spear"),
+                ("KnifeGold", Skills.SkillType.Knives, ItemType.OneHandedWeapon, ItemType.Tool, "knife_stab", "knife"),
+                ("FistGold", Skills.SkillType.Unarmed, ItemType.TwoHandedWeapon, ItemType.Material, "unarmed_attack", "fists")
+            })
+            {
+                string section = type == ItemType.Bow ? "Ranged" : "Melee";
+                foreach (bool unfinished in new[] { true, false })
+                {
+                    var item = Gear(unfinished ? key + "Uncooked" : key, unfinished ? ItemType.Material : type, 0);
+                    item.m_shared.m_skillType = skill;
+                    item.m_shared.m_attachOverride = attach;
+                    item.m_shared.m_attack = (Attack)FormatterServices.GetUninitializedObject(typeof(Attack));
+                    item.m_shared.m_attack.m_attackAnimation = attack;
+                    item.m_shared.m_damages.m_pierce = 10f;
+                    string expected = unfinished ? "misc" : section.ToLowerInvariant();
+                    Expect((string)displayGroup.Invoke(null, new object?[] { item, null }) == expected &&
+                        MatchesRule(item, subgroup) == !unfinished && MatchesRule(item, section) == !unfinished &&
+                        MatchesRule(item, "material") == unfinished,
+                        $"Unexpected crafting/browser section or YAML weapon/material rule for {item.m_shared.m_name}");
+                }
+            }
+            var groupOrders = new Dictionary<string, List<string>> {
+                ["melee"] = new() { "sword", "axe", "club", "knife", "spear", "polearm", "fists", "shield", "pickaxe", "tool", "tankards" }
+            };
             var pairAxe = Weapon("PairAxe", ItemType.TwoHandedWeapon, Skills.SkillType.Axes, ItemData.AnimationState.DualAxes, 1);
             var battleaxe = Weapon("Battleaxe", ItemType.TwoHandedWeapon, Skills.SkillType.Axes, ItemData.AnimationState.TwoHandedClub, 2);
+            var club = Weapon("Club", ItemType.OneHandedWeapon, Skills.SkillType.Clubs, ItemData.AnimationState.OneHanded, 0);
+            var knife = Weapon("Knife", ItemType.OneHandedWeapon, Skills.SkillType.Knives, ItemData.AnimationState.OneHanded, 0);
+            var dualSword = Weapon("PairSword", ItemType.TwoHandedWeapon, Skills.SkillType.Swords, ItemData.AnimationState.DualAxes, 0);
+            var dualClub = Weapon("PairClub", ItemType.TwoHandedWeapon, Skills.SkillType.Clubs, ItemData.AnimationState.DualAxes, 0);
+            var dualKnife = Weapon("PairKnife", ItemType.TwoHandedWeapon, Skills.SkillType.Knives, ItemData.AnimationState.Knives, 0);
             try
             {
                 var pricing = plugin.Assembly.GetType("InventorySlots.NativeTransmogPricing", true)!;
                 overrideField.SetValue(null, AccessTools.Method(pricing, "ParseOverrides").Invoke(null,
                     new object[] { "SledgeTarget: false, true, greatsword" }));
-                foreach (var (item, family, parent) in new[] { (sledge, "sledge", "club"), (greatsword, "greatsword", "sword"),
-                    (pairAxe, "dualaxe", "axe"), (battleaxe, "battleaxe", "axe"), (axeLook, "axe", "axe"),
-                    (buckler, "buckler", "shield"), (round, "shield", "shield"), (tower, "towershield", "shield") })
+                var cases = new[] { (sledge, "sledge", "club"), (greatsword, "greatsword", "sword"),
+                    (pairAxe, "dualaxe", "axe"), (battleaxe, "battleaxe", "axe"), (axeLook, "1haxe", "axe"),
+                    (blade, "1hsword", "sword"), (dualSword, "dualsword", "sword"), (club, "1hclub", "club"),
+                    (dualClub, "dualclub", "club"), (knife, "1hknife", "knife"), (dualKnife, "dualknife", "knife"),
+                    (spear, "standardspear", "spear"), (warpike, "warpike", "spear"),
+                    (buckler, "buckler", "shield"), (round, "standardshield", "shield"), (tower, "towershield", "shield") };
+                var sortKey = AccessTools.DeclaredMethod(plugin, "CreateSortKey");
+                foreach (var (item, family, parent) in cases)
                 {
                     item.m_shared.m_attack = (Attack)FormatterServices.GetUninitializedObject(typeof(Attack));
-                    item.m_shared.m_attack.m_attackAnimation = "swing";
+                    item.m_shared.m_attack.m_attackAnimation = family == "warpike" ? "WarpikeMain" : "swing";
                     item.m_shared.m_damages.m_blunt = 10f;
+                    var key = sortKey.Invoke(null, new object[] { item, 1, "melee", family, groupOrders, true });
                     Expect((bool)matches.Invoke(null, new object[] { item, parent }) &&
-                        (int)classifyRank.Invoke(null, new object[] { item, "melee", 0, groupOrders, true }) == meleeFamilies.IndexOf(family),
-                        $"The structural crafting rank for {family} must preserve the broad {parent} rule even with donor overrides.");
+                        (int)classifyRank.Invoke(null, new object[] { item, "melee", 0, groupOrders, true }) == ranks[family].Rank &&
+                        (int)AccessTools.Property(key.GetType(), "DividerGroupRank").GetValue(key) == ranks[parent].DividerRank &&
+                        cases.All(other => (bool)matches.Invoke(null, new object[] { item, other.Item2 }) == (other.Item2 == family)),
+                        $"The exact {family} rule, broad {parent} rule and crafting rank must agree even with donor overrides.");
                 }
+                round.m_shared.m_timedBlockBonus = 2.5f;
+                Expect(!(bool)matches.Invoke(null, new object[] { round, "standardshield" }) &&
+                    (bool)matches.Invoke(null, new object[] { round, "buckler" }), "Shield rules follow a change of parry multiplier.");
+                round.m_shared.m_timedBlockBonus = 2f;
             }
             finally { overrideField.SetValue(null, previousRules); }
             _looks = new[] { sledgeLook, greatswordLook, sledge, greatsword };
@@ -520,7 +627,7 @@ internal static class GallerySelectionChecks
                 bool hadOrder = orders.TryGetValue("melee", out var initialOrder);
                 try
                 {
-                    orders["melee"] = new List<string> { "sledge", "greatsword" };
+                    orders["melee"] = new List<string> { "club", "sword" };
                     rankCache.SetValue(null, null);
                     UpdateBrowse("", "TierThenGroup");
                     Expect(Keys().Take(2).SequenceEqual(new[] { "GreatswordLook", "SledgeLook" }),

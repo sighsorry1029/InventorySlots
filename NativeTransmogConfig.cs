@@ -10,7 +10,7 @@ namespace InventorySlots;
 
 public sealed partial class InventorySlotsPlugin
 {
-    private const string TransmogConfigSection = "10 - Transmog";
+    private const string TransmogConfigSection = "11 - Appearance";
     private const string NativeTransmogFileName = "Transmog.yml";
     private const string TransmogDiscoveryInstructions =
         "# 2. requireDiscovery: true requires a character discovery or admin grant. With false the look is available immediately at its usual price.";
@@ -27,7 +27,7 @@ public sealed partial class InventorySlotsPlugin
         "# Costs: omit materials for recipe pricing, enter Material:quantity pairs, or use free for zero material cost. coins=N sets the coin price.\n" +
         TransmogFixedCostInstructions +
         TransmogDefaultInstructions + "\n" +
-        "# ShieldKnight, ShieldIronSquare, CapeTest, PickaxeStone, SledgeCheat, SwordCheat, IceShoes, IceSkates.\n" +
+        "# ShieldKnight, ShieldIronSquare, CapeTest, PickaxeStone, SledgeCheat, SwordCheat, IceShoes, IceSkates, HelmetDverger.\n" +
         NativeTransmogPricing.DiscoveryExceptionNote + "\n" +
         "# DualAxeDemonic_TW: true, true, dualaxe, Iron:3, SurtlingCore:2, Bloodbag:2\n" +
         "# HelmetBronze: true, false, auto, coins=25\n";
@@ -45,6 +45,8 @@ public sealed partial class InventorySlotsPlugin
     private static ConfigEntry<Toggle> _discoverAppearancesFromOpenContainers = null!;
     private static ConfigEntry<Toggle> _allowCrossFamilyWeaponLooks = null!;
     private static ConfigEntry<Toggle> _showOtherPlayersOriginalEquipment = null!;
+    private static ConfigEntry<SortDividerMode> _showAppearanceSortDividers = null!;
+    private static ConfigEntry<CraftingScrollMode> _appearanceGridScrollMode = null!;
     private static ConfigEntry<string> _nativeTierPrices = null!;
     private static ConfigEntry<int> _nativeUnclassifiedPrice = null!;
     private static ConfigEntry<NativeTransmogCostMode> _nativeTransmogCostMode = null!;
@@ -97,6 +99,11 @@ public sealed partial class InventorySlotsPlugin
         _showOtherPlayersOriginalEquipment = OrderedConfigEntry(TransmogConfigSection, "Show Original Equipment on Other Players", Toggle.Off,
             "Show the underlying equipment of other players using InventorySlots appearance changes, when their client supplies the original equipment. Not synced with server.",
             970, synchronizedSetting: false);
+        _showAppearanceSortDividers = OrderedConfigEntry(TransmogConfigSection, "Show Appearance Sort Dividers", SortDividerMode.On,
+            SortDividerOptions + " Applies to the Appearance gallery. Client setting.", order: 969, synchronizedSetting: false);
+        _showAppearanceSortDividers.SettingChanged += (_, _) => RequestCharacterPageRefresh(AppearanceTab);
+        _appearanceGridScrollMode = OrderedConfigEntry(TransmogConfigSection, "Appearance Grid Scroll Mode", CraftingScrollMode.Page,
+            "Scroll the Appearance grid by one row or one visible page per wheel step. Applies immediately on this client.", order: 968, synchronizedSetting: false);
         _nativeTierPrices = OrderedConfigEntry(TransmogConfigSection, "Coins per Tier", DefaultTierPrices,
             "Coin prices for applying acquired looks, in ResourceMap.yml tier order. Restoring the original look, hiding armor or accessories, and re-equipping registered gear are free. Synced with server.", 990);
         _nativeUnclassifiedPrice = OrderedConfigEntry(TransmogConfigSection, "Unclassified Coins", 50,
@@ -105,7 +112,8 @@ public sealed partial class InventorySlotsPlugin
         _nativeTransmogCostMode = OrderedConfigEntry(TransmogConfigSection, "Cost Mode", NativeTransmogCostMode.Materials,
             "Materials uses Transmog.yml ingredients or the look's recipe, falling back to its coin price. Coins uses its configured coin price. Free applies looks at no cost. PoV charges one Path of Valheiman Rune of Guise per applied look and requires the rune prefab. Original and Hidden are always free. Synced with server.", 994);
         _nativeTransmogMaterialPercent = OrderedConfigEntry(TransmogConfigSection, "Recipe Cost Percent", 10,
-            new ConfigDescription("Percentage of each eligible recipe material required in Materials mode. Synced with server.",
+            new ConfigDescription("Percentage of each eligible ingredient per crafted item. Quantities round to the nearest unit (halves round up). " +
+                "Each ingredient type that rounds to zero contributes an equal share of the look's coin price. A 0% recipe cost is free. Synced with server.",
                 new AcceptableValueRange<int>(0, 100)), 993);
         var recipeBlacklist = OrderedConfigEntry(TransmogConfigSection, "Appearance Recipe Material Blacklist", string.Empty,
             "Exclude additional ingredient prefab names from automatic appearance recipe costs. Separate names with commas, semicolons or newlines. " +

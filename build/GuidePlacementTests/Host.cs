@@ -31,6 +31,8 @@ public sealed partial class InventoryActionsPlugin
     private static Vector3 GetGridOrigin(InventoryGrid grid) => grid.Origin;
     private static Vector3 GetSidePanelBasePosition(Vector3 origin, int width, float space) => origin + new Vector3(width * space, 0, 0);
     private static Vector3 GetQuickSlotHudPosition() => InventoryPanels.QuickSlotHudAnchoredPosition;
+    // The placement fixture has no small equipment rows.
+    private static Vector3 GetQuickSlotPanelDisplayOffset(float spacing) => InventoryPanels.QuickSlotsPanelRuntimeOffset;
     private static float GetQuickSlotHudElementSpace() => InventoryPanels.QuickSlotHudElementSpace;
     public static void SavedHud(Vector3 position, float space = 70)
     {

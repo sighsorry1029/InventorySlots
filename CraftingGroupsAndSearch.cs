@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using ItemData = ItemDrop.ItemData;
 using Requirement = Piece.Requirement;
@@ -12,8 +13,6 @@ namespace InventorySlots;
 
 public sealed partial class InventorySlotsPlugin
 {
-    private static Sprite? _craftingFavoriteGroupIcon;
-
     private static void UpdateCraftingGroupRail(InventoryGui gui, RectTransform grid)
     {
         RectTransform? rail = EnsureCraftingGroupRail(gui);
@@ -269,8 +268,7 @@ public sealed partial class InventorySlotsPlugin
         }
 
         string tooltip = GetCraftingGroupTooltip(filter);
-        string tooltipText = isFavorite ? GetCraftingClearFavoritesTooltipText() : "";
-        ConfigureSimpleTooltip(button.Go, tooltip, tooltipText, enabled: true);
+        ConfigureSimpleTooltip(button.Go, tooltip, "", enabled: true, favoriteHint: isFavorite);
     }
 
     private static void SetGroupButtonAppearance(CraftingRecipeGroupButton button, CraftingRecipeGroupFilter filter,
@@ -306,6 +304,8 @@ public sealed partial class InventorySlotsPlugin
             RectTransform iconRect = button.Icon.rectTransform;
             float padding = Mathf.Clamp(CraftingGroupIconFixedPadding, 0f, Mathf.Min(tabWidth, tabHeight) * 0.45f);
             float iconSize = Mathf.Max(4f, Mathf.Min(tabWidth, tabHeight) - padding * 2f);
+            // The station star fills its sprite more closely than the other group icons.
+            if (filter.Id == "favorite") iconSize = Mathf.Max(4f, Mathf.Round(iconSize * 0.84f));
             iconRect.anchorMin = new Vector2(0.5f, 0.5f);
             iconRect.anchorMax = new Vector2(0.5f, 0.5f);
             iconRect.pivot = new Vector2(0.5f, 0.5f);
@@ -323,7 +323,7 @@ public sealed partial class InventorySlotsPlugin
         label.fontStyle = selected ? FontStyles.Bold : FontStyles.Normal;
         label.alignment = TextAlignmentOptions.Midline;
         label.textWrappingMode = TextWrappingModes.NoWrap;
-        label.overflowMode = TextOverflowModes.Ellipsis;
+        label.overflowMode = TextOverflowModes.Truncate;
         label.raycastTarget = false;
         RectTransform labelRect = label.rectTransform;
         labelRect.anchorMin = Vector2.zero;
@@ -357,29 +357,31 @@ public sealed partial class InventorySlotsPlugin
 
     private static string GetCraftingGroupTooltip(CraftingRecipeGroupFilter filter)
     {
-        string fallback = string.Equals(filter.Id, "favorite", StringComparison.OrdinalIgnoreCase) ? "Favorite" : filter.Tooltip;
+        string fallback = string.Equals(filter.Id, "favorite", StringComparison.OrdinalIgnoreCase) ? "Favorites" : filter.Tooltip;
         return LocalizeUi(GetCraftingGroupTooltipToken(filter.Id), fallback);
     }
 
     private static string GetCraftingGroupLabel(CraftingRecipeGroupFilter filter) =>
         LocalizeUi(GetCraftingGroupLabelToken(filter.Id), filter.Label);
 
-    private static string GetCraftingClearFavoritesTooltipText()
+    internal static string GetFavoriteGroupTooltipText()
     {
-        string key = GetCraftingClearFavoritesKeyDisplayText();
-        if (string.IsNullOrWhiteSpace(key))
-        {
-            return "";
-        }
+        string modifier = _favoriteModifierKey.Value.GetDisplayText();
+        string keyboardToggle = modifier.Length == 0 ? "" : modifier + "+" + KeyCode.Mouse0.GetDisplayText();
+        string controllerModifier = InventoryControllerEnabled ? GetControllerHotkeyDisplayText(_controllerFavoriteModifierButton) : "";
+        string controllerToggle = controllerModifier.Length == 0 ? "" : controllerModifier + "+" + GetControllerActionDisplayText("JoyButtonA");
+        string toggleKeys = JoinShortcutDisplayTexts(keyboardToggle, controllerToggle);
+        string clearKeys = JoinShortcutDisplayTexts(_craftingClearFavoritesKey.Value.GetDisplayText(),
+            InventoryControllerEnabled ? GetControllerHotkeyDisplayText(_controllerClearCraftingFavoritesButton) : "");
 
-        string format = LocalizeUi("$inventoryslots_clear_favorites_hint_format", "{key}: clear favorites");
-        return format.Replace("{key}", key);
+        string toggle = FormatHint("$inventoryslots_favorite_toggle_hint", "Toggle: {key} on an item", toggleKeys);
+        string clear = FormatHint("$inventoryslots_favorite_clear_all_hint", "Clear all: {key} on the star", clearKeys);
+        string body = toggle.Length == 0 ? clear : clear.Length == 0 ? toggle : toggle + "\n" + clear;
+        return body.Length == 0 ? "" : "<align=left>" + body;
+
+        static string FormatHint(string token, string fallback, string keys) => keys.Length == 0 ? "" :
+            LocalizeUi(token, fallback).Replace("{key}", "<color=#FFA94D>" + keys.Replace(" + ", "+") + "</color>");
     }
-
-    private static string GetCraftingClearFavoritesKeyDisplayText() =>
-        JoinShortcutDisplayTexts(
-            _craftingClearFavoritesKey != null ? _craftingClearFavoritesKey.Value.GetDisplayText() : KeyCode.Mouse2.GetDisplayText(),
-            GetControllerHotkeyDisplayText(_controllerClearCraftingFavoritesButton));
 
     private static string GetCraftingGroupTooltipToken(string id) =>
         NormalizeGroupId(id) switch
@@ -391,7 +393,6 @@ public sealed partial class InventorySlotsPlugin
             "armor" => "$inventoryslots_group_equipment",
             "food" => "$inventoryslots_group_food",
             "consumable" => "$inventoryslots_group_consumable",
-            "meadbase" => "$inventoryslots_group_meadbase",
             "tool" => "$inventoryslots_group_tool",
             "misc" => "$inventoryslots_group_misc",
             _ => "$inventoryslots_group_" + NormalizeGroupId(id)
@@ -404,7 +405,6 @@ public sealed partial class InventorySlotsPlugin
             "ranged" => "$inventoryslots_group_ranged_short",
             "armor" => "$inventoryslots_group_equipment_short",
             "consumable" => "$inventoryslots_group_consumable_short",
-            "meadbase" => "$inventoryslots_group_meadbase_short",
             _ => GetCraftingGroupTooltipToken(id)
         };
 
@@ -637,7 +637,7 @@ public sealed partial class InventorySlotsPlugin
     {
         if (string.Equals(filter.Id, "favorite", StringComparison.OrdinalIgnoreCase))
         {
-            return GetFavoriteCraftingGroupIcon();
+            return GetFavoriteCraftingGroupIcon(gui);
         }
 
         Sprite? icon = filter.GetIcon();
@@ -669,59 +669,10 @@ public sealed partial class InventorySlotsPlugin
         return null;
     }
 
-    private static Sprite GetFavoriteCraftingGroupIcon()
+    private static Sprite? GetFavoriteCraftingGroupIcon(InventoryGui gui)
     {
-        if (_craftingFavoriteGroupIcon != null && !IsUnityNull(_craftingFavoriteGroupIcon))
-        {
-            return _craftingFavoriteGroupIcon;
-        }
-
-        const int size = 96;
-        Texture2D texture = new(size, size, TextureFormat.RGBA32, false)
-        {
-            name = "InventorySlots_FavoriteGroupIconTexture",
-            filterMode = FilterMode.Bilinear,
-            wrapMode = TextureWrapMode.Clamp
-        };
-
-        Color32[] pixels = Enumerable.Repeat(new Color32(0, 0, 0, 0), size * size).ToArray();
-        DrawRect(pixels, size, 19, 28, 77, 56, new Color32(86, 48, 24, 255));
-        DrawRect(pixels, size, 22, 32, 74, 53, new Color32(128, 78, 34, 255));
-        DrawRect(pixels, size, 18, 54, 78, 70, new Color32(118, 66, 31, 255));
-        DrawRect(pixels, size, 22, 58, 74, 67, new Color32(174, 102, 42, 255));
-        DrawRect(pixels, size, 18, 52, 78, 57, new Color32(38, 22, 14, 255));
-        DrawRect(pixels, size, 18, 25, 78, 31, new Color32(38, 22, 14, 255));
-        DrawRect(pixels, size, 17, 28, 23, 56, new Color32(38, 22, 14, 255));
-        DrawRect(pixels, size, 73, 28, 79, 56, new Color32(38, 22, 14, 255));
-        DrawRect(pixels, size, 20, 42, 76, 48, new Color32(219, 157, 55, 255));
-        DrawRect(pixels, size, 45, 27, 53, 56, new Color32(215, 148, 42, 255));
-        DrawRect(pixels, size, 42, 37, 56, 49, new Color32(42, 28, 16, 255));
-        DrawRect(pixels, size, 46, 39, 52, 47, new Color32(243, 192, 70, 255));
-        DrawRect(pixels, size, 26, 60, 44, 64, new Color32(235, 167, 68, 255));
-        DrawRect(pixels, size, 55, 34, 70, 38, new Color32(182, 105, 40, 255));
-        DrawRect(pixels, size, 28, 34, 38, 38, new Color32(73, 39, 21, 180));
-
-        texture.SetPixels32(pixels);
-        texture.Apply(updateMipmaps: false, makeNoLongerReadable: true);
-        _craftingFavoriteGroupIcon = Sprite.Create(texture, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), 100f);
-        _craftingFavoriteGroupIcon.name = "InventorySlots_FavoriteGroupIcon";
-        return _craftingFavoriteGroupIcon;
-    }
-
-    private static void DrawRect(Color32[] pixels, int textureSize, int xMin, int yMin, int xMax, int yMax, Color32 color)
-    {
-        xMin = Mathf.Clamp(xMin, 0, textureSize - 1);
-        xMax = Mathf.Clamp(xMax, 0, textureSize - 1);
-        yMin = Mathf.Clamp(yMin, 0, textureSize - 1);
-        yMax = Mathf.Clamp(yMax, 0, textureSize - 1);
-        for (int y = yMin; y <= yMax; y++)
-        {
-            int row = y * textureSize;
-            for (int x = xMin; x <= xMax; x++)
-            {
-                pixels[row + x] = color;
-            }
-        }
+        var level = gui.m_craftingStationLevelRoot;
+        return level != null && level.TryGetComponent<Image>(out var star) ? star.overrideSprite : null;
     }
 
     private static void UpdateCraftingSearchInput(InventoryGui gui, RectTransform grid)
@@ -822,9 +773,38 @@ public sealed partial class InventorySlotsPlugin
         return CraftingUi.SearchInputRect;
     }
 
+    private sealed class PanelSearchInput : TMP_InputField
+    {
+        private string? _lastClickedQuery;
+
+        public override void OnPointerExit(PointerEventData eventData)
+        {
+            base.OnPointerExit(eventData);
+            _lastClickedQuery = null;
+        }
+
+        public override void OnPointerClick(PointerEventData eventData)
+        {
+            base.OnPointerClick(eventData);
+            if (eventData.button != PointerEventData.InputButton.Left || !IsInteractable()) return;
+
+            // TMP selects on focus, but typing or browsing with the wheel can leave the field focused.
+            bool firstClick = _lastClickedQuery != text;
+            _lastClickedQuery = text;
+            if (!firstClick || !isFocused || text.Length == 0 || eventData.dragging || eventData.clickCount > 1 ||
+                Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift) ||
+                !string.IsNullOrEmpty(Input.compositionString)) return;
+
+            SelectAll();
+            UpdateLabel();
+        }
+    }
+
     private static TMP_InputField CreatePanelSearchInput(RectTransform parent, string name, UnityEngine.Events.UnityAction<string> changed)
     {
-        var rect = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(TMP_InputField)).GetComponent<RectTransform>();
+        var rect = new GameObject(name, typeof(RectTransform), typeof(Image)).GetComponent<RectTransform>();
+        // TMP creates the caret and registers its text callbacks on the first OnEnable with a text component.
+        rect.gameObject.SetActive(false);
         rect.SetParent(parent, false);
 
         Image background = rect.GetComponent<Image>();
@@ -856,7 +836,7 @@ public sealed partial class InventorySlotsPlugin
         textRect.offsetMin = Vector2.zero;
         textRect.offsetMax = Vector2.zero;
 
-        var input = rect.GetComponent<TMP_InputField>();
+        var input = rect.gameObject.AddComponent<PanelSearchInput>();
         input.textViewport = viewport;
         input.textComponent = text;
         input.placeholder = placeholder;
@@ -866,6 +846,7 @@ public sealed partial class InventorySlotsPlugin
         input.characterLimit = 48;
         input.restoreOriginalTextOnEscape = false;
         input.onValueChanged.AddListener(changed);
+        rect.gameObject.SetActive(true);
         return input;
     }
 
@@ -1212,11 +1193,14 @@ public sealed partial class InventorySlotsPlugin
         InvalidateCraftingRecipeView();
     }
 
-    internal static bool IsCraftingSearchFocused()
+    internal static bool IsCraftingSearchFocused(bool includeCodex = true)
     {
         return CraftingUi.SearchInput != null && CraftingUi.SearchInput.isFocused ||
                _craftingCountInput != null && _craftingCountInput.isFocused ||
-               _appearanceSearchInput != null && _appearanceSearchInput.isActiveAndEnabled && _appearanceSearchInput.isFocused;
+               _appearanceSearchInput != null && _appearanceSearchInput.isActiveAndEnabled && _appearanceSearchInput.isFocused ||
+               _povCharacterView is { Active: true, Closing: false, Tab: StatsTab } stats && stats.Stats?.SearchFocused == true ||
+               includeCodex && _povCharacterView is { Active: true, Closing: false, Tab: EncyclopediaTab } view &&
+               view.Encyclopedia?.SearchFocused == true;
     }
 
     private static bool RecipeMatchesCraftingSearch(InventoryGui.RecipeDataPair pair)

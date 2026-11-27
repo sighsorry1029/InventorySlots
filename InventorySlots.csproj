@@ -109,8 +109,16 @@
         <Reference Include="UnityEngine.IMGUIModule">
             <HintPath>$(CorlibPath)\UnityEngine.IMGUIModule.dll</HintPath>
         </Reference>
+        <Reference Include="UnityEngine.ImageConversionModule">
+            <HintPath>$(CorlibPath)\UnityEngine.ImageConversionModule.dll</HintPath>
+            <Private>False</Private>
+        </Reference>
         <Reference Include="UnityEngine.InputLegacyModule">
             <HintPath>$(CorlibPath)\UnityEngine.InputLegacyModule.dll</HintPath>
+        </Reference>
+        <Reference Include="Unity.InputSystem">
+            <HintPath>$(CorlibPath)\Unity.InputSystem.dll</HintPath>
+            <Private>false</Private>
         </Reference>
         <Reference Include="UnityEngine.PhysicsModule">
             <HintPath>$(CorlibPath)\UnityEngine.PhysicsModule.dll</HintPath>
@@ -132,7 +140,7 @@
         <Compile Include="Shared/Persistence/*.cs" Link="Persistence/%(Filename)%(Extension)"/>
         <Compile Include="Shared/Sorting/*.cs" Link="Sorting/%(Filename)%(Extension)"/>
         <Compile Include="LocalizationManager\Localizer.cs"/>
-        <Compile Include="Shared\Localization\TranslationFiles.cs" Link="LocalizationManager\TranslationFiles.cs"/>
+        <Compile Include="Shared/Localization/*.cs" Link="LocalizationManager/%(Filename)%(Extension)"/>
         <Compile Include="Properties\AssemblyInfo.cs"/>
     </ItemGroup>
     <ItemGroup>
@@ -143,6 +151,7 @@
         <EmbeddedResource Include="config\InventorySlots\ResourceMap.yml">
             <LogicalName>InventorySlots.ResourceMap.Default.yml</LogicalName>
         </EmbeddedResource>
+        <EmbeddedResource Include="config\InventorySlots\codex.yml" LogicalName="InventorySlots.Codex.Default.yml"/>
         <Content Include="environment.props"/>
         <Content Include="build\ILRepack.targets"/>
         <Content Include="Libs\ServerSync.dll">

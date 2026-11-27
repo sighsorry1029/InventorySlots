@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net48</TargetFramework><DefineConstants>$(DefineConstants);SECOND_MOD</DefineConstants></PropertyGroup>
+  <ItemGroup><Compile Include="../RegistrationCallback.cs" /></ItemGroup>
+</Project>

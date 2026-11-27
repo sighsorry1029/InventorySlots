@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using BepInEx.Configuration;
+using InventoryLocalization;
 using UnityEngine;
 
 #if INVENTORY_SLOTS
@@ -65,10 +66,10 @@ public sealed partial class InventoryActionsPlugin
         Rect amountRect = new(modeRect.xMax + spacing, controlsY, amountWidth, lineHeight);
         Rect removeRect = new(amountRect.xMax + spacing, controlsY, removeWidth, lineHeight);
         item = GUI.TextField(itemRect, item);
-        GUI.Label(itemRect, new GUIContent("", ShowRuleTooltips ? "Item prefab or name" : ""), GUIStyle.none);
+        GUI.Label(itemRect, new GUIContent("", ShowRuleTooltips ? ConfigText.Get("drawer_item", "Item prefab or name") : ""), GUIStyle.none);
         mode = DrawRestockModeConfigButton(mode, modeRect);
         amount = FilterUnsignedIntText(GUI.TextField(amountRect, amount));
-        GUI.Label(amountRect, new GUIContent("", ShowRuleTooltips ? "Target quantity (at least 1)" : ""), GUIStyle.none);
-        return GUI.Button(removeRect, new GUIContent("×", ShowRuleTooltips ? "Remove restock target" : ""));
+        GUI.Label(amountRect, new GUIContent("", ShowRuleTooltips ? ConfigText.Get("drawer_amount", "Target quantity (at least 1)") : ""), GUIStyle.none);
+        return GUI.Button(removeRect, new GUIContent("×", ShowRuleTooltips ? ConfigText.Get("drawer_remove", "Remove restock target") : ""));
     }
 }

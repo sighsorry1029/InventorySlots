@@ -188,7 +188,7 @@ internal static class PoVCharacterChecks
         AccessTools.Field(draft.GetType(), "Registration").SetValue(draft, "");
         drafts.Add(draft);
         plugin.GetMethod("SaveNativeTransmogRegistration", Static)!.Invoke(null, new object[]
-            { player, target, "OtherHelmet", "$hidden" });
+            { player, target, "OtherHelmet", "$hidden", null });
         // No rendered UI or HUD in the fixture. Exercise the production click,
         // slot snapshot and cancellation while keeping screen-only boundaries out.
         boundary.Patch(galleryType.GetMethod("CanInteract", Instance), prefix: new HarmonyMethod(typeof(PoVCharacterChecks), nameof(Enable)));

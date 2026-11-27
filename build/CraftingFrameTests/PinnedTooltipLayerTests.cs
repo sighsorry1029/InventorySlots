@@ -15,7 +15,8 @@ internal static class PinnedTooltipLayerTests
             .Single(m => m.Identifier.ValueText == name);
         string members = Read("InventoryActionPanels.cs").DescendantNodes().OfType<ClassDeclarationSyntax>()
             .Single(t => t.Identifier.ValueText == "InventoryOverlayHost").ToFullString();
-        foreach (string name in new[] { "EnsureInventoryOverlayHost", "ClearSortButtonLayer", "EnsureActionPanel" })
+        foreach (string name in new[] { "EnsureInventoryOverlayHost", "ClearSortButtonLayer", "EnsureActionPanel",
+            "PrepareContainerActionButtonLayout", "ReleaseContainerActionButtonLayout" })
             members += Method("InventoryActionPanels.cs", name).ToFullString();
         // Execute creation through the actual parent/panel calls; text/icon work
         // is unrelated to ownership and remains outside this geometry fixture.
@@ -68,6 +69,14 @@ public static class PinHost
         public static RectTransform? SortButtonLayer, InventorySortPanel;
         public static object? ContainerSortButton;
         public static InventoryOverlayHost PlayerSortHost = new(), ContainerSortHost = new();
+        public static RectTransformSnapshot? TakeAllButtonOriginal, StackAllButtonOriginal;
+    }
+    private sealed class RectTransformSnapshot(RectTransform rect)
+    {
+        public RectTransform Rect => rect;
+        private readonly Vec size = rect.sizeDelta;
+        public static int Writes;
+        public void Restore() { rect.sizeDelta = size; Writes++; }
     }
     private static class CraftingController { public static void MarkRecipeGridLayoutDirty() { } }
     private static bool IsUnityNull(object? value) => value == null;
@@ -147,6 +156,25 @@ public static class PinHost
         ClearSortButtonLayer();
         Expect(host.Rect == null && host.Source == null && host.Group == null && host.SourceGroups.Length == 0,
             "Teardown releases crafting source and CanvasGroup references");
+        var take = new RectTransform { sizeDelta = new(100,30) };
+        var stack = new RectTransform { sizeDelta = new(110,30) };
+        PrepareContainerActionButtonLayout(take, stack);
+        take.sizeDelta = stack.sizeDelta = new(40,30);
+        ReleaseContainerActionButtonLayout();
+        Expect(take.sizeDelta.x == 100 && stack.sizeDelta.x == 110, "Closing restores both native chest buttons");
+        take.sizeDelta = new(120,30);
+        for (int i = 0; i < 200; ++i) ReleaseContainerActionButtonLayout();
+        Expect(RectTransformSnapshot.Writes == 2 && take.sizeDelta.x == 120,
+            "Keeping the inventory open leaves restored chest buttons alone");
+        PrepareContainerActionButtonLayout(take, stack);
+        take.sizeDelta = stack.sizeDelta = new(45,30);
+        var nextStack = new RectTransform { sizeDelta = new(130,30) };
+        PrepareContainerActionButtonLayout(take, nextStack);
+        Expect(take.sizeDelta.x == 120 && stack.sizeDelta.x == 110,
+            "Replacing one native control restores the previous pair before capturing the new pair");
+        nextStack.sizeDelta = new(50,30);
+        ReleaseContainerActionButtonLayout();
+        Expect(nextStack.sizeDelta.x == 130, "Replacement control has its own native geometry");
         Console.WriteLine($"Crafting pinned tooltip host: {Checks} checks passed (managed model, no Unity rendering).");
     }
 }

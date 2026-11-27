@@ -163,9 +163,8 @@ public sealed partial class InventorySlotsPlugin
         foreach (var excluded in new[] { utility, trinket, effect, empty, missingJoint })
         {
             var target = excluded.m_shared.m_itemType == ItemType.Utility ? utility : trinket;
-            Check(!catalog.ContainsKey(excluded.Id) && !IsNativeTransmogCompatible(target, excluded) &&
-                  !TrySetNativeAppearanceAdminGrants(player, excluded.Id, true, out _),
-                $"Catalog, compatibility and admin unlocks must exclude invisible look {excluded.Id}");
+            Check(!catalog.ContainsKey(excluded.Id) && !IsNativeTransmogCompatible(target, excluded),
+                $"Catalog and compatibility must exclude invisible look {excluded.Id}");
         }
         Game.instance = new Game { Profile = new PlayerProfile { Id = player.Id } };
         var pickups = Game.instance.Profile.m_playerStats[0].m_itemPickupStats;
@@ -188,11 +187,17 @@ public sealed partial class InventorySlotsPlugin
             player.Equipped.Add(pair.Target);
             Check(!TryApplyNativeTransmog(player, pair.Target, pair.Look.Id, out _, 1),
                 $"Unacquired look {pair.Look.Id} must stay locked");
-            if (pair.Look == pendant || pair.Look == pickaxeLook)
-                Check(TrySetNativeAppearanceAdminGrants(player, pair.Look.Id, true, out var changed) && changed == 1,
-                    $"The appearance command can unlock {pair.Look.Id}");
-            else
+            if (pair.Look != pendant && pair.Look != pickaxeLook)
+            {
                 RememberPickup(player, pair.Look);
+                Check(IsNativeTransmogAcquired(player, pair.Look.Id), $"Picking up {pair.Look.Id} unlocks its look");
+            }
+        }
+        Check(TrySetNativeAppearanceAdminGrants(player, true, out var changed) && changed > 0 &&
+              !IsNativeTransmogAcquired(player, effect.Id),
+            "The appearance command grants supported looks and keeps invisible equipment excluded");
+        foreach (var pair in pairs)
+        {
             Check(IsNativeTransmogAcquired(player, pair.Look.Id) && TryApplyNativeTransmog(player, pair.Target, pair.Look.Id, out _, 1),
                 $"Acquired look {pair.Look.Id} applies to an equipped, compatible target");
         }
@@ -234,7 +239,7 @@ public sealed partial class InventorySlotsPlugin
               GetNativeTransmogLook(player, battleaxe.Target) == battleaxe.Look.Id &&
               GetNativeTransmogLook(player, pickaxe) == pickaxeLook.Id && coins.m_stack == 1,
             "Restoring the paired axes preserves the battleaxe and pickaxe registrations");
-        Check(TrySetNativeAppearanceAdminGrants(player, pendant.Id, false, out _) &&
+        Check(TrySetNativeAppearanceAdminGrants(player, false, out _) &&
               !IsNativeTransmogAcquired(player, pendant.Id) && GetNativeTransmogLook(player, trinket) == pendant.Id,
             "Revoking a trinket grant preserves the paid registration");
         Check(CanHideNativeTransmog(utility) && CanHideNativeTransmog(trinket) &&

@@ -6,26 +6,28 @@ namespace InventorySlots;
 
 public sealed partial class InventorySlotsPlugin
 {
-    private const string AppearanceCommandName = "inventoryslots_appearance";
-    private const string AppearanceCommandUsage = AppearanceCommandName + " <learn|unlearn> <prefab|all>";
+    private const string AppearanceCommandName = "is_appearance";
+    private const string AppearanceCommandUsage = AppearanceCommandName + " <learn|unlearn>";
     private static Terminal.ConsoleCommand? _appearanceCommand;
 
     private static void RegisterAppearanceCommand()
     {
         _appearanceCommand = new Terminal.ConsoleCommand(AppearanceCommandName,
-            AppearanceCommandUsage + " — Manage admin-granted appearances for your character.",
+            AppearanceCommandUsage + " — Grant all supported appearances or clear your character's admin grants.",
             RunAppearanceCommand, optionsFetcher: () => new List<string> { "learn", "unlearn" });
     }
 
-    private static void UnregisterAppearanceCommand()
+    private static void UnregisterAppearanceCommand() => UnregisterOwnedCommand(AppearanceCommandName, ref _appearanceCommand);
+
+    private static void UnregisterOwnedCommand(string name, ref Terminal.ConsoleCommand? command)
     {
-        if (_appearanceCommand == null) return;
+        if (command == null) return;
         if (AccessTools.Field(typeof(Terminal), "commands")?.GetValue(null) is Dictionary<string, Terminal.ConsoleCommand> commands &&
-            commands.TryGetValue(AppearanceCommandName, out var current) && ReferenceEquals(current, _appearanceCommand))
+            commands.TryGetValue(name, out var current) && ReferenceEquals(current, command))
         {
-            commands.Remove(AppearanceCommandName);
+            commands.Remove(name);
         }
-        _appearanceCommand = null;
+        command = null;
     }
 
     internal static void RunAppearanceCommand(Terminal.ConsoleEventArgs args)
@@ -33,9 +35,8 @@ public sealed partial class InventorySlotsPlugin
         string arguments = args.ArgsAll.Trim();
         int split = arguments.IndexOfAny(new[] { ' ', '\t' });
         string verb = split < 0 ? arguments : arguments.Substring(0, split);
-        string target = split < 0 ? "" : arguments.Substring(split + 1).Trim();
         bool learn = string.Equals(verb, "learn", StringComparison.OrdinalIgnoreCase);
-        if (target.Length == 0 || (!learn && !string.Equals(verb, "unlearn", StringComparison.OrdinalIgnoreCase)))
+        if (!learn && !string.Equals(verb, "unlearn", StringComparison.OrdinalIgnoreCase))
         {
             args.Context.AddString(AppearanceCommandUsage);
             return;
@@ -63,16 +64,16 @@ public sealed partial class InventorySlotsPlugin
                 return;
         }
 
-        if (!TrySetNativeAppearanceAdminGrants(player, target, learn, out int changed))
+        if (!TrySetNativeAppearanceAdminGrants(player, learn, out int changed))
         {
-            args.Context.AddString(LocalizeUi("$inventoryslots_appearance_command_unknown",
-                "Unknown or unsupported appearance prefab: {target}").Replace("{target}", target));
+            args.Context.AddString(LocalizeUi("$inventoryslots_appearance_command_catalog_unavailable",
+                "The appearance catalog is not ready."));
             return;
         }
 
         string result = learn
-            ? LocalizeUi("$inventoryslots_appearance_command_learn", "Admin appearance grants added for {target}: {count}.")
-            : LocalizeUi("$inventoryslots_appearance_command_unlearn", "Admin appearance grants removed for {target}: {count}.");
-        args.Context.AddString(result.Replace("{count}", changed.ToString()).Replace("{target}", target));
+            ? LocalizeUi("$inventoryslots_appearance_command_learn_all", "Added {count} appearance grants.")
+            : LocalizeUi("$inventoryslots_appearance_command_unlearn_all", "Removed {count} appearance grants.");
+        args.Context.AddString(result.Replace("{count}", changed.ToString()));
     }
 }

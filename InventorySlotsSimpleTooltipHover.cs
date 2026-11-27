@@ -8,11 +8,13 @@ internal sealed class InventorySlotsSimpleTooltipHover : MonoBehaviour, IPointer
     private string _topic = "";
     private string _text = "";
     private bool _hovering;
+    internal RectTransform? LeftAnchor { get; private set; }
 
-    public void Configure(string topic, string text)
+    public void Configure(string topic, string text, bool favoriteHint = false)
     {
         _topic = topic ?? "";
-        _text = text ?? "";
+        LeftAnchor = favoriteHint ? (RectTransform)transform : null;
+        _text = favoriteHint && _hovering ? InventorySlotsPlugin.GetFavoriteGroupTooltipText() : text ?? "";
         enabled = !string.IsNullOrWhiteSpace(_topic) || !string.IsNullOrWhiteSpace(_text);
         if (!enabled && _hovering)
         {
@@ -29,6 +31,10 @@ internal sealed class InventorySlotsSimpleTooltipHover : MonoBehaviour, IPointer
         }
 
         _hovering = true;
+        if (LeftAnchor != null)
+        {
+            _text = InventorySlotsPlugin.GetFavoriteGroupTooltipText();
+        }
         InventorySlotsPlugin.ShowSimpleNameTooltip(this, _topic, _text);
     }
 

@@ -173,7 +173,7 @@ public sealed partial class InventorySlotsPlugin
             }
         }
 
-        public void SyncEquippedBackpack(Player player, ItemData? item)
+        public void SyncEquippedBackpack(Player player, ItemData? item, ItemData? onlyIfCurrent = null)
         {
             if (player == null || IsUnityNull(player.m_visEquipment) || !TryGetVisual(player.m_visEquipment, out object? visual) || visual == null)
             {
@@ -182,9 +182,14 @@ public sealed partial class InventorySlotsPlugin
 
             try
             {
+                object? current = _equippedBackpackItemField.GetValue(visual);
+                if (onlyIfCurrent != null && !ReferenceEquals(current, onlyIfCurrent))
+                {
+                    return;
+                }
+
                 string prefabName = item?.m_dropPrefab != null ? item.m_dropPrefab.name : "";
                 int hash = string.IsNullOrWhiteSpace(prefabName) ? 0 : StringExtensionMethods.GetStableHashCode(prefabName);
-                object? current = _equippedBackpackItemField.GetValue(visual);
                 if (!ReferenceEquals(current, item))
                 {
                     _equippedBackpackItemField.SetValue(visual, item);

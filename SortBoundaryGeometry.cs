@@ -20,16 +20,17 @@ internal static class SortBoundaryGeometry
 {
     internal const float Thickness = 2f;
 
-    internal static bool Different(SortKey a, SortKey b, CraftingRecipeSortMode mode) =>
-        mode == CraftingRecipeSortMode.TierThenGroup ? a.ResourceTier != b.ResourceTier :
-            a.BigGroupRank != b.BigGroupRank || a.GroupRank != b.GroupRank;
+    internal static bool Different(SortKey a, SortKey b, CraftingRecipeSortMode mode, SortDividerMode dividers) =>
+        dividers != SortDividerMode.Off && (mode == CraftingRecipeSortMode.TierThenGroup ? a.ResourceTier != b.ResourceTier :
+            a.BigGroupRank != b.BigGroupRank || (dividers == SortDividerMode.Groups
+                ? a.DividerGroupRank != b.DividerGroupRank : a.GroupRank != b.GroupRank));
 
     // Boundary bit i belongs to the pair of visible items at i-1 and i.
     internal static ulong NonFavoriteStarts(ulong starts, ulong favorites) => starts & ~(favorites | (favorites << 1));
 
     // Bit i marks a change between the visible items at i-1 and i. Both views show at most 8x8 cells.
     internal static void Build(List<SortBoundarySegment> lines, int columns, int visibleCount,
-        float cellWidth, float cellHeight, float stride, float viewportHeight, ulong starts, ulong favorites = 0)
+        float cellWidth, float cellHeight, float stride, float viewportHeight, ulong starts, ulong favorites = 0, float thickness = Thickness)
     {
         lines.Clear();
         starts = NonFavoriteStarts(starts, favorites);
@@ -38,7 +39,7 @@ internal static class SortBoundaryGeometry
         float width = (columns - 1) * stride + cellWidth;
         float horizontalGap = Math.Max(0f, stride - cellWidth);
         float verticalGap = stride - cellHeight;
-        const float half = Thickness / 2f;
+        float half = thickness / 2f;
 
         void Add(float left, float top, float right, float bottom)
         {

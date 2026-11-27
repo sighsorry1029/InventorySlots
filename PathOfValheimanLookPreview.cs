@@ -460,6 +460,21 @@ public sealed partial class InventorySlotsPlugin
             preview.Key == NativeTransmogKey(preview.Target) ||
             IsNativeTransmogLookAvailable(preview.Player, preview.Key));
 
+    private static void RestoreNativeAppearancePreviews(List<AppearancePreview> drafts)
+    {
+        foreach (var draft in drafts)
+        {
+            var target = draft.Target;
+            if (!OwnsNativePreview(draft) || draft.Cell != target.m_gridPos || !IsEquippedAppearanceTarget(draft.Player, target) ||
+                draft.Registration != GetNativeTransmogRegistrationToken(draft.Player, target) || !IsKnownNativeAppearancePreview(draft)) continue;
+            if (draft.Key == NativeLookOriginal) draft.Variant = target.m_variant;
+            else if (draft.Look is { } look && SupportsNativeAppearanceStyles(look) && !IsNativeAppearanceStyleValid(look, draft.Variant)) continue;
+            if (IsNativeHandTransmogTarget(target)) draft.Channel = HandRuntime.PreviewChannel(draft.Player, target);
+            draft.Quality = target.m_quality;
+            _nativeAppearancePreviews.Add(draft);
+        }
+    }
+
     private static void RefreshNativeAppearanceAdminGrants(Player player)
     {
         if (_povCharacterView is not { Active: true, Closing: false, Tab: AppearanceTab } view || !ReferenceEquals(view.Player, player)) return;

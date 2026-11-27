@@ -37,7 +37,9 @@ public sealed partial class InventorySlotsPlugin
     private static SortKey CreateSortKey(ItemData? item, int resourceTier, string bigGroupId, string localizedName,
         Dictionary<string, List<string>>? groupOrders = null, bool craftingFamilies = false)
     {
-        int bigGroupRank = GetItemBigGroupRank(bigGroupId);
+        int bigGroupRank = craftingFamilies ? GetItemBigGroupRank(bigGroupId) :
+            System.Array.IndexOf(ItemGroupRegistry.InventorySortSections, bigGroupId);
+        if (bigGroupRank < 0) bigGroupRank = int.MaxValue;
         int groupRank = GetItemPredefinedGroupRank(item, bigGroupId, bigGroupRank, groupOrders, craftingFamilies);
         return new SortKey(
             resourceTier,
@@ -45,6 +47,7 @@ public sealed partial class InventorySlotsPlugin
             bigGroupRank,
             GetCraftingEquipmentSetKey(item),
             GetCraftingEquipmentSlotOrder(item),
-            localizedName);
+            localizedName,
+            craftingFamilies ? ItemGroupRegistry.GetDividerGroupRank(bigGroupId, groupRank, groupOrders) : groupRank);
     }
 }

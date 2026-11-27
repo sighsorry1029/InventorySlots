@@ -4,19 +4,23 @@ namespace InventorySlots;
 
 public sealed partial class InventorySlotsPlugin
 {
-    private static bool ShouldBlockGlobalHotkeys(Player? player = null)
+    private static bool ShouldBlockGlobalHotkeys(Player? player = null) =>
+        IsCraftingSearchFocused() || IsGameUiInputBlocked(player);
+
+    private static bool IsGameUiInputBlocked(Player? player, bool allowCodexSearch = false)
     {
         if (player != null && (player.m_isLoading || ((Character)player).InCutscene()))
         {
             return true;
         }
 
-        if (IsCraftingSearchFocused() || IsItemRuleInputBlocked())
+        if (IsItemRuleInputBlocked())
         {
             return true;
         }
 
-        if (Chat.instance != null && !IsUnityNull(Chat.instance) && Chat.instance.HasFocus())
+        if (Chat.instance != null && !IsUnityNull(Chat.instance) &&
+            (allowCodexSearch ? ChatHasFocusInventorySlotsInputPatch.HasFocusForCodexScroll(Chat.instance) : Chat.instance.HasFocus()))
         {
             return true;
         }

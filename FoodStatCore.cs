@@ -1,9 +1,11 @@
+using InventoryLocalization;
+
 namespace InventorySlots;
 
 public enum FoodForkColorMode
 {
-    EitrFirst,
-    Vanilla
+    [ConfigChoice("value_eitrfirst", "Eitr first")] EitrFirst,
+    [ConfigChoice("value_vanilla", "Vanilla")] Vanilla
 }
 
 internal enum FoodStat

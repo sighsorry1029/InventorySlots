@@ -1,3 +1,4 @@
+using InventoryLocalization;
 using BepInEx;
 using BepInEx.Bootstrap;
 using BepInEx.Configuration;
@@ -20,7 +21,7 @@ namespace InventoryActions;
 public sealed partial class InventoryActionsPlugin : BaseUnityPlugin
 {
     internal const string ModName = "InventoryActions";
-    internal const string ModVersion = "1.2.2";
+    internal const string ModVersion = "1.3.0";
     internal const string Author = "sighsorry";
     internal const string ModGUID = $"{Author}.{ModName}";
     private const string ExternalMultiUserChestGuid = "com.maxsch.valheim.MultiUserChest";
@@ -79,8 +80,8 @@ public sealed partial class InventoryActionsPlugin : BaseUnityPlugin
 
     public enum Toggle
     {
-        Off,
-        On
+        [ConfigChoice("value_off", "Off")] Off,
+        [ConfigChoice("value_on", "On")] On
     }
 
     private void Awake()
@@ -88,6 +89,7 @@ public sealed partial class InventoryActionsPlugin : BaseUnityPlugin
         _instance = this;
         LocalizationManager.Localizer.Load(this);
         BindConfigs();
+        BindCompatibilityConfigs();
         InitializePathOfValheimanActionGate();
         InitializeExtraSlotsUiCompatibility();
         InitializeEquipmentAndQuickSlotsCompatibility();

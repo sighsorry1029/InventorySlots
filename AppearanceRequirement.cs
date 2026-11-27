@@ -53,6 +53,7 @@ public sealed partial class InventorySlotsPlugin
             var display = (resource, prefab, owned, needed, atLeast, _uiLocalizationVersion);
             if (_display == display) return;
             _display = display;
+            CodexLookupTarget.Bind(_hitbox, null, resource != null ? prefab : null);
             if (_ui.IconImage is { } image)
             {
                 image.sprite = resource?.GetIcon();

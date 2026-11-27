@@ -52,7 +52,19 @@ public sealed partial class InventorySlotsPlugin
         public readonly List<JewelcraftingGemIconData> HoverGemIconCache = new();
         public readonly Dictionary<string, string> EnglishLocalizationCache = new(StringComparer.OrdinalIgnoreCase);
         public readonly Dictionary<string, string> EnglishLocalizationIndex = new(StringComparer.OrdinalIgnoreCase);
-        public readonly Dictionary<CraftingRecipePairCacheKey, SortKey> SortKeyCache = new();
+        public Dictionary<CraftingRecipePairCacheKey, CachedRecipeSortKey> SortKeyCache = new();
+        public Dictionary<CraftingRecipePairCacheKey, CachedRecipeSortKey> PreviousSortKeys = new();
+        public (int Scene, int Prefabs, int Db, int Items)? SortSource;
+
+        public void ResetSortKeys(bool keepPrevious = false)
+        {
+            // Keep one populated list for comparison across opens. A hidden page may
+            // receive several notifications before it builds the next list.
+            if (!keepPrevious) PreviousSortKeys.Clear();
+            else if (SortKeyCache.Count != 0)
+                (PreviousSortKeys, SortKeyCache) = (SortKeyCache, PreviousSortKeys);
+            SortKeyCache.Clear();
+        }
         public readonly Dictionary<CraftingRecipePairCacheKey, Dictionary<string, bool>> GroupMatchCache = new();
         public readonly List<CraftingRecipeGroupFilter> SelectableGroupFilterCache = new();
         public readonly Dictionary<string, bool> GroupHasRecipesCache = new(StringComparer.OrdinalIgnoreCase);
@@ -72,6 +84,10 @@ public sealed partial class InventorySlotsPlugin
 
     private sealed class CraftingScrollbarRuntimeState
     {
+        public InventoryGui? SuppressionOwner;
+        public RectTransform? SuppressionRoot;
+        public readonly List<Scrollbar> SuppressedControls = new();
+        public readonly List<Graphic> SuppressedGraphics = new();
         public RectTransform? RecipeScrollbar;
         public Scrollbar? RecipeScrollbarComponent;
         public bool UpdatingRecipeScrollbar;
@@ -111,6 +127,7 @@ public sealed partial class InventorySlotsPlugin
         public TMP_InputField? CountInput;
         public RectTransform? CountInputRect;
         public RectTransform? CountInputViewport;
+        public Image? CountWheelImage;
         public RectTransform? UpgradeProgressionRect;
         public TMP_Text? UpgradeProgressionText;
         public RectTransform? SortModeButtonGroup;
@@ -123,6 +140,10 @@ public sealed partial class InventorySlotsPlugin
         public InventoryGui? StationLevelOwner;
         public Transform? StationLevelParent;
         public RectTransformSnapshot? StationLevelSnapshot;
+        public (Image Image, float Alpha)? StationLevelStar;
+        public Image? StationIconMadeRaycastable;
+        public (TMP_Text Text, TextAlignmentOptions Alignment, float FontSize, float FontMin, float FontMax,
+            RectTransformSnapshot Layout)? StationLevelLabel;
         public Vector2 PanelOriginalSizeDelta;
         public bool SearchInputDirty = true;
         public bool SearchInputResetPending;
@@ -144,7 +165,7 @@ public sealed partial class InventorySlotsPlugin
         public bool GroupRailDirty = true;
         public CraftingGroupRailStamp GroupRailStamp;
         public bool BottomControlsDirty = true;
-        public string BottomControlsSignature = "";
+        public CraftingBottomControlsStamp BottomControlsStamp;
         public CraftingStatusHudStamp SocketWarningStamp;
         public CraftingSortModeButtonsStamp SortModeButtonsStamp;
         public CraftingFrameFastPathStamp FrameFastPathStamp;
@@ -198,7 +219,7 @@ public sealed partial class InventorySlotsPlugin
         public static void MarkBottomControlsDirty()
         {
             CraftingRefresh.BottomControlsDirty = true;
-            CraftingRefresh.BottomControlsSignature = "";
+            CraftingRefresh.BottomControlsStamp = default;
         }
 
         public static void MarkSearchInputDirty()
@@ -257,13 +278,13 @@ public sealed partial class InventorySlotsPlugin
             CraftingUi.SearchInputDirty = false;
         }
 
-        public static bool NeedsBottomControlsLayout(string signature) =>
+        public static bool NeedsBottomControlsLayout(CraftingBottomControlsStamp stamp) =>
             CraftingRefresh.BottomControlsDirty ||
-            !string.Equals(CraftingRefresh.BottomControlsSignature, signature, StringComparison.Ordinal);
+            !CraftingRefresh.BottomControlsStamp.Equals(stamp);
 
-        public static void StoreBottomControlsSignature(string signature)
+        public static void StoreBottomControlsStamp(CraftingBottomControlsStamp stamp)
         {
-            CraftingRefresh.BottomControlsSignature = signature;
+            CraftingRefresh.BottomControlsStamp = stamp;
             CraftingRefresh.BottomControlsDirty = false;
         }
 
@@ -398,6 +419,8 @@ public sealed partial class InventorySlotsPlugin
     private static int _craftingRecipeVariantVersion;
     private static int _craftingFavoritesVersion;
     private static int _craftingGroupAvailabilityVersion;
+    private static int _itemGroupRulesVersion;
+    private static int _recipeListNotificationVersion;
     private static int _craftingGroupAvailabilityBuiltVersion = -1;
     private static int _uiLocalizationVersion;
 

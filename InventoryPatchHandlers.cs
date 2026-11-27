@@ -774,7 +774,8 @@ public sealed partial class InventorySlotsPlugin
     internal static void OnInventoryGuiShow(bool wasAlreadyVisible = false)
     {
         ResetNativeContainerAppearanceDiscovery();
-        if (!wasAlreadyVisible) ClosePathOfValheimanCharacterUi();
+        if (!wasAlreadyVisible)
+            ClosePathOfValheimanCharacterUi(keepCraftingMask: HasPendingCharacterCraftingRefresh(InventoryGui.instance));
         OnRealInventoryGuiShown();
 
         Player? player = Player.m_localPlayer;

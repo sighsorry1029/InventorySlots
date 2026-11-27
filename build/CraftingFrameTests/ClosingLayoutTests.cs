@@ -29,15 +29,25 @@ internal static class ClosingLayoutTests
         var craft = Method("CraftingRecipeActions.cs", "CanStartCraftingAction");
         members += craft.WithBody(SyntaxFactory.Block(craft.Body!.Statements.Take(1)
             .Append(SyntaxFactory.ParseStatement("return true;")))).ToFullString();
-        // Execute the real stat-panel entry until the first layout construction.
+        // Execute layout invalidation and discovery gating without constructing
+        // the full game UI. Watchers receive the same messages Unity sends.
+        var statSource = Read("InventoryStatPanels.cs");
+        members += statSource.DescendantNodes().OfType<RecordDeclarationSyntax>().Single(r => r.Identifier.ValueText == "PlayerStatLayoutInputs").ToFullString();
+        members += statSource.DescendantNodes().OfType<FieldDeclarationSyntax>().Single(f => f.Declaration.Variables.Any(v => v.Identifier.ValueText == "_playerStatLayoutInputs")).ToFullString();
+        members += Method("InventoryStatPanels.cs", "WatchPlayerStatLayout").ToFullString();
+        members += Method("InventoryStatPanels.cs", "InvalidatePlayerStatLayout").ToFullString();
         var stats = Method("InventoryStatPanels.cs", "UpdatePlayerStatPanels");
-        members += stats.WithBody(SyntaxFactory.Block(stats.Body!.Statements.TakeWhile(s => !s.ToString().StartsWith("RectTransform host ="))
+        members += stats.WithBody(SyntaxFactory.Block(stats.Body!.Statements.TakeWhile(s => !s.ToString().StartsWith("float width ="))
             .Append(SyntaxFactory.ParseStatement("StatLayouts++;")))).ToFullString();
+        var restore = Method("InventoryStatPanels.cs", "RestorePlayerStatPanels");
+        members += restore.WithBody(SyntaxFactory.Block(restore.Body!.Statements.Take(1)
+            .Append(SyntaxFactory.ParseStatement("StatRestores++;")))).ToFullString();
         members += PatchEntry("ContainerGuiPatches.cs", "InventoryGuiShowValidateInventoryPatch", "ShowPrefix");
         members += PatchEntry("CraftingPatches.cs", "InventoryGuiCraftingViewDestroyPatch", "DestroyPrefix");
         members += PatchEntry("CraftingPatches.cs", "InventoryGuiCraftingRecipeRedesignPatch", "RecipePrefix");
         members += PatchEntry("InventoryInteractionPatches.cs", "InventoryGuiUpdateInventoryPatch", "InventoryPrefix");
-        string source = Host.Replace("/* PRODUCTION */", members);
+        string source = Host.Replace("/* PRODUCTION */", members) + statSource.DescendantNodes().OfType<ClassDeclarationSyntax>()
+            .Single(c => c.Identifier.ValueText == "PlayerStatLayoutObserver").ToFullString();
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
             .Select(path => MetadataReference.CreateFromFile(path));
         var compilation = CSharpCompilation.Create("ClosingLayoutRegression", new[] { CSharpSyntaxTree.ParseText(source) }, references,
@@ -56,8 +66,10 @@ public static class InventorySlotsPlugin
     /* PRODUCTION */
     private static bool IsPathOfValheimanAnvilActive(InventoryGui gui) => false;
     internal static void ClearPathOfValheimanAnvilUi(InventoryGui gui) { }
+    internal static void ClearSuppressedCraftingScrollbars(InventoryGui gui) { }
     internal static void ClearPathOfValheimanCraftingUi(InventoryGui gui) { }
     internal static void ClearPathOfValheimanCharacterUi() { }
+    internal static void ForgetCharacterCraftingRefresh(InventoryGui gui) { }
     internal static void SuspendPathOfValheimanCharacterUi() { }
     internal static void ClearPathOfValheimanStoragePanels() { }
     internal static void ClearEquipmentPanelLayout() { }
@@ -89,6 +101,7 @@ public static class InventorySlotsPlugin
     }
     public static void Check()
     {
+        CheckStationaryStats();
         var gui = Fresh();
         gui.m_animator.Visible = false; // Native Hide has already stopped crafting/input.
         OnInventoryGuiHide();
@@ -212,7 +225,47 @@ public static class InventorySlotsPlugin
         Console.WriteLine($"Closing layout lifecycle: {Checks} checks passed.");
     }
     private static bool IsInventoryPanelClosing(InventoryGui? gui) => gui != null && !gui.m_animator.Visible;
-    private static void RestorePlayerStatPanels() => StatRestores++;
+    private static RectTransform EnsurePlayerStatPanelHost(RectTransform panel) => panel;
+    private static void CheckStationaryStats()
+    {
+        var gui = Fresh();
+        gui.m_animator.Visible = true;
+        var host = new RectTransform();
+        void Update() => UpdatePlayerStatPanels(host, 2, 70);
+        void Notify(Transform source, string message) =>
+            typeof(PlayerStatLayoutObserver).GetMethod(message, System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic)!.Invoke(source.gameObject.Observer, null);
+        Update();
+        Update();
+        Expect(StatLayouts == 1, "A stationary layout enters discovery only once");
+        var badge = new RectTransform();
+        WatchPlayerStatLayout(badge, host);
+        foreach (string message in new[] { "OnEnable", "OnDisable", "OnTransformParentChanged", "OnRectTransformDimensionsChange" })
+        {
+            int before = StatLayouts;
+            Notify(badge, message);
+            Update();
+            Update();
+            Expect(StatLayouts == before + 1, message + " triggers a single relayout");
+        }
+        Notify(gui.m_player, "OnTransformChildrenChanged");
+        Update();
+        Expect(StatLayouts == 6, "A new compatible panel under the player is discovered");
+        gui.m_weight = new();
+        Update();
+        UpdatePlayerStatPanels(host, 3, 70);
+        UpdatePlayerStatPanels(host, 3, 80);
+        Expect(StatLayouts == 9, "Replacing a text component or changing grid geometry updates layout");
+        var previous = host;
+        host = new();
+        Update();
+        Notify(previous, "OnDisable");
+        Update();
+        Expect(StatLayouts == 10, "Events from a previous UI host do not invalidate the replacement");
+        RestorePlayerStatPanels();
+        Update();
+        Expect(StatLayouts == 11, "Restoring the native layout requests a fresh layout on reopen");
+    }
     private static void HideCraftingPanelRedesign() => CraftRestores++;
     private static void ClearCraftingQueue() => QueueClears++;
     private static void HideCraftingPinnedTooltips() => PinHides++;
@@ -238,7 +291,9 @@ public sealed class InventoryGui
     public static bool Visible = true;
     public static bool IsVisible() => Visible;
     public RectTransform? m_inventoryRoot = new();
-    public object? m_armor = new(), m_weight = new();
+    public TMP_Text? m_armor = new(), m_weight = new();
+    public RectTransform m_player = new();
+    public Transform m_infoPanel = new();
     public Animator m_animator = new();
 }
 public sealed class Animator
@@ -246,16 +301,31 @@ public sealed class Animator
     public bool Visible = true;
     public bool GetBool(string key) => key == "visible" ? Visible : throw new Exception("Unexpected animation parameter");
 }
-public sealed class RectTransform
+public sealed class TMP_Text { }
+public class MonoBehaviour { }
+public sealed class RectTransform : Transform { }
+public class Transform
 {
     public GameObject gameObject = new();
     public T? GetComponent<T>() where T : class => gameObject.Group as T;
+    internal bool TryGetComponent(out PlayerStatLayoutObserver observer)
+    {
+        observer = gameObject.Observer!;
+        return observer != null;
+    }
 }
 public sealed class GameObject
 {
     public bool activeInHierarchy = true;
     public CanvasGroup? Group;
-    public T AddComponent<T>() where T : new() { var value = new T(); Group = value as CanvasGroup; return value; }
+    internal PlayerStatLayoutObserver? Observer;
+    public T AddComponent<T>() where T : new()
+    {
+        var value = new T();
+        if (value is CanvasGroup group) Group = group;
+        if (value is PlayerStatLayoutObserver observer) Observer = observer;
+        return value;
+    }
 }
 public sealed class CanvasGroup { public bool blocksRaycasts = true; }
 public sealed class InputField

@@ -7,205 +7,47 @@ namespace InventorySlots;
 
 public sealed partial class InventorySlotsPlugin
 {
-    private static readonly List<CookingStation> StationTokenCookingStations = new();
-    private static readonly List<Fermenter> StationTokenFermenters = new();
-
     private static void RebuildStationInputTokens(bool force = false)
     {
-        ObjectDB? objectDb = ObjectDB.instance;
-        int objectDbItemCount = !IsUnityNull(objectDb) && objectDb!.m_items != null ? objectDb.m_items.Count : -1;
-        int recipeCount = !IsUnityNull(objectDb) && objectDb!.m_recipes != null ? objectDb.m_recipes.Count : -1;
-        int prefabCount = !IsUnityNull(ZNetScene.instance) && ZNetScene.instance.m_prefabs != null ? ZNetScene.instance.m_prefabs.Count : -1;
+        ObjectDB? db = ObjectDB.instance;
+        ZNetScene? scene = ZNetScene.instance;
+        int itemCount = db != null ? db.m_items?.Count ?? -1 : -1;
+        int recipeCount = db != null ? db.m_recipes?.Count ?? -1 : -1;
+        int prefabCount = scene != null ? scene.m_prefabs?.Count ?? -1 : -1;
+        int sceneId = scene != null ? scene.GetInstanceID() : 0;
+        if (force) RefreshFoodItems(force: true);
+        if (!force && InventoryDefinitions.StationInputTokensInitialized &&
+            InventoryDefinitions.CachedStationInputObjectDbItemCount == itemCount &&
+            InventoryDefinitions.CachedStationInputRecipeCount == recipeCount &&
+            InventoryDefinitions.CachedStationInputPrefabCount == prefabCount &&
+            InventoryDefinitions.CachedStationInputSceneId == sceneId) return;
 
-        if (IsUnityNull(ZNetScene.instance) || ZNetScene.instance.m_prefabs == null)
+        var inputs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var outputs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (scene != null && scene.m_prefabs != null)
         {
-            bool tokensCleared = CookingStationInputTokens.Count > 0 ||
-                                 CraftingRecipeFoodInputTokens.Count > 0 ||
-                                 CookingStationFoodInputTokens.Count > 0 ||
-                                 FermenterInputTokens.Count > 0 ||
-                                 FermenterOutputTokens.Count > 0 ||
-                                 FermenterFoodInputTokens.Count > 0;
-            StationTokenCookingStations.Clear();
-            StationTokenFermenters.Clear();
-            CookingStationInputTokens.Clear();
-            CraftingRecipeFoodInputTokens.Clear();
-            CookingStationFoodInputTokens.Clear();
-            FermenterInputTokens.Clear();
-            FermenterOutputTokens.Clear();
-            FermenterFoodInputTokens.Clear();
-            InventoryDefinitions.StationInputTokensInitialized = false;
-            InventoryDefinitions.CachedStationInputObjectDbItemCount = objectDbItemCount;
-            InventoryDefinitions.CachedStationInputPrefabCount = prefabCount;
-            InventoryDefinitions.CachedStationInputRecipeCount = recipeCount;
-            if (tokensCleared)
+            foreach (var prefab in scene.m_prefabs)
             {
-                ClearCraftingRecipeCaches();
+                if (prefab == null) continue;
+                foreach (var station in prefab.GetComponentsInChildren<Fermenter>(includeInactive: true))
+                    AddFermenterConversionTokens(station, inputs, outputs);
             }
-
-            return;
         }
 
-        bool stationSourceChanged = force ||
-                                    !InventoryDefinitions.StationInputTokensInitialized ||
-                                    InventoryDefinitions.CachedStationInputObjectDbItemCount != objectDbItemCount ||
-                                    InventoryDefinitions.CachedStationInputPrefabCount != prefabCount ||
-                                    InventoryDefinitions.CachedStationInputRecipeCount != recipeCount;
-        if (!stationSourceChanged)
-        {
-            return;
-        }
-
-        RebuildStationComponentCache();
-
-        HashSet<string> cookingStationInputTokens = new(StringComparer.OrdinalIgnoreCase);
-        HashSet<string> craftingRecipeFoodInputTokens = new(StringComparer.OrdinalIgnoreCase);
-        HashSet<string> cookingStationFoodInputTokens = new(StringComparer.OrdinalIgnoreCase);
-        HashSet<string> fermenterInputTokens = new(StringComparer.OrdinalIgnoreCase);
-        HashSet<string> fermenterOutputTokens = new(StringComparer.OrdinalIgnoreCase);
-        HashSet<string> fermenterFoodInputTokens = new(StringComparer.OrdinalIgnoreCase);
-        CollectStationConversionTokens(
-            cookingStationInputTokens,
-            craftingRecipeFoodInputTokens,
-            cookingStationFoodInputTokens,
-            fermenterInputTokens,
-            fermenterOutputTokens,
-            fermenterFoodInputTokens);
-
-        bool tokensChanged = !CookingStationInputTokens.SetEquals(cookingStationInputTokens) ||
-                             !CraftingRecipeFoodInputTokens.SetEquals(craftingRecipeFoodInputTokens) ||
-                             !CookingStationFoodInputTokens.SetEquals(cookingStationFoodInputTokens) ||
-                             !FermenterInputTokens.SetEquals(fermenterInputTokens) ||
-                             !FermenterOutputTokens.SetEquals(fermenterOutputTokens) ||
-                             !FermenterFoodInputTokens.SetEquals(fermenterFoodInputTokens);
-
-        InventoryDefinitions.CachedStationInputObjectDbItemCount = objectDbItemCount;
-        InventoryDefinitions.CachedStationInputPrefabCount = prefabCount;
-        InventoryDefinitions.CachedStationInputRecipeCount = recipeCount;
         InventoryDefinitions.StationInputTokensInitialized = true;
-        if (!tokensChanged)
-        {
-            return;
-        }
-
-        CookingStationInputTokens.Clear();
-        CookingStationInputTokens.UnionWith(cookingStationInputTokens);
-        CraftingRecipeFoodInputTokens.Clear();
-        CraftingRecipeFoodInputTokens.UnionWith(craftingRecipeFoodInputTokens);
-        CookingStationFoodInputTokens.Clear();
-        CookingStationFoodInputTokens.UnionWith(cookingStationFoodInputTokens);
+        InventoryDefinitions.CachedStationInputObjectDbItemCount = itemCount;
+        InventoryDefinitions.CachedStationInputRecipeCount = recipeCount;
+        InventoryDefinitions.CachedStationInputPrefabCount = prefabCount;
+        InventoryDefinitions.CachedStationInputSceneId = sceneId;
+        if (FermenterInputTokens.SetEquals(inputs) && FermenterOutputTokens.SetEquals(outputs)) return;
         FermenterInputTokens.Clear();
-        FermenterInputTokens.UnionWith(fermenterInputTokens);
+        FermenterInputTokens.UnionWith(inputs);
         FermenterOutputTokens.Clear();
-        FermenterOutputTokens.UnionWith(fermenterOutputTokens);
-        FermenterFoodInputTokens.Clear();
-        FermenterFoodInputTokens.UnionWith(fermenterFoodInputTokens);
+        FermenterOutputTokens.UnionWith(outputs);
         ClearCraftingRecipeCaches();
     }
 
-    private static void RebuildStationComponentCache()
-    {
-        StationTokenCookingStations.Clear();
-        StationTokenFermenters.Clear();
-        if (IsUnityNull(ZNetScene.instance) || ZNetScene.instance.m_prefabs == null)
-        {
-            return;
-        }
-
-        foreach (GameObject prefab in ZNetScene.instance.m_prefabs)
-        {
-            if (IsUnityNull(prefab))
-            {
-                continue;
-            }
-
-            foreach (CookingStation station in prefab.GetComponentsInChildren<CookingStation>(includeInactive: true))
-            {
-                if (!IsUnityNull(station))
-                {
-                    StationTokenCookingStations.Add(station);
-                }
-            }
-
-            foreach (Fermenter station in prefab.GetComponentsInChildren<Fermenter>(includeInactive: true))
-            {
-                if (!IsUnityNull(station))
-                {
-                    StationTokenFermenters.Add(station);
-                }
-            }
-        }
-    }
-
-    private static void CollectStationConversionTokens(
-        HashSet<string> cookingStationInputTokens,
-        HashSet<string> craftingRecipeFoodInputTokens,
-        HashSet<string> cookingStationFoodInputTokens,
-        HashSet<string> fermenterInputTokens,
-        HashSet<string> fermenterOutputTokens,
-        HashSet<string> fermenterFoodInputTokens)
-    {
-        CollectCraftingRecipeFoodInputTokens(craftingRecipeFoodInputTokens);
-
-        for (int i = StationTokenCookingStations.Count - 1; i >= 0; i--)
-        {
-            CookingStation station = StationTokenCookingStations[i];
-            if (IsUnityNull(station))
-            {
-                StationTokenCookingStations.RemoveAt(i);
-                continue;
-            }
-
-            AddStationConversionItemsWithFoodInputs(
-                station,
-                cookingStationInputTokens,
-                null,
-                cookingStationFoodInputTokens);
-        }
-
-        for (int i = StationTokenFermenters.Count - 1; i >= 0; i--)
-        {
-            Fermenter station = StationTokenFermenters[i];
-            if (IsUnityNull(station))
-            {
-                StationTokenFermenters.RemoveAt(i);
-                continue;
-            }
-
-            AddStationConversionItemsWithFoodInputs(
-                station,
-                fermenterInputTokens,
-                fermenterOutputTokens,
-                fermenterFoodInputTokens);
-        }
-    }
-
-    private static void CollectCraftingRecipeFoodInputTokens(HashSet<string> foodInputTokens)
-    {
-        ObjectDB? objectDb = ObjectDB.instance;
-        if (IsUnityNull(objectDb) || objectDb!.m_recipes == null)
-        {
-            return;
-        }
-
-        foreach (Recipe recipe in objectDb.m_recipes)
-        {
-            if (recipe == null || recipe.m_resources == null || !IsFoodStatOutput(recipe.m_item))
-            {
-                continue;
-            }
-
-            foreach (Piece.Requirement requirement in recipe.m_resources)
-            {
-                AddItemIdentityTokens(foodInputTokens, requirement.m_resItem);
-            }
-        }
-    }
-
-    private static void AddStationConversionItemsWithFoodInputs(
-        Component? station,
-        HashSet<string>? inputTokens,
-        HashSet<string>? outputTokens,
-        HashSet<string>? foodInputTokens)
+    private static void AddFermenterConversionTokens(Fermenter? station, HashSet<string> inputTokens, HashSet<string> outputTokens)
     {
         if (IsUnityNull(station))
         {
@@ -241,10 +83,6 @@ public sealed partial class InventorySlotsPlugin
                 ItemDrop? output = GetStationConversionItemDrop(conversion, "m_to", "to", "m_output", "output", "m_result", "result");
                 AddItemIdentityTokens(inputTokens, input);
                 AddItemIdentityTokens(outputTokens, output);
-                if (foodInputTokens != null && IsFoodStatOutput(output))
-                {
-                    AddItemIdentityTokens(foodInputTokens, input);
-                }
             }
             catch
             {
@@ -267,13 +105,6 @@ public sealed partial class InventorySlotsPlugin
         }
 
         return TryGetItemDrop(itemField.GetValue(conversion));
-    }
-
-    private static bool IsFoodStatOutput(ItemDrop? itemDrop)
-    {
-        ItemDrop.ItemData? item = itemDrop?.m_itemData;
-        return item?.m_shared != null &&
-               (GetFoodHealth(item) > 0f || GetFoodStamina(item) > 0f || GetFoodEitr(item) > 0f);
     }
 
     private static FieldInfo? GetConversionField(Type type, params string[] names)

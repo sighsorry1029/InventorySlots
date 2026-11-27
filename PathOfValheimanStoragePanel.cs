@@ -124,6 +124,7 @@ public sealed partial class InventorySlotsPlugin
 
     internal static void ClearPathOfValheimanStoragePanels()
     {
+        _standaloneQuickCount = -1;
         PovVisibleActions.Clear();
         PovVisibleRings.Clear();
         SmallEquipmentPanelSlots.RemoveAll(IsPathOfValheimanRingSlot);

@@ -31,8 +31,10 @@ internal static class ChecksRunner
     private static extern void mono_add_internal_call(string name, IntPtr function);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int HashCallback(IntPtr value);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int IntCallback();
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate float TimeCallback();
     private static readonly HashCallback Hash = _ => 0;
     private static readonly IntCallback Offset = () => 0;
+    private static readonly TimeCallback Time = () => 0f;
     private static void Observer() { }
     private static bool Skip() => false;
     internal static int Run(string[] args)
@@ -49,6 +51,8 @@ internal static class ChecksRunner
         threading.GetField("<Instance>k__BackingField", Static)!.SetValue(null, queue);
         mono_add_internal_call("UnityEngine.Animator::StringToHash_Injected", Marshal.GetFunctionPointerForDelegate(Hash));
         mono_add_internal_call("UnityEngine.Object::GetOffsetOfInstanceIDInCPlusPlusObject", Marshal.GetFunctionPointerForDelegate(Offset));
+        mono_add_internal_call("UnityEngine.Time::get_time", Marshal.GetFunctionPointerForDelegate(Time));
+        mono_add_internal_call("UnityEngine.Time::get_unscaledTime", Marshal.GetFunctionPointerForDelegate(Time));
         var mod = Assembly.LoadFrom(args[0]);
         var game = Assembly.LoadFrom(Path.Combine(args[1], "assembly_valheim.dll"));
         Type gui = game.GetType("InventoryGui", true)!;
@@ -58,10 +62,13 @@ internal static class ChecksRunner
         {
             // Relevant hooks and their direct UI/pairing helpers, not whole DLL hashes.
             var specs = new Dictionary<string, string[]> {
+                ["CraftFrom.CraftingDisplay+PanelScope"] = new[] { "Prefix", "Finalizer" },
+                ["CraftFrom.CraftingDisplay+UpgradeListEntry"] = new[] { "Prefix" },
+                ["CraftFrom.RecipePlanner"] = new[] { "Preview" },
                 ["PassiveTree.Loot.ItemAscension+UpgradeRow"] = new[] { "Prefix" },
                 ["PassiveTree.Loot.ItemAscension+UpgradeList"] = new[] { "Prefix" },
                 ["PassiveTree.Loot.ItemAscension+UpgradeListClean"] = new[] { "Postfix" },
-                ["PassiveTree.Loot.ItemAscension"] = new[] { "Pairs", "UpgradeRecipe", "IsUpgradeClone" },
+                ["PassiveTree.Loot.ItemAscension"] = new[] { "Pairs", "UpgradeRecipe", "IsUpgradeClone", "RefNow" },
                 ["PassiveTree.CraftSalvage+Gui_List"] = new[] { "Prefix" },
                 ["PassiveTree.CraftSmith+Gui_List"] = new[] { "Prefix" },
                 ["PassiveTree.UI.CraftCategories+Gui_List"] = new[] { "Postfix" },
@@ -81,7 +88,9 @@ internal static class ChecksRunner
                     var type = assembly.GetType(spec.Key); if (type == null) continue;
                     foreach (string name in spec.Value)
                     {
-                        var method = type.GetMethod(name, Static) ?? throw new Exception(spec.Key + "::" + name);
+                        var method = type.GetMethod(name, Static);
+                        if (method == null && name == "RefNow") continue;
+                        if (method == null) throw new Exception(spec.Key + "::" + name);
                         string value = (string)shape.Invoke(null, new object[] { method, PatchProcessor.GetOriginalInstructions(method) })!;
                         Console.WriteLine("[\"" + spec.Key + "::" + name + "\"] = \"" + value + "\", // " + method);
                     }
@@ -134,9 +143,132 @@ internal static class ChecksRunner
         }
         Check(gui.GetField("m_availableRecipes", BindingFlags.NonPublic | BindingFlags.Instance)!.IsPrivate,
             "original private recipe list retained; reuse never directly accesses it");
-        if (args.Length > 4) CheckHooks(mod, gui, args.Skip(4).Select(Assembly.LoadFrom).ToArray(), Check);
+        if (args[3] == "pov-open") CheckPovOpen(plugin, gui, Assembly.LoadFrom(args[4]), args.Length > 5 ? Assembly.LoadFrom(args[5]) : null, Check);
+        else if (args[3] == "craftfrom") CheckCraftFrom(mod, gui, Assembly.LoadFrom(args[4]), Check);
+        else if (args.Length > 4) CheckHooks(mod, gui, args.Skip(4).Select(Assembly.LoadFrom).ToArray(), Check);
         Console.WriteLine(checks + " original-IL / game-Mono patch compilation checks passed. No Unity rendering or game session executed.");
         return 0;
+    }
+
+    private static void CheckPovOpen(Type plugin, Type gui, Assembly pov, Assembly? craftFrom, Action<bool, string> check)
+    {
+        var rows = plugin.GetNestedType("PovHiddenCraftingRows", BindingFlags.NonPublic)!;
+        var setup = plugin.GetNestedType("CharacterCraftingSetup", BindingFlags.NonPublic)!;
+        var show = AccessTools.DeclaredMethod(gui, "Show");
+        var panel = AccessTools.DeclaredMethod(gui, "UpdateCraftingPanel");
+        var mod = new Harmony("sighsorry.InventorySlots.pov.hidden-crafting-rows");
+        var anvil = new Harmony("sighsorry.InventorySlots.pov.runic-anvil-ui");
+        var external = new Harmony("treextr.pathofvalheiman");
+        var chestCrafting = new Harmony("sighsorry.CraftFrom");
+        bool Eligible() => (bool)setup.GetMethod("CanDelayHooks", Static)!.Invoke(null, null)!;
+        object? Call(string name, params object?[] args) => rows.GetMethod(name, Static)!.Invoke(null, args);
+        try
+        {
+            if (craftFrom != null) chestCrafting.CreateClassProcessor(craftFrom.GetType("CraftFrom.CraftingDisplay+Selection", true)!).Patch();
+            Call("Install", pov, mod);
+            check(!Eligible(), "missing PoV hooks keep native setup eager");
+            anvil.Patch(show, prefix: new HarmonyMethod(plugin, "BeginPathOfValheimanAnvilShow"),
+                finalizer: new HarmonyMethod(plugin, "EndPathOfValheimanAnvilShow"));
+            foreach (string name in new[] { "ChestRadiusButton+Show_Button", "UI.LootFilterWindow+InventoryGui_Show",
+                "CraftItems+Gui_Panel", "CraftSmith+Gui_Panel", "CraftSalvage+Gui_Panel" })
+                external.CreateClassProcessor(pov.GetType("PassiveTree." + name, true)!).Patch();
+            check(Eligible(), "installed PoV Show and Panel hooks retain native initialization on a warm open");
+            external.Patch(panel, postfix: new HarmonyMethod(typeof(ChecksRunner), nameof(Observer)));
+            check(!Eligible(), "an additional observer under the same PoV owner requires eager setup");
+            external.Unpatch(panel, typeof(ChecksRunner).GetMethod(nameof(Observer), Static)!);
+            check(Eligible(), "restoring the reviewed arrangement enables the optimization again");
+            foreach (string name in new[] { "SetRecipe", "GetSelectedRecipeIndex" })
+            {
+                var select = AccessTools.DeclaredMethod(gui, name);
+                var observer = new HarmonyMethod(typeof(ChecksRunner), nameof(Observer));
+                chestCrafting.Patch(select, postfix: observer);
+                check(!Eligible(), "a late unverified " + name + " observer requires an up-to-date selection");
+                chestCrafting.Unpatch(select, observer.method);
+                check(Eligible(), "removing the extra " + name + " observer restores the reviewed route");
+            }
+
+            var body = PatchProcessor.GetCurrentInstructions(panel).ToList();
+            int gate = body.FindIndex(i => i.Calls(rows.GetMethod("DeferRows", Static)));
+            check(gate > 0 && body[gate - 2].Calls(AccessTools.DeclaredMethod(gui.Assembly.GetType("Player"), "GetAvailableRecipes")) &&
+                body[gate + 1].opcode == OpCodes.Brtrue && body[gate + 1].operand is Label end &&
+                body.Last().opcode == OpCodes.Ret && body.Last().labels.Contains(end) &&
+                body[gate + 5].Calls(AccessTools.DeclaredMethod(gui, "UpdateRecipeList")),
+                "the branch keeps native recipe discovery and bypasses only row population and native selection");
+
+            object inventory = FormatterServices.GetUninitializedObject(gui);
+            var viewField = plugin.GetField("_povCharacterView", Static)!;
+            var pending = plugin.GetField("_pendingCraftingRefresh", Static)!;
+            var view = FormatterServices.GetUninitializedObject(viewField.FieldType);
+            viewField.SetValue(null, view);
+            Call("Request", inventory);
+            object?[] outer = { inventory, null }, nested = { inventory, null };
+            Call("Prefix", outer);
+            Call("Prefix", nested);
+            check(!(bool)Call("DeferRows", inventory)!, "a nested regular panel refresh stays eager");
+            Call("Finalizer", nested[1]);
+            check((bool)Call("DeferRows", inventory)! && ReferenceEquals(pending.GetValue(null), view) &&
+                (bool)plugin.GetMethod("SkippedHiddenCraftingRows", Static)!.Invoke(null, new[] { inventory })!,
+                "the requested outer refresh preserves the exact pending page and skips its hidden redesign");
+            Call("Finalizer", outer[1]);
+            check(!(bool)Call("DeferRows", inventory)! &&
+                !(bool)plugin.GetMethod("SkippedHiddenCraftingRows", Static)!.Invoke(null, new[] { inventory })!,
+                "returning to Crafting uses the full native path and redraws the visible panel");
+            var changed = PatchProcessor.GetOriginalInstructions(panel);
+            changed.InsertRange(0, new[] { new CodeInstruction(OpCodes.Ldc_I4_0), new CodeInstruction(OpCodes.Pop) });
+            var labels = new DynamicMethod("PovRows", typeof(void), Type.EmptyTypes).GetILGenerator();
+            check(((IEnumerable<CodeInstruction>)Call("Transpiler", changed, labels)!).SequenceEqual(changed),
+                "an unrecognized native panel body is returned intact");
+            viewField.SetValue(null, null);
+            pending.SetValue(null, null);
+        }
+        finally { Call("Clear"); mod.UnpatchSelf(); external.UnpatchSelf(); anvil.UnpatchSelf(); chestCrafting.UnpatchSelf(); }
+    }
+
+    private static void CheckCraftFrom(Assembly mod, Type gui, Assembly craftFrom, Action<bool, string> check)
+    {
+        var permit = mod.GetType("InventorySlots.CraftingRecipeRowReuseHooks", true)!.GetMethod("Permit", Static)!;
+        bool Permit() => (bool)permit.Invoke(null, null)!;
+        var scope = craftFrom.GetType("CraftFrom.CraftingDisplay+PanelScope", true)!;
+        var entry = craftFrom.GetType("CraftFrom.CraftingDisplay+UpgradeListEntry", true)!;
+        var list = AccessTools.DeclaredMethod(gui, "UpdateRecipeList");
+        var h = new Harmony("sighsorry.CraftFrom");
+        var extra = new Harmony("smoke.foreign-row-hook");
+        try
+        {
+            h.CreateClassProcessor(scope).Patch();
+            check(!Permit(), "CraftFrom list scope with missing row hook falls back");
+            h.CreateClassProcessor(entry).Patch();
+            check(Permit(), "installed CraftFrom row and list scope work together");
+            var panelPrefix = scope.GetMethod("Prefix", Static)!;
+            extra.Patch(panelPrefix, transpiler: new HarmonyMethod(typeof(ChecksRunner), nameof(NoOp)));
+            check(Permit(), "unchanged active CraftFrom prefix matches its installed original");
+            extra.Patch(panelPrefix, transpiler: new HarmonyMethod(typeof(ChecksRunner), nameof(ChangedBody)));
+            check(!Permit(), "modified active CraftFrom panel prefix falls back");
+            extra.UnpatchSelf();
+            check(Permit(), "restored CraftFrom panel prefix is accepted");
+            foreach (string name in new[] { "Finalizer", "Prefix" })
+            {
+                var method = scope.GetMethod(name, Static)!;
+                h.Unpatch(list, method);
+                check(!Permit(), "incomplete CraftFrom list scope falls back without " + name);
+                var patch = new HarmonyMethod(method);
+                if (name == "Prefix") h.Patch(list, prefix: patch);
+                else h.Patch(list, finalizer: patch);
+                check(Permit(), "complete scope accepted after restoring " + name);
+            }
+            var observer = new HarmonyMethod(typeof(ChecksRunner), nameof(Observer));
+            var preview = craftFrom.GetType("CraftFrom.RecipePlanner", true)!.GetMethod("Preview", Static)!;
+            extra.Patch(preview, prefix: observer);
+            check(!Permit(), "modified CraftFrom row helper falls back");
+            extra.UnpatchSelf();
+            check(Permit(), "restored CraftFrom row helper accepted");
+            var row = AccessTools.DeclaredMethod(gui, "AddRecipeToList");
+            h.Patch(row, postfix: observer);
+            check(!Permit(), "unknown decorator with the CraftFrom owner still falls back");
+            h.Unpatch(row, observer.method);
+            check(Permit(), "removing only the unknown decorator restores reuse");
+        }
+        finally { extra.UnpatchSelf(); h.UnpatchSelf(); }
     }
 
     private static void CheckHooks(Assembly mod, Type gui, Assembly[] assemblies, Action<bool, string> check)
@@ -176,6 +308,18 @@ internal static class ChecksRunner
             own.UnpatchSelf(); InstallOwn();
             check(Permit(), "own replacements compile before and after optional hook registration");
             CheckEffectiveHooks(mod, gui, assemblies, installed[0], own, InstallOwn, Permit, check);
+            var craftFrom = assemblies.FirstOrDefault(a => a.GetType("CraftFrom.CraftingDisplay+PanelScope") != null);
+            if (craftFrom != null) CheckCraftFrom(mod, gui, craftFrom, check);
+            var ascension = assemblies.Select(a => a.GetType("PassiveTree.Loot.ItemAscension")).First(t => t != null)!;
+            if (ascension.GetMethod("RefNow", Static) is MethodInfo refNow)
+            {
+                extra.Patch(refNow, transpiler: new HarmonyMethod(typeof(ChecksRunner), nameof(NoOp)));
+                check(Permit(), "body-preserving PoV reference selection remains eligible");
+                extra.Patch(refNow, transpiler: new HarmonyMethod(typeof(ChecksRunner), nameof(ChangedBody)));
+                check(!Permit(), "changed active PoV reference selection disables reuse");
+                extra.UnpatchSelf();
+                check(Permit(), "restoring PoV reference selection restores reuse");
+            }
             var original = AccessTools.Method(gui, "UpdateRecipeList");
             extra.Patch(original, postfix: observer);
             check(!Permit(), "late unknown list decorator disables reuse");

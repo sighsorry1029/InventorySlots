@@ -100,6 +100,7 @@ public sealed partial class InventorySlotsPlugin
         }
 
         ItemNameTokens.Clear();
+        CraftingRecipes.ResetSortKeys();
         InventoryDefinitions.YamlMatchTokens.Clear();
         InventoryDefinitions.CachedObjectDbItemCount = objectDb.m_items.Count;
 
@@ -175,7 +176,7 @@ public sealed partial class InventorySlotsPlugin
 
         if (token.SectionId != null)
         {
-            return ItemMatchesBuiltInPredefinedGroup(item, token.SectionId);
+            return ItemMatchesTopLevelGroup(item, token.SectionId);
         }
 
         return ItemMatchesPreparedGroup(item, ref identity, token.GroupId);
@@ -183,8 +184,19 @@ public sealed partial class InventorySlotsPlugin
 
     private static bool ItemMatchesTopLevelGroup(ItemData item, string groupId)
     {
-        string normalizedGroupId = NormalizeGroupId(groupId);
-        return !string.IsNullOrWhiteSpace(normalizedGroupId) && ItemMatchesBuiltInPredefinedGroup(item, normalizedGroupId);
+        if (item?.m_shared == null) return false;
+        if (groupId == "food")
+            return GetItemClassification(item).FoodSection ??= MatchFoodSection(item);
+        if (groupId == "meadbase")
+            return ItemMatchesPredefinedGroup(item, groupId);
+        return ItemMatchesBuiltInPredefinedGroup(item, groupId);
+    }
+
+    private static string? GetMatchingSectionPrefab(ItemData item, string sectionId)
+    {
+        if (!InventoryDefinitions.SectionPrefabNames.TryGetValue(sectionId, out var names)) return null;
+        string prefab = GetItemPrefabName(item);
+        return names.Contains(prefab) ? prefab : null;
     }
 
     private static bool ItemMatchesPredefinedGroup(ItemData? item, string groupId)
@@ -196,15 +208,7 @@ public sealed partial class InventorySlotsPlugin
 
         string id = NormalizeGroupId(groupId);
         if (string.IsNullOrWhiteSpace(id)) return false;
-        // A custom definition (including an empty one) overrides the built-in.
-        // Built-in predicates do not need a cleaned YAML item identity.
-        if (!PredefinedGroupDefinitions.ContainsKey(id))
-        {
-            return BuiltInGroupMatchers.ContainsKey(id) && ItemMatchesBuiltInPredefinedGroup(item, id);
-        }
-
-        YamlItemIdentity identity = new(item);
-        return ItemMatchesPreparedGroup(item, ref identity, id);
+        return MatchesListedGroupMembers(item, id) || ItemMatchesBuiltInPredefinedGroup(item, id);
     }
 
     private static bool ItemMatchesPreparedGroup(ItemData item, ref YamlItemIdentity identity, string id)
@@ -214,17 +218,22 @@ public sealed partial class InventorySlotsPlugin
             return false;
         }
 
-        if (PredefinedGroupDefinitions.TryGetValue(id, out List<string> items))
-        {
-            // Group members are exact identities, not recursive group references.
-            foreach (string token in items)
-            {
-                if (!string.IsNullOrWhiteSpace(token) && identity.Matches(GetYamlMatchToken(token))) return true;
-            }
-            return false;
-        }
+        return (PredefinedGroupDefinitions.TryGetValue(id, out var members) && MatchesListedMembers(ref identity, members)) ||
+               ItemMatchesBuiltInPredefinedGroup(item, id);
+    }
 
-        return BuiltInGroupMatchers.ContainsKey(id) && ItemMatchesBuiltInPredefinedGroup(item, id);
+    private static bool MatchesListedGroupMembers(ItemData item, string groupId)
+    {
+        if (!PredefinedGroupDefinitions.TryGetValue(groupId, out var members) || members.Count == 0) return false;
+        YamlItemIdentity identity = new(item);
+        return MatchesListedMembers(ref identity, members);
+    }
+
+    private static bool MatchesListedMembers(ref YamlItemIdentity identity, List<string> members)
+    {
+        foreach (string token in members)
+            if (identity.Matches(GetYamlMatchToken(token))) return true;
+        return false;
     }
 
     private static bool ItemMatchesExactPrefabOrName(ItemData item, string token)

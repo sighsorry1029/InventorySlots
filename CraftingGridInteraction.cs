@@ -7,6 +7,15 @@ using UnityEngine.UI;
 
 namespace InventorySlots;
 
+internal sealed class GridZoomHintState : MonoBehaviour
+{
+    internal string? Modifier;
+    internal int Language;
+    internal TMP_Text? Label;
+    internal Image? Wheel;
+    internal TMP_FontAsset? Font;
+}
+
 public sealed partial class InventorySlotsPlugin
 {
     private const float CraftingGridNameHeight = 16f;
@@ -178,17 +187,14 @@ public sealed partial class InventorySlotsPlugin
         RectTransform? hint = CraftingUi.RecipeGridZoomHint;
         if (hint != null && hint.gameObject.activeSelf && gui?.m_crafting != null && grid != null)
         {
-            float centerY = -gui.m_crafting.rect.height * .5f + CraftingRecipeGridZoomHintCenterOffsetY;
-            float scrollbarLeft = _craftingRecipeScrollbar != null && _craftingRecipeScrollbar.gameObject.activeSelf
-                ? _craftingRecipeScrollbar.anchoredPosition.x
-                : GetCraftingRecipeScrollbarPosition(gui, grid).x;
-            PositionGridZoomHint(hint, scrollbarLeft, centerY);
+            PositionGridZoomHint(hint, gui.m_crafting, GetCraftingRecipeScrollbarPosition(gui, grid).x);
         }
     }
 
-    private static void PositionGridZoomHint(RectTransform hint, float scrollbarLeft, float centerY)
+    private static void PositionGridZoomHint(RectTransform hint, RectTransform panel, float scrollbarLeft, float pageTop = 0f)
     {
         Vector2 size = hint.sizeDelta;
+        float centerY = -panel.rect.height * .5f + CraftingRecipeGridZoomHintCenterOffsetY - pageTop;
         SetTopLeftRectLayout(hint, new Vector2(scrollbarLeft - CraftingRecipeGridZoomHintScrollbarGap - size.x,
             centerY + size.y * .5f), size);
     }
@@ -209,6 +215,22 @@ public sealed partial class InventorySlotsPlugin
         if (parent == null || string.IsNullOrWhiteSpace(modifierText))
         {
             SetHintActive(hint, false);
+            return;
+        }
+
+        if (hint != null && hint.parent == parent && hint.TryGetComponent(out GridZoomHintState state) &&
+            state.Modifier == modifierText && state.Language == _uiLocalizationVersion &&
+            state.Font == TooltipUi.DefaultFontAsset && state.Label != null && state.Label.transform.parent == hint &&
+            state.Wheel != null && state.Wheel.transform.parent == hint)
+        {
+            if (state.Wheel.sprite == null)
+            {
+                Sprite? sprite = GetMouseWheelHintSprite();
+                if (sprite != null) state.Wheel.sprite = sprite;
+                if (state.Wheel.enabled != (sprite != null)) state.Wheel.enabled = sprite != null;
+            }
+            if (hint.GetSiblingIndex() != parent.childCount - 1) hint.SetAsLastSibling();
+            SetHintActive(hint, true);
             return;
         }
 
@@ -273,6 +295,12 @@ public sealed partial class InventorySlotsPlugin
         image.raycastTarget = false;
         image.color = InventoryWheelHintColor;
 
+        state = hint.GetComponent<GridZoomHintState>() ?? hint.gameObject.AddComponent<GridZoomHintState>();
+        state.Modifier = modifierText;
+        state.Language = _uiLocalizationVersion;
+        state.Label = labelText;
+        state.Wheel = image;
+        state.Font = TooltipUi.DefaultFontAsset;
         SetHintActive(hint, true);
     }
 
@@ -339,13 +367,19 @@ public sealed partial class InventorySlotsPlugin
 
         EnsureCraftingRecipeCells(gui, grid);
 
-        bool showNames = !_craftingListViewActive && ShouldShowCraftingGridItemNames();
+        bool showNames = !_craftingListViewActive;
         CraftingRecipeSortMode sortMode = _craftingRecipeSortMode?.Value ?? CraftingRecipeSortMode.TierThenGroup;
-        bool showDividers = ShowSortDividers;
+        var dividers = _showCraftingSortDividers.Value;
         bool sortByPriority = !adapter.IsRecycleNReclaim && !adapter.IsPathOfValheimanSalvage;
-        bool groupVeiled = showDividers && sortByPriority && ShouldGroupVeiledRecipePreviewsBelowKnownRecipes();
+        bool groupVeiled = dividers != SortDividerMode.Off && sortByPriority && ShouldGroupVeiledRecipePreviewsBelowKnownRecipes();
         ulong boundaryStarts = 0;
         ulong favorites = 0;
+        var foodSource = GetInventoryFoodIconSource(gui);
+        var styleSource = gui.m_variantButton;
+        var styleImage = styleSource != null ? styleSource.image : null;
+        var style = new CraftingRecipeGridCell.StyleAppearance(styleSource, styleImage?.sprite, styleImage?.material,
+            styleImage?.type ?? default, styleImage?.pixelsPerUnitMultiplier ?? 0f, styleImage?.color ?? default,
+            GetVanillaButtonTextColor(styleSource));
         for (int slotIndex = 0; slotIndex < CraftingRecipes.GridCells.Count; slotIndex++)
         {
             CraftingRecipeGridCell cell = CraftingRecipes.GridCells[slotIndex];
@@ -358,11 +392,11 @@ public sealed partial class InventorySlotsPlugin
 
             CraftingRecipeViewEntry entry = CraftingRecipes.View[viewIndex];
             if (entry.IsFavorite) favorites |= 1UL << slotIndex;
-            if (showDividers && slotIndex > 0 && IsCraftingSortBoundary(CraftingRecipes.View[viewIndex - 1], entry,
-                    sortMode, sortByPriority, groupVeiled))
+            if (dividers != SortDividerMode.Off && slotIndex > 0 && IsCraftingSortBoundary(CraftingRecipes.View[viewIndex - 1], entry,
+                    sortMode, sortByPriority, groupVeiled, dividers))
                 boundaryStarts |= 1UL << slotIndex;
             ConfigureCraftingRecipeCell(gui, cell, entry.Pair, entry.OriginalIndex, slotIndex,
-                IsCraftingRecipeTooltipPinned(entry.OriginalIndex), entry.OriginalIndex == selectedIndex, adapter, showNames);
+                IsCraftingRecipeTooltipPinned(entry.OriginalIndex), entry.OriginalIndex == selectedIndex, adapter, showNames, foodSource, style);
         }
 
         int visibleCount = Mathf.Clamp(CraftingRecipes.View.Count - pageStart, 0, CraftingRecipes.GridCells.Count);
@@ -370,17 +404,16 @@ public sealed partial class InventorySlotsPlugin
         float height = GetCraftingRecipeDynamicCellSize(pitch);
         float width = _craftingListViewActive ? CraftingListWidth : height;
         CraftingGrid.SortBoundaries.Draw(grid, dimension, visibleCount, width, height, pitch, boundaryStarts, excludeFavorites: favorites);
-        CraftingGrid.FavoriteOutlines.Draw(grid, dimension, visibleCount, width, height, pitch, favorites,
-            mergeFavorites: MergeFavoriteOutlines);
+        CraftingGrid.FavoriteOutlines.Draw(grid, dimension, visibleCount, width, height, pitch, favorites);
         CraftingController.StoreRecipeGridStamp(stamp);
     }
 
     private static bool IsCraftingSortBoundary(CraftingRecipeViewEntry previous, CraftingRecipeViewEntry current,
-        CraftingRecipeSortMode mode, bool sortByPriority, bool groupVeiled)
+        CraftingRecipeSortMode mode, bool sortByPriority, bool groupVeiled, SortDividerMode dividers)
     {
         if (sortByPriority && (previous.IsFavorite != current.IsFavorite || previous.Pair.CanCraft != current.Pair.CanCraft ||
             (groupVeiled && previous.IsVeiledRecipePreview != current.IsVeiledRecipePreview))) return false;
-        return SortBoundaryGeometry.Different(previous.SortKey, current.SortKey, mode);
+        return SortBoundaryGeometry.Different(previous.SortKey, current.SortKey, mode, dividers);
     }
 
     private static void SetCraftingRecipeCellVisible(CraftingRecipeGridCell cell, bool visible)
@@ -392,21 +425,45 @@ public sealed partial class InventorySlotsPlugin
 
         if (cell.Go != null && !IsUnityNull(cell.Go))
         {
-            cell.Go.SetActive(visible);
+            if (cell.Go.activeSelf != visible) cell.Go.SetActive(visible);
         }
     }
 
     private static void ConfigureCraftingRecipeCell(InventoryGui gui, CraftingRecipeGridCell cell, InventoryGui.RecipeDataPair pair,
-        int index, int slotIndex, bool tooltipPinned, bool craftingSelected, CraftingTabAdapterState adapter, bool showName)
+        int index, int slotIndex, bool tooltipPinned, bool craftingSelected, CraftingTabAdapterState adapter, bool showName,
+        Image? foodSource, CraftingRecipeGridCell.StyleAppearance style)
     {
         if (cell.Go == null || IsUnityNull(cell.Go))
         {
             return;
         }
 
-        cell.Go.SetActive(true);
+        if (!cell.Go.activeSelf) cell.Go.SetActive(true);
         RectTransform rect = cell.Rect;
         int dimension = GetCraftingRecipeGridDimension();
+        bool masked = IsVeiledRecipeMasked(pair);
+        bool actionAvailable = IsCraftingRecipeActionAvailable(pair, index, adapter);
+        Color background = craftingSelected ? CraftingRecipeSelectedBackgroundColor :
+            actionAvailable ? GetCraftingRecipeCraftableBackgroundColor() : CraftingRecipeUnavailableBackgroundColor;
+        string amount = masked ? "" : GetCraftingRecipeCellAmountText(gui, pair);
+        string quality = !masked && pair.ItemData != null ? pair.ItemData.m_quality.ToString() : "";
+        string? caption = showName ? GetCraftingRecipeDisplayName(pair, includeAmount: false, adapter: adapter) : null;
+        string topic = masked ? GetVeiledRecipeUnknownNameText() : GetCraftingRecipeVneiItemToken(pair);
+        string tooltipText = masked ? GetVeiledRecipeUnknownDescriptionText() : GetCraftingRecipeVneiDisplayText(pair, topic);
+        var food = GetCraftingRecipeFoodAppearance(gui, foodSource, pair, masked);
+        bool hasStyle = !masked && pair.ItemData == null && GetCraftingRecipeVariantCount(pair) > 1;
+        CraftingRecipeGridCell.DisplayState? display = null;
+        if (!_craftingListViewActive && adapter.Kind == CraftingTabAdapterKind.Vanilla)
+        {
+            bool hasIcon = pair.Recipe?.m_item != null;
+            display = new CraftingRecipeGridCell.DisplayState(pair.Recipe, pair.ItemData, index, slotIndex, dimension,
+                tooltipPinned, masked, background, hasIcon, hasIcon ? GetCraftingRecipeIcon(pair) : null,
+                amount, quality, caption, topic, tooltipText, food, hasStyle, hasStyle ? style : default,
+                _uiLocalizationVersion, TooltipUi.DefaultFontAsset, TooltipUi.DefaultFontMaterial);
+            if (cell.Display == display) return;
+        }
+        // List and external adapters can rewrite the same pooled cells.
+        cell.Display = null;
         float cellSpace = GetCraftingRecipeDynamicCellSpace();
         float cellSize = GetCraftingRecipeDynamicCellSize(cellSpace);
         int column = slotIndex % dimension;
@@ -420,37 +477,33 @@ public sealed partial class InventorySlotsPlugin
         rect.localRotation = Quaternion.identity;
         ConfigureCraftingRecipeCellOverlays(cell);
 
-        bool actionAvailable = IsCraftingRecipeActionAvailable(pair, index, adapter);
         if (cell.Background != null)
         {
             cell.Background.raycastTarget = true;
-            cell.Background.color = craftingSelected
-                ? CraftingRecipeSelectedBackgroundColor
-                : actionAvailable
-                    ? GetCraftingRecipeCraftableBackgroundColor()
-                    : CraftingRecipeUnavailableBackgroundColor;
+            cell.Background.color = background;
         }
 
         float nameHeight = showName ? CraftingGridNameHeight : 0f;
         ConfigureCraftingRecipeCellIcon(cell.Icon, pair, cellSize, nameHeight);
         if (!_craftingListViewActive) RestoreCraftingRecipeCellIconLayer(cell);
-        ConfigureCraftingRecipeFoodIcon(gui, cell.Food, pair, cellSize);
-        ConfigureCraftingRecipeCellAmountText(cell.Amount, GetCraftingRecipeCellAmountText(gui, pair), cellSize, showName);
-        ConfigureCraftingRecipeCellQualityText(cell.Quality, !IsVeiledRecipeMasked(pair) && pair.ItemData != null ? pair.ItemData.m_quality.ToString() : "", cellSize);
-        ConfigureCraftingRecipeStyleButton(gui, cell, pair, index, cellSize);
+        ConfigureCraftingRecipeFoodIcon(cell.Food, food, cellSize);
+        ConfigureCraftingRecipeCellAmountText(cell.Amount, amount, cellSize, showName);
+        ConfigureCraftingRecipeCellQualityText(cell.Quality, quality, cellSize);
+        ConfigureCraftingRecipeStyleButton(gui, cell, hasStyle, index, cellSize);
         SetCraftingRecipeCellChild(cell.Selected, false);
         SetCraftingRecipeCellChild(cell.Equipped, false);
         SetCraftingRecipeCellChild(cell.Queued, false);
         SetCraftingRecipeCellChild(cell.NoTeleport, false);
         SetCraftingRecipeCellChild(cell.Durability, false);
         SetCraftingRecipePinnedTooltipMarker(cell, tooltipPinned, cellSize, nameHeight);
-        ConfigureCraftingRecipeVneiTooltip(cell.Tooltip, pair);
+        ConfigureCraftingRecipeVneiTooltip(cell.Tooltip, topic, tooltipText);
         if (_craftingListViewActive) ConfigureCraftingListRow(cell, pair, cellSize, actionAvailable);
-        else if (showName) ConfigureCraftingRecipeGridName(cell, pair, adapter);
+        else if (caption != null) ConfigureCraftingRecipeGridName(cell, caption);
         else if (cell.Name != null) cell.Name.gameObject.SetActive(false);
 
         CraftingRecipeGridMarker marker = cell.Marker;
         marker.Index = index;
+        marker.LookupPrefab = masked ? null : CraftingLookupPrefab(pair);
         marker.Tooltip = cell.Tooltip;
         if (!marker.Initialized)
         {
@@ -493,15 +546,11 @@ public sealed partial class InventorySlotsPlugin
         }
 
         cell.Tooltip.enabled = false;
+        cell.Display = display;
     }
 
     private static string GetCraftingRecipeCellAmountText(InventoryGui gui, InventoryGui.RecipeDataPair pair)
     {
-        if (IsVeiledRecipeMasked(pair))
-        {
-            return "";
-        }
-
         string recycleNReclaimAmount = GetRecycleNReclaimRecipeCellAmountText(gui, pair);
         if (IsPathOfValheimanSalvageTab(gui) && pair.ItemData != null)
         {
@@ -625,27 +674,12 @@ public sealed partial class InventorySlotsPlugin
         }
     }
 
-    private static void ConfigureCraftingRecipeVneiTooltip(UITooltip tooltip, InventoryGui.RecipeDataPair pair)
+    private static void ConfigureCraftingRecipeVneiTooltip(UITooltip tooltip, string topic, string text)
     {
-        if (IsVeiledRecipeMasked(pair))
-        {
-            string topic = GetVeiledRecipeUnknownNameText();
-            string text = GetVeiledRecipeUnknownDescriptionText();
-            tooltip.m_topic = topic;
-            tooltip.m_text = text;
-
-            InventorySlotsTooltipDisplayData maskedDisplayData = tooltip.GetComponent<InventorySlotsTooltipDisplayData>() ?? tooltip.gameObject.AddComponent<InventorySlotsTooltipDisplayData>();
-            maskedDisplayData.Configure(topic, text, "");
-            return;
-        }
-
-        string itemToken = GetCraftingRecipeVneiItemToken(pair);
-        string displayText = GetCraftingRecipeVneiDisplayText(pair, itemToken);
-        tooltip.m_topic = itemToken;
-        tooltip.m_text = displayText;
-
+        tooltip.m_topic = topic;
+        tooltip.m_text = text;
         InventorySlotsTooltipDisplayData displayData = tooltip.GetComponent<InventorySlotsTooltipDisplayData>() ?? tooltip.gameObject.AddComponent<InventorySlotsTooltipDisplayData>();
-        displayData.Configure(itemToken, displayText, "");
+        displayData.Configure(topic, text, "");
     }
 
     private static string GetCraftingRecipeVneiItemToken(InventoryGui.RecipeDataPair pair)
@@ -754,39 +788,33 @@ public sealed partial class InventorySlotsPlugin
         if (target < current) icon.SetSiblingIndex(target);
     }
 
-    private static void ConfigureCraftingRecipeFoodIcon(InventoryGui gui, Image? foodIcon, InventoryGui.RecipeDataPair pair, float cellSize)
+    private static CraftingRecipeGridCell.FoodAppearance GetCraftingRecipeFoodAppearance(InventoryGui gui, Image? source,
+        InventoryGui.RecipeDataPair pair, bool masked)
     {
-        if (foodIcon == null)
-        {
-            return;
-        }
-
         ItemData? item = pair.ItemData ?? pair.Recipe?.m_item?.m_itemData;
-        Image? source = GetInventoryFoodIconSource(gui);
-        FoodStat stat = FoodStat.None;
-        bool visible = !IsVeiledRecipeMasked(pair) &&
-                       item != null &&
-                       source != null &&
-                       source.sprite != null &&
-                       TryGetSlotForkDominantFoodStat(item, out stat);
-        foodIcon.gameObject.SetActive(visible);
-        if (!visible)
-        {
-            return;
-        }
-
-        foodIcon.sprite = source!.sprite;
-        foodIcon.material = source.material;
-        foodIcon.type = source.type;
-        foodIcon.preserveAspect = true;
-        foodIcon.raycastTarget = false;
-        foodIcon.color = stat switch
+        if (masked || item == null || source == null || source.sprite == null ||
+            !TryGetSlotForkDominantFoodStat(item, out var stat)) return default;
+        Color color = stat switch
         {
             FoodStat.Health => gui.m_playerGrid.m_foodHealthColor,
             FoodStat.Stamina => gui.m_playerGrid.m_foodStaminaColor,
             FoodStat.Eitr => gui.m_playerGrid.m_foodEitrColor,
             _ => Color.white
         };
+        return new(source.sprite, source.material, source.type, color);
+    }
+
+    private static void ConfigureCraftingRecipeFoodIcon(Image? foodIcon, CraftingRecipeGridCell.FoodAppearance food, float cellSize)
+    {
+        if (foodIcon == null) return;
+        foodIcon.gameObject.SetActive(food.Sprite != null);
+        if (food.Sprite == null) return;
+        foodIcon.sprite = food.Sprite;
+        foodIcon.material = food.Material;
+        foodIcon.type = food.Type;
+        foodIcon.preserveAspect = true;
+        foodIcon.raycastTarget = false;
+        foodIcon.color = food.Tint;
 
         RectTransform rect = foodIcon.rectTransform;
         float size = Mathf.Clamp(cellSize * 0.3f, 16f, 30f);
@@ -826,7 +854,7 @@ public sealed partial class InventorySlotsPlugin
         return foodTransform != null ? foodTransform.GetComponent<Image>() : null;
     }
 
-    private static void ConfigureCraftingRecipeStyleButton(InventoryGui gui, CraftingRecipeGridCell cell, InventoryGui.RecipeDataPair pair, int originalIndex, float cellSize)
+    private static void ConfigureCraftingRecipeStyleButton(InventoryGui gui, CraftingRecipeGridCell cell, bool visible, int originalIndex, float cellSize)
     {
         RectTransform? button = EnsureCraftingRecipeStyleButton(gui, cell);
         if (button == null)
@@ -834,8 +862,6 @@ public sealed partial class InventorySlotsPlugin
             return;
         }
 
-        int variantCount = GetCraftingRecipeVariantCount(pair);
-        bool visible = variantCount > 1 && pair.ItemData == null && !IsVeiledRecipeMasked(pair);
         button.gameObject.SetActive(visible);
         if (!visible)
         {
@@ -1138,15 +1164,14 @@ public sealed partial class InventorySlotsPlugin
         ApplyDefaultFontAsset(name);
         name.gameObject.SetActive(true);
         name.raycastTarget = false;
-        name.overflowMode = TextOverflowModes.Ellipsis;
+        name.overflowMode = TextOverflowModes.Truncate;
         return name;
     }
 
-    private static void ConfigureCraftingRecipeGridName(CraftingRecipeGridCell cell, InventoryGui.RecipeDataPair pair,
-        CraftingTabAdapterState adapter)
+    private static void ConfigureCraftingRecipeGridName(CraftingRecipeGridCell cell, string caption)
     {
         TMP_Text name = EnsureCraftingRecipeCellName(cell);
-        name.text = GetCraftingRecipeDisplayName(pair, includeAmount: false, adapter: adapter);
+        name.text = caption;
         name.color = Color.white;
         name.alignment = TextAlignmentOptions.Bottom;
         name.textWrappingMode = TextWrappingModes.NoWrap;

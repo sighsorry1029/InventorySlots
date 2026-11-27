@@ -55,6 +55,8 @@ public sealed partial class InventorySlotsPlugin
 
         TryRefreshSelectedJewelcraftingSocketRecipePair(gui);
         ClearPathOfValheimanCraftingPreviews();
+        // Same-length ingredient replacements can leave the visible recipe list signature unchanged.
+        unchecked { _recipeListNotificationVersion++; }
         string signature = GetCraftingRecipeListChangeSignature(gui);
         if (!CraftingController.TryStoreRecipeListChangeSignature(signature))
         {
@@ -191,6 +193,12 @@ public sealed partial class InventorySlotsPlugin
             return false;
         }
 
+        EnsureItemClassifierCacheFresh();
+        if (CraftingRecipes.SortSource != ItemClassifierRuntime.FoodSource)
+        {
+            CraftingRecipes.ResetSortKeys();
+            CraftingRecipes.SortSource = ItemClassifierRuntime.FoodSource;
+        }
         using var classifications = new ItemClassificationPass();
         using var resourceTiers = new CraftingResourceTierPass();
         CraftingRecipes.View.Clear();
@@ -211,7 +219,7 @@ public sealed partial class InventorySlotsPlugin
                 i,
                 pair,
                 !adapter.IsRecycleNReclaim && IsFavoriteCraftingRecipe(pair),
-                GetCraftingRecipeSortKey(pair, groupOrders),
+                GetCraftingRecipeSortKey(pair, groupOrders, adapter.Kind == CraftingTabAdapterKind.Vanilla),
                 isVeiledRecipeMasked,
                 IsVeiledRecipePreview(pair)));
         }
@@ -267,20 +275,37 @@ public sealed partial class InventorySlotsPlugin
         }
     }
 
-    private static SortKey GetCraftingRecipeSortKey(InventoryGui.RecipeDataPair pair, Dictionary<string, List<string>> groupOrders)
+    private readonly record struct RecipeSortInputs(ItemClassifierInputs Classifier, string? Family,
+        string? SetName, string? SetEffectName, bool HasConsumeEffect);
+
+    private readonly record struct CachedRecipeSortKey(SortKey Key, RecipeSortInputs? Inputs);
+
+    private static SortKey GetCraftingRecipeSortKey(InventoryGui.RecipeDataPair pair,
+        Dictionary<string, List<string>> groupOrders, bool reusePrevious)
     {
         CraftingRecipePairCacheKey cacheKey = GetCraftingRecipePairCacheKey(pair);
-        if (cacheKey.IsValid && CraftingRecipes.SortKeyCache.TryGetValue(cacheKey, out SortKey cached))
+        if (!cacheKey.IsValid) return CreateCraftingRecipeSortKey(pair, groupOrders);
+        if (CraftingRecipes.SortKeyCache.TryGetValue(cacheKey, out var cached)) return cached.Key;
+
+        RecipeSortInputs? inputs = null;
+        var item = GetCraftingRecipeItemData(pair);
+        if (reusePrevious && item?.m_shared is { m_attack: not null } shared)
         {
-            return cached;
+            // A mod can edit a recipe, its output or an equipped upgrade target in place.
+            inputs = new RecipeSortInputs(new ItemClassifierInputs(item), GetMeleeFamilyId(item),
+                shared.m_setName, shared.m_setStatusEffect != null ? shared.m_setStatusEffect.m_name : null,
+                shared.m_consumeStatusEffect != null);
+            if (CraftingRecipes.PreviousSortKeys.TryGetValue(cacheKey, out cached) && cached.Inputs == inputs &&
+                cached.Key.ResourceTier == GetCraftingRecipeResourceTier(pair.Recipe) &&
+                cached.Key.LocalizedName == GetLocalizedItemName(item))
+            {
+                CraftingRecipes.SortKeyCache[cacheKey] = cached;
+                return cached.Key;
+            }
         }
 
-        SortKey key = CreateCraftingRecipeSortKey(pair, groupOrders);
-        if (cacheKey.IsValid)
-        {
-            CraftingRecipes.SortKeyCache[cacheKey] = key;
-        }
-
+        var key = CreateCraftingRecipeSortKey(pair, groupOrders);
+        CraftingRecipes.SortKeyCache[cacheKey] = new CachedRecipeSortKey(key, inputs);
         return key;
     }
 
@@ -369,26 +394,49 @@ public sealed partial class InventorySlotsPlugin
 
         if (groupOrders == null || !groupOrders.TryGetValue(bigGroupId, out List<string> order))
         {
-            order = GetPredefinedGroupOrderForCraftingGroup(bigGroupId, craftingFamilies);
+            order = GetPredefinedGroupOrderForCraftingGroup(bigGroupId);
             if (groupOrders != null) groupOrders[bigGroupId] = order;
         }
-        bool useMeleeFamilies = craftingFamilies && bigGroupId == "melee";
-        string? family = useMeleeFamilies ? GetCraftingMeleeSortFamily(item) : GetSpecialWeaponGroupId(item);
-        // A pre-existing custom group with the same name keeps its configured membership.
-        if (useMeleeFamilies && family != null && PredefinedGroupDefinitions.ContainsKey(family)) family = null;
-        string? broadGroup = ItemGroupRegistry.BroadMeleeFamily(family);
-        for (int i = 0; i < order.Count; i++)
+        bool melee = bigGroupId == "melee";
+        string? listedPrefab = GetMatchingSectionPrefab(item, bigGroupId);
+        string? family = melee && listedPrefab == null ? (craftingFamilies ? GetMeleeFamilyId(item) : GetSpecialWeaponGroupId(item)) : null;
+        int rank = 0;
+        foreach (string group in order)
         {
-            string group = order[i];
-            if (group == broadGroup) continue;
-            if ((useMeleeFamilies && group == family) || ItemMatchesPredefinedGroup(item, group))
+            if (listedPrefab != null)
             {
-                return i;
+                if (string.Equals(listedPrefab, group, StringComparison.OrdinalIgnoreCase)) return rank;
+                rank += melee && ItemGroupRegistry.MeleeFamilyOrder.TryGetValue(group, out var precedingFamilies) ? precedingFamilies.Length : 1;
+                continue;
+            }
+            if (melee && ItemGroupRegistry.MeleeFamilyOrder.TryGetValue(group, out var families))
+            {
+                // Configured family members are also indexed under the broad group.
+                if (PredefinedGroupDefinitions.ContainsKey(group))
+                    for (int i = 0; i < families.Length; i++)
+                        if (MatchesListedGroupMembers(item, families[i])) return rank + i;
+                int offset = family == null ? -1 : Array.IndexOf(families, family);
+                if (offset >= 0) return rank + offset;
+                if (ItemMatchesPredefinedGroup(item, group)) return rank + ItemGroupRegistry.OrdinaryMeleeFamilyOffset(group);
+                rank += families.Length;
+            }
+            else
+            {
+                if (ItemMatchesPredefinedGroup(item, group) &&
+                    (!craftingFamilies || bigGroupId != "misc" || MatchesMiscDisplayRank(item, group))) return rank;
+                rank++;
             }
         }
 
-        return bigGroupRank >= 0 ? 1000 + bigGroupRank : int.MaxValue;
+        return bigGroupRank >= 0 ? Math.Max(1000, rank) + bigGroupRank : int.MaxValue;
     }
+
+    private static bool MatchesMiscDisplayRank(ItemData item, string group) => group switch
+    {
+        "valuable" => !ItemMatchesPredefinedGroup(item, "fish") && !ItemMatchesPredefinedGroup(item, "bait") && !MatchAmmoCategory(item),
+        "ammo" => !ItemMatchesPredefinedGroup(item, "bait"),
+        _ => true
+    };
 
     private static string GetCraftingRecipeBigGroupId(InventoryGui.RecipeDataPair pair)
     {
@@ -399,13 +447,18 @@ public sealed partial class InventorySlotsPlugin
         CraftingRecipePairCacheKey cacheKey = GetCraftingRecipePairCacheKey(pair);
         Dictionary<string, bool>? knownMatches = null;
         if (cacheKey.IsValid) CraftingRecipes.GroupMatchCache.TryGetValue(cacheKey, out knownMatches);
+        return GetDisplayItemGroupId(item, knownMatches);
+    }
+
+    private static string GetDisplayItemGroupId(ItemData item, Dictionary<string, bool>? knownMatches = null)
+    {
         for (int i = 0; i < CraftingRecipeGroupFilters.Count; i++)
         {
             CraftingRecipeGroupFilter filter = CraftingRecipeGroupFilters[i];
             if (filter.Id == "favorite") continue;
             // This traversal already selects the first match. The selected-group
             // filter still uses RecipeMatchesCraftingGroup and its precedence guard.
-            bool matches = knownMatches != null && knownMatches.TryGetValue(NormalizeGroupId(filter.Id), out bool cached)
+            bool matches = knownMatches != null && knownMatches.TryGetValue(filter.Id, out bool cached)
                 ? cached : MatchesCraftingSection(item, filter);
             if (matches)
             {
@@ -423,11 +476,9 @@ public sealed partial class InventorySlotsPlugin
             return int.MaxValue;
         }
 
-        string normalized = NormalizeGroupId(bigGroupId);
         for (int i = 0; i < CraftingRecipeGroupFilters.Count; i++)
         {
-            CraftingRecipeGroupFilter filter = CraftingRecipeGroupFilters[i];
-            if (filter.Id != "favorite" && string.Equals(NormalizeGroupId(filter.Id), normalized, StringComparison.OrdinalIgnoreCase))
+            if (CraftingRecipeGroupFilters[i].Id == bigGroupId)
             {
                 return i;
             }
@@ -603,7 +654,9 @@ public sealed partial class InventorySlotsPlugin
     }
 
     private static bool MatchesCraftingSection(ItemData item, CraftingRecipeGroupFilter filter) =>
-        filter.Matches(item) || filter.Id == "melee" && GetSpecialWeaponGroupId(item) != null;
+        filter.Matches(item) ||
+        filter.Id == "consumable" && ItemMatchesPredefinedGroup(item, "meadbase") ||
+        filter.Id == "melee" && GetSpecialWeaponGroupId(item) != null;
 
     private static bool IsFirstMatchingCraftingGroup(ItemData item, CraftingRecipeGroupFilter targetFilter)
     {

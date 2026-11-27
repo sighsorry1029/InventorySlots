@@ -13,9 +13,6 @@ internal sealed class InventoryTrashButtonMarker : MonoBehaviour
 {
     public Image? Icon { get; set; }
     public bool TextSuppressed { get; set; }
-    public string LayoutSignature { get; set; } = "";
-    public bool LastCanTrash { get; set; }
-    public bool HasVisualState { get; set; }
 }
 
 [HarmonyPatch(typeof(InventoryGui), "Update")]
@@ -31,7 +28,6 @@ public sealed partial class InventorySlotsPlugin
 {
     private const float InventoryTrashPanelGap = 8f;
     private const string InventoryTrashButtonName = "InventorySlots_TrashButton";
-    private const string InventoryTrashIconName = "InventorySlots_TrashIcon";
     private const string InventoryTrashConfirmDialogName = "InventorySlots_TrashConfirmDialog";
 
     private static RectTransform? _inventoryTrashPanel;
@@ -88,23 +84,23 @@ public sealed partial class InventorySlotsPlugin
             _inventoryTrashPanel.localPosition = panelPosition;
         }
 
-        DisableActionPanelChildren(_inventoryTrashPanel, InventoryTrashButtonName);
-
         Button? trashButton = EnsureActionButton(
             _inventoryTrashPanel,
             gui.m_takeAllButton,
             InventoryTrashButtonName,
             "",
             TryClickInventoryTrashPanel);
+        DisableActionPanelChildren(_inventoryTrashPanel, trashButton, InventoryTrashButtonName);
         RectTransform? trashRect = LayoutActionButton(trashButton, buttonSize, buttonSize);
         if (trashButton != null && trashRect != null)
         {
             RegisterControllerInventoryButton(gui, InventorySlideButton.Trash, trashButton);
-            ConfigureInventoryTrashButton(trashButton, buttonSize);
+            ConfigureInventoryActionIcon(trashButton, buttonSize, GetInventoryTrashIconSprite());
+            ConfigureInventoryTrashTooltip(trashButton);
             bool canTrash = CanStartInventoryTrash(gui, player, showMessage: false);
             SetButtonInteractable(trashButton, true);
             SetInventoryActionButtonBackground(trashButton, gui.m_takeAllButton.image?.sprite, HasHeldTrashCandidate(gui));
-            SetInventoryTrashButtonVisual(trashButton, canTrash);
+            SetInventoryActionIconVisual(trashButton, canTrash);
         }
 
         SetActionPanelActive(_inventoryTrashPanel, true);
@@ -127,85 +123,6 @@ public sealed partial class InventorySlotsPlugin
 
     private static bool HasHeldTrashCandidate(InventoryGui gui) =>
         gui != null && gui.m_dragGo != null && gui.m_dragItem != null && gui.m_dragInventory != null;
-
-    private static void ConfigureInventoryTrashButton(Button button, float buttonSize)
-    {
-        InventoryTrashButtonMarker marker = button.GetComponent<InventoryTrashButtonMarker>() ?? button.gameObject.AddComponent<InventoryTrashButtonMarker>();
-        if (!marker.TextSuppressed)
-        {
-            foreach (TMP_Text text in button.GetComponentsInChildren<TMP_Text>(true))
-            {
-                text.text = "";
-                text.enabled = false;
-            }
-
-            foreach (UnityEngine.UI.Text text in button.GetComponentsInChildren<UnityEngine.UI.Text>(true))
-            {
-                text.text = "";
-                text.enabled = false;
-            }
-
-            marker.TextSuppressed = true;
-        }
-
-        if (marker.Icon == null || IsUnityNull(marker.Icon))
-        {
-            Transform existing = button.transform.Find(InventoryTrashIconName);
-            marker.Icon = existing != null ? existing.GetComponent<Image>() : null;
-            if (marker.Icon == null || IsUnityNull(marker.Icon))
-            {
-                GameObject iconGo = new(InventoryTrashIconName, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-                RectTransform iconRect = (RectTransform)iconGo.transform;
-                iconRect.SetParent(button.transform, false);
-                marker.Icon = iconGo.GetComponent<Image>();
-            }
-        }
-
-        ConfigureInventoryTrashTooltip(button);
-
-        Sprite sprite = GetInventoryTrashIconSprite();
-        float iconSize = Mathf.Max(18f, buttonSize * 0.58f);
-        string signature = $"{buttonSize:0.###}|{iconSize:0.###}|{GetUnityObjectId(sprite)}";
-        if (string.Equals(marker.LayoutSignature, signature, StringComparison.Ordinal))
-        {
-            return;
-        }
-
-        RectTransform rect = (RectTransform)marker.Icon!.transform;
-        SetRectLayout(rect, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(iconSize, iconSize));
-        if (marker.Icon.sprite != sprite)
-        {
-            marker.Icon.sprite = sprite;
-        }
-
-        if (!marker.Icon.preserveAspect)
-        {
-            marker.Icon.preserveAspect = true;
-        }
-
-        if (marker.Icon.raycastTarget)
-        {
-            marker.Icon.raycastTarget = false;
-        }
-
-        marker.LayoutSignature = signature;
-    }
-
-    private static void SetInventoryTrashButtonVisual(Button button, bool canTrash)
-    {
-        InventoryTrashButtonMarker? marker = button.GetComponent<InventoryTrashButtonMarker>();
-        if (marker?.Icon != null && !IsUnityNull(marker.Icon))
-        {
-            if (marker.HasVisualState && marker.LastCanTrash == canTrash)
-            {
-                return;
-            }
-
-            marker.Icon.color = canTrash ? new Color(1f, 0.82f, 0.55f, 1f) : new Color(0.75f, 0.75f, 0.75f, 0.65f);
-            marker.LastCanTrash = canTrash;
-            marker.HasVisualState = true;
-        }
-    }
 
     private static Sprite GetInventoryTrashIconSprite()
     {

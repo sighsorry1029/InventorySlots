@@ -7,6 +7,8 @@
     <DefineConstants Condition="'$(ControllerTarget)' == 'InventorySlots'">$(DefineConstants);INVENTORY_SLOTS</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../Shared/Localization/ConfigChoiceAttribute.cs" Link="ConfigChoiceAttribute.cs" />
+    <Compile Include="../../Shared/Localization/ConfigText.cs" Link="ConfigText.cs" />
     <Compile Include="../../Shared/ItemRules/InventoryController.cs" Link="InventoryController.cs" />
     <Compile Include="../../Shared/ItemRules/FeatureGuideController.cs" Link="FeatureGuideController.cs" />
     <Compile Include="../../Shared/ItemRules/FeatureGuideHotkey.cs" Link="FeatureGuideHotkey.cs" />
@@ -22,6 +24,7 @@
     <Compile Include="../../CraftingTabAdapterModels.cs" Link="CraftingTabAdapterModels.cs" />
     <Compile Include="../../InventoryDialogLayering.cs" Link="InventoryDialogLayering.cs" />
     <Compile Include="../../ClientStateModels.cs" Link="ClientStateModels.cs" />
+    <Compile Include="../../SortKeyModels.cs" Link="SortKeyModels.cs" />
     <Compile Include="../../ClientStateCore.cs" Link="ClientStateCore.cs" />
     <Compile Include="../../InventoryClientState.cs" Link="InventoryClientState.cs" />
   </ItemGroup>

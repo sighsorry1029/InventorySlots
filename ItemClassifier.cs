@@ -16,6 +16,7 @@ public sealed partial class InventorySlotsPlugin
     private sealed class ItemClassification
     {
         public readonly Dictionary<string, bool> BuiltInGroupMatches = new(StringComparer.OrdinalIgnoreCase);
+        public bool? FoodSection;
         public bool BigGroupResolved;
         public string BigGroupId = "";
     }
@@ -23,10 +24,11 @@ public sealed partial class InventorySlotsPlugin
     private sealed class ItemClassifierRuntimeState
     {
         public readonly Dictionary<string, ItemClassification> Cache = new(StringComparer.OrdinalIgnoreCase);
-        public readonly HashSet<string> FeastMaterialTokens = new(StringComparer.OrdinalIgnoreCase);
-        public bool FeastMaterialStampInitialized;
-        public int FeastMaterialSceneId;
-        public int FeastMaterialPrefabCount;
+        public HashSet<string> FeastPrefabNames = new(StringComparer.Ordinal);
+        public HashSet<ItemData> FeastTemplates = new();
+        public HashSet<string> FoodPrepPrefabNames = new(StringComparer.Ordinal);
+        public HashSet<ItemData> FoodPrepTemplates = new();
+        public (int Scene, int Prefabs, int Db, int Items)? FoodSource;
         public int Version;
         public int AppliedVersion = -1;
         public int Epoch;
@@ -79,14 +81,19 @@ public sealed partial class InventorySlotsPlugin
         ["potion"] = MatchPotionCategory,
         ["meadbase"] = MatchMeadBaseCategory,
         ["feast"] = MatchFeastCategory,
+        ["foodprep"] = MatchFoodPrepCategory,
+        ["bait"] = item => MatchAmmoCategory(item) && IsFishingBaitAmmoType(GetAmmoType(item)),
+        ["fish"] = item => item.m_shared.m_itemType == ItemType.Fish,
+        ["tankards"] = MatchTankardCategory,
         ["trophy"] = item => item.m_shared.m_itemType == ItemType.Trophy,
         ["valuable"] = item => item.m_shared.m_value > 0,
+        ["material"] = MatchMaterialCategory,
         ["melee"] = MatchMeleeCategory,
         ["ranged"] = MatchRangedCategory,
         ["magic"] = MatchMagicCategory,
         ["armor"] = MatchArmorCategory,
         ["equipment"] = MatchArmorCategory,
-        ["food"] = MatchFoodCategory,
+        ["food"] = MatchOrdinaryFood,
         ["misc"] = MatchMiscCategory,
         ["legs"] = MatchLegsCategory,
         ["chest"] = MatchChestCategory,
@@ -102,11 +109,6 @@ public sealed partial class InventorySlotsPlugin
         ["polearm"] = MatchPolearmCategory,
         ["spear"] = MatchSpearCategory,
         ["sword"] = MatchSwordCategory,
-        ["dualsword"] = item => GetSpecialWeaponGroupId(item) == "dualsword",
-        ["dualaxe"] = item => GetSpecialWeaponGroupId(item) == "dualaxe",
-        ["dualclub"] = item => GetSpecialWeaponGroupId(item) == "dualclub",
-        ["dualknife"] = item => GetSpecialWeaponGroupId(item) == "dualknife",
-        ["warpike"] = item => GetSpecialWeaponGroupId(item) == "warpike",
         ["fists"] = MatchFistsCategory,
         ["bow"] = MatchBowWeaponCategory,
         ["crossbow"] = MatchCrossbowWeaponCategory,
@@ -132,12 +134,11 @@ public sealed partial class InventorySlotsPlugin
             return classification.BigGroupId;
         }
 
-        for (int i = 0; i < CraftingRecipeGroupFilters.Count; i++)
+        foreach (string section in ItemGroupRegistry.InventorySortSections)
         {
-            CraftingRecipeGroupFilter filter = CraftingRecipeGroupFilters[i];
-            if (filter.Id != "favorite" && filter.Matches(item))
+            if (ItemMatchesTopLevelGroup(item, section))
             {
-                classification.BigGroupId = filter.Id;
+                classification.BigGroupId = section;
                 classification.BigGroupResolved = true;
                 return classification.BigGroupId;
             }
@@ -151,20 +152,27 @@ public sealed partial class InventorySlotsPlugin
     private static bool ItemMatchesBuiltInPredefinedGroup(ItemData item, string groupId)
     {
         string id = NormalizeGroupId(groupId);
-        if (item?.m_shared == null || string.IsNullOrWhiteSpace(id) || !BuiltInGroupMatchers.ContainsKey(id))
+        if (item?.m_shared == null) return false;
+        // A shield's registered prefab and a modded weapon's wielding data can change independently
+        // of the general classifier cache. Resolve exact equipment rules from the current item.
+        if (ItemGroupRegistry.MeleeFamilyIds.Contains(id))
+            return GetMeleeFamilyId(item) == id;
+        if (!BuiltInGroupMatchers.ContainsKey(id))
         {
             return false;
         }
 
         ItemClassification classification = GetItemClassification(item);
-        if (classification.BuiltInGroupMatches.TryGetValue(id, out bool cached))
+        if (!classification.BuiltInGroupMatches.TryGetValue(id, out bool matches))
         {
-            return cached;
+            matches = ItemMatchesBuiltInPredefinedGroupUncached(item, id);
+            classification.BuiltInGroupMatches[id] = matches;
         }
-
-        bool result = ItemMatchesBuiltInPredefinedGroupUncached(item, id);
-        classification.BuiltInGroupMatches[id] = result;
-        return result;
+        if (matches) return true;
+        // A modded family can use a different skill, for example Warfare's dual scythe.
+        if (id == "melee") return GetMeleeFamilyId(item) != null;
+        return ItemGroupRegistry.MeleeFamilyOrder.TryGetValue(id, out var families) &&
+               Array.IndexOf(families, GetMeleeFamilyId(item)) >= 0;
     }
 
     private static bool ItemMatchesBuiltInPredefinedGroupUncached(ItemData item, string id)
@@ -174,33 +182,57 @@ public sealed partial class InventorySlotsPlugin
 
     private static int GetItemClassifierCacheVersion()
     {
-        EnsureFeastMaterialTokens();
+        RefreshFoodItems();
         return ItemClassifierRuntime.Version;
     }
 
-    private static string GetItemClassifierCacheKey(ItemData item)
+    // Retain the native values for comparisons. Formatting this key for every unchanged
+    // item on a browser revisit would allocate numeric strings and an array per item.
+    internal readonly record struct ItemClassifierInputs
     {
-        return string.Join("|", new[]
+        private readonly string _prefab, _shared, _attackAnimation, _ammo, _consumeEffect;
+        private readonly ItemType _type, _attach;
+        private readonly Skills.SkillType _skill;
+        private readonly AnimationState _animation;
+        private readonly Attack.AttackType _attack;
+        private readonly int _stack, _value;
+        private readonly float _health, _stamina, _eitr, _damage;
+        private readonly bool _feast, _foodPrep;
+
+        internal ItemClassifierInputs(ItemData item)
         {
-            GetItemPrefabName(item),
-            GetSharedName(item),
-            item.m_shared.m_itemType.ToString(),
-            item.m_shared.m_skillType.ToString(),
-            item.m_shared.m_attachOverride.ToString(),
-            item.m_shared.m_animationState.ToString(),
-            item.m_shared.m_attack.m_attackType.ToString(),
-            GetAttackAnimation(item),
-            GetAmmoType(item),
-            item.m_shared.m_consumeStatusEffect != null ? item.m_shared.m_consumeStatusEffect.name : "",
-            item.m_shared.m_maxStackSize.ToString(CultureInfo.InvariantCulture),
-            item.m_shared.m_value.ToString(CultureInfo.InvariantCulture),
-            FormatClassifierFloat(GetFoodHealth(item)),
-            FormatClassifierFloat(GetFoodStamina(item)),
-            FormatClassifierFloat(GetFoodEitr(item)),
-            FormatClassifierFloat(GetTotalDamage(item)),
-            item.m_shared.m_appendToolTip != null ? "append" : ""
+            var shared = item.m_shared;
+            _prefab = GetItemPrefabName(item);
+            _shared = GetSharedName(item);
+            _type = shared.m_itemType;
+            _skill = shared.m_skillType;
+            _attach = shared.m_attachOverride;
+            _animation = shared.m_animationState;
+            _attack = shared.m_attack.m_attackType;
+            _attackAnimation = GetAttackAnimation(item);
+            _ammo = GetAmmoType(item);
+            _consumeEffect = shared.m_consumeStatusEffect != null ? shared.m_consumeStatusEffect.name : "";
+            _stack = shared.m_maxStackSize;
+            _value = shared.m_value;
+            _health = shared.m_food;
+            _stamina = shared.m_foodStamina;
+            _eitr = shared.m_foodEitr;
+            _damage = GetTotalDamage(item);
+            _feast = ItemClassifierRuntime.FeastTemplates.Contains(item);
+            _foodPrep = ItemClassifierRuntime.FoodPrepTemplates.Contains(item);
+        }
+
+        internal string ToCacheKey() => string.Join("|", new[]
+        {
+            _prefab, _shared, _type.ToString(), _skill.ToString(), _attach.ToString(), _animation.ToString(),
+            _attack.ToString(), _attackAnimation, _ammo, _consumeEffect,
+            _stack.ToString(CultureInfo.InvariantCulture), _value.ToString(CultureInfo.InvariantCulture),
+            FormatClassifierFloat(_health), FormatClassifierFloat(_stamina), FormatClassifierFloat(_eitr),
+            FormatClassifierFloat(_damage), _feast ? "feast" : "", _foodPrep ? "foodprep" : ""
         });
     }
+
+    private static string GetItemClassifierCacheKey(ItemData item) => new ItemClassifierInputs(item).ToCacheKey();
 
     private static string FormatClassifierFloat(float value) =>
         value.ToString("R", CultureInfo.InvariantCulture);
@@ -249,15 +281,17 @@ public sealed partial class InventorySlotsPlugin
     }
 
     private static bool MatchMeleeCategory(ItemData item) =>
-        !MatchNativeRangedCategory(item) &&
-        !MatchNativeMagicCategory(item) &&
-        (MatchNativeMeleeCategory(item) ||
-         MatchToolCategory(item) ||
-         MatchConfiguredCustomGroupInCraftingGroup(item, "melee"));
+        (!MatchNativeRangedCategory(item) && !MatchNativeMagicCategory(item) &&
+         (MatchNativeMeleeCategory(item) || MatchToolCategory(item) || MatchTankardCategory(item))) ||
+        MatchConfiguredCustomGroupInCraftingGroup(item, "melee");
 
     private static bool MatchRangedCategory(ItemData item) =>
         MatchNativeRangedCategory(item) ||
         MatchConfiguredCustomGroupInCraftingGroup(item, "ranged");
+
+    private static bool MatchesRangedDisplaySection(ItemData item) =>
+        ItemMatchesTopLevelGroup(item, "ranged") && (!MatchAmmoCategory(item) ||
+            MatchRangedWeaponOrProjectile(item) || MatchConfiguredCustomGroupInCraftingGroup(item, "ranged"));
 
     private static bool MatchMagicCategory(ItemData item) =>
         MatchNativeMagicCategory(item) ||
@@ -274,16 +308,17 @@ public sealed partial class InventorySlotsPlugin
         MatchShieldCategory(item);
 
     private static bool MatchNativeRangedCategory(ItemData item) =>
+        MatchRangedWeaponOrProjectile(item) || MatchRangedGenericAmmo(item);
+
+    private static bool MatchRangedWeaponOrProjectile(ItemData item) =>
         MatchBowWeaponCategory(item) ||
         MatchCrossbowWeaponCategory(item) ||
         MatchArrowAmmo(item) ||
         MatchBoltAmmo(item) ||
-        MatchRangedGenericAmmo(item) ||
         MatchBombCategory(item);
 
     private static bool MatchNativeMagicCategory(ItemData item) =>
-        item.m_shared.m_skillType == Skills.SkillType.ElementalMagic ||
-        item.m_shared.m_skillType == Skills.SkillType.BloodMagic;
+        HasWeaponSkill(item, Skills.SkillType.ElementalMagic) || HasWeaponSkill(item, Skills.SkillType.BloodMagic);
 
     private static bool MatchArmorCategory(ItemData item) =>
         MatchHelmetCategory(item) ||
@@ -294,53 +329,35 @@ public sealed partial class InventorySlotsPlugin
         MatchTrinketCategory(item) ||
         MatchConfiguredCustomGroupInCraftingGroup(item, "armor");
 
-    private static bool MatchFoodCategory(ItemData item) =>
-        MatchPrimaryFoodCategory(item) ||
-        IsStationFoodInput(item) && !MatchPrimaryNonFoodCategory(item);
+    private static bool MatchFoodSection(ItemData item) =>
+        IsMealOrCustomFood(item) || ItemMatchesPredefinedGroup(item, "foodprep");
 
-    private static bool MatchPrimaryFoodCategory(ItemData item) =>
-        MatchFeastCategory(item) ||
+    private static bool IsMealOrCustomFood(ItemData item) =>
         IsNativeFoodCategory(item) ||
+        MatchFeastCategory(item) ||
         MatchConfiguredCustomGroupInCraftingGroup(item, "food");
 
-    // Recipe usage is a fallback signal and must not replace an item's primary identity.
-    private static bool MatchPrimaryNonFoodCategory(ItemData item) =>
-        MatchMeleeCategory(item) ||
-        MatchRangedCategory(item) ||
-        MatchMagicCategory(item) ||
-        MatchArmorCategory(item) ||
-        MatchConsumableCategory(item) ||
-        MatchMeadBaseCategory(item) ||
-        item.m_shared.m_itemType == ItemType.Trophy ||
-        item.m_shared.m_value > 0 ||
-        MatchConfiguredCustomGroupInCraftingGroup(item, "misc");
+    private static bool MatchOrdinaryFood(ItemData item) =>
+        IsNativeFoodCategory(item) && !MatchFeastCategory(item);
 
     private static bool MatchHealthFoodCategory(ItemData item) =>
-        !MatchFeastCategory(item) &&
-        IsNativeFoodCategory(item) &&
+        MatchOrdinaryFood(item) &&
         TryGetDominantFoodStat(item, out FoodStat stat) &&
         stat == FoodStat.Health;
 
     private static bool MatchStaminaFoodCategory(ItemData item) =>
-        !MatchFeastCategory(item) &&
-        IsNativeFoodCategory(item) &&
+        MatchOrdinaryFood(item) &&
         TryGetDominantFoodStat(item, out FoodStat stat) &&
         stat == FoodStat.Stamina;
 
     private static bool MatchEitrFoodCategory(ItemData item) =>
-        !MatchFeastCategory(item) &&
-        IsNativeFoodCategory(item) &&
+        MatchOrdinaryFood(item) &&
         TryGetDominantFoodStat(item, out FoodStat stat) &&
         stat == FoodStat.Eitr;
 
     private static bool IsNativeFoodCategory(ItemData item) =>
-        HasFoodCarrier(item) &&
-        (GetFoodHealth(item) > 0f || GetFoodStamina(item) > 0f || GetFoodEitr(item) > 0f);
-
-    private static bool IsStationFoodInput(ItemData item) =>
-        ItemMatchesStationInput(CraftingRecipeFoodInputTokens, item) ||
-        ItemMatchesStationInput(CookingStationFoodInputTokens, item) ||
-        ItemMatchesStationInput(FermenterFoodInputTokens, item);
+        item.m_shared.m_itemType == ItemType.Consumable &&
+        (item.m_shared.m_food > 0f || item.m_shared.m_foodStamina > 0f || item.m_shared.m_foodEitr > 0f);
 
     private static bool ItemMatchesStationInput(HashSet<string> stationInputTokens, ItemData item)
     {
@@ -371,10 +388,8 @@ public sealed partial class InventorySlotsPlugin
     }
 
     private static bool MatchConsumableCategory(ItemData item) =>
-        !MatchMeadBaseCategory(item) &&
-        (MatchMeadCategory(item) ||
-         MatchPotionCategory(item) ||
-         MatchConfiguredCustomGroupInCraftingGroup(item, "consumable"));
+        (!MatchMeadBaseCategory(item) && (MatchMeadCategory(item) || MatchPotionCategory(item))) ||
+        MatchConfiguredCustomGroupInCraftingGroup(item, "consumable");
 
     private static bool MatchMeadCategory(ItemData item) =>
         !MatchMeadBaseCategory(item) &&
@@ -385,7 +400,7 @@ public sealed partial class InventorySlotsPlugin
     private static bool MatchPotionCategory(ItemData item) =>
         (item.m_shared.m_itemType == ItemType.Material || item.m_shared.m_itemType == ItemType.Consumable) &&
         item.m_shared.m_consumeStatusEffect != null &&
-        !MatchPrimaryFoodCategory(item) &&
+        !IsMealOrCustomFood(item) &&
         !MatchMeadCategory(item) &&
         !MatchMeadBaseCategory(item);
 
@@ -394,25 +409,32 @@ public sealed partial class InventorySlotsPlugin
         MatchConfiguredCustomGroupInCraftingGroup(item, "meadbase");
 
     private static bool MatchToolCategory(ItemData item) =>
-        (item.m_shared.m_itemType == ItemType.Tool ||
-         MatchTorchCategory(item) ||
-         item.m_shared.m_skillType == Skills.SkillType.Pickaxes ||
-         item.m_shared.m_skillType == Skills.SkillType.Fishing ||
-         item.m_shared.m_skillType == Skills.SkillType.Farming ||
+        (item.m_shared.m_itemType != ItemType.Material &&
+            (item.m_shared.m_itemType == ItemType.Tool || MatchTorchCategory(item) ||
+             item.m_shared.m_animationState == AnimationState.FishingRod ||
+             item.m_shared.m_skillType is Skills.SkillType.Pickaxes or Skills.SkillType.Fishing or Skills.SkillType.Farming) ||
          MatchConfiguredCustomGroupInCraftingGroup(item, "tool")) &&
-        !MatchPrimaryFoodCategory(item) &&
+        !IsMealOrCustomFood(item) &&
         !MatchConsumableCategory(item) &&
         !MatchMeadBaseCategory(item);
 
     private static bool MatchMiscCategory(ItemData item) =>
-        !MatchMeleeCategory(item) &&
-        !MatchRangedCategory(item) &&
+        MatchConfiguredCustomGroupInCraftingGroup(item, "misc") || IsRemainingMiscItem(item);
+
+    private static bool MatchMaterialCategory(ItemData item) =>
+        item.m_shared.m_itemType == ItemType.Material &&
+        !ItemMatchesPredefinedGroup(item, "valuable") &&
+        !MatchConfiguredCustomGroupInCraftingGroup(item, "misc") &&
+        IsRemainingMiscItem(item);
+
+    private static bool IsRemainingMiscItem(ItemData item) =>
+        !ItemMatchesTopLevelGroup(item, "melee") &&
+        !MatchesRangedDisplaySection(item) &&
         !MatchMagicCategory(item) &&
         !MatchArmorCategory(item) &&
-        !MatchFoodCategory(item) &&
+        !MatchFoodSection(item) &&
         !MatchConsumableCategory(item) &&
-        !MatchMeadBaseCategory(item) &&
-        !MatchToolCategory(item);
+        !ItemMatchesPredefinedGroup(item, "meadbase");
 
     private static bool MatchArrowAmmo(ItemData item) =>
         !HasAttackAnimation(item) &&
@@ -471,10 +493,10 @@ public sealed partial class InventorySlotsPlugin
 
     private static bool MatchPolearmCategory(ItemData item) =>
         IsSkillAttack(item, Skills.SkillType.Polearms) ||
-        IsItemTypeOrAttach(item, ItemType.Attach_Atgeir);
+        (item.m_shared.m_itemType != ItemType.Material && IsItemTypeOrAttach(item, ItemType.Attach_Atgeir));
 
     private static bool MatchPickaxeCategory(ItemData item) =>
-        item.m_shared.m_skillType == Skills.SkillType.Pickaxes;
+        HasWeaponSkill(item, Skills.SkillType.Pickaxes);
 
     private static bool MatchBowWeaponCategory(ItemData item) =>
         (item.m_shared.m_skillType != Skills.SkillType.Crossbows &&
@@ -484,20 +506,26 @@ public sealed partial class InventorySlotsPlugin
         IsSkillAttack(item, Skills.SkillType.Bows);
 
     private static bool MatchCrossbowWeaponCategory(ItemData item) =>
-        !MatchAmmoCategory(item) &&
-        item.m_shared.m_skillType == Skills.SkillType.Crossbows &&
+        HasWeaponSkill(item, Skills.SkillType.Crossbows) && !MatchAmmoCategory(item) &&
         (item.m_shared.m_itemType == ItemType.Bow || HasAttackAnimation(item));
 
     private static bool MatchTorchCategory(ItemData item) =>
         IsItemTypeOrAttach(item, ItemType.Torch);
 
+    private static bool MatchTankardCategory(ItemData item) =>
+        item.m_shared.m_itemType == ItemType.OneHandedWeapon &&
+        string.Equals(GetAttackAnimation(item), "emote_drink", StringComparison.Ordinal);
+
     private static bool IsNonCombatAmmo(ItemData item)
     {
         string ammoType = GetAmmoType(item);
-        return string.Equals(ammoType, "$item_fishingbait", StringComparison.OrdinalIgnoreCase) ||
+        return IsFishingBaitAmmoType(ammoType) ||
                string.Equals(ammoType, "mead", StringComparison.OrdinalIgnoreCase) ||
                ammoType.IndexOf("spell", StringComparison.OrdinalIgnoreCase) >= 0;
     }
+
+    private static bool IsFishingBaitAmmoType(string ammoType) =>
+        string.Equals(ammoType, "$item_fishingbait", StringComparison.OrdinalIgnoreCase);
 
     private static bool ItemIdentityStartsWith(ItemData item, string prefix)
     {
@@ -514,97 +542,91 @@ public sealed partial class InventorySlotsPlugin
 
     private static bool MatchFeastCategory(ItemData item)
     {
-        return MatchFeastMaterialIdentity(item) ||
-               ItemMatchesFeastMaterialToken(item);
+        RefreshFoodItems();
+        return ItemClassifierRuntime.FeastTemplates.Contains(item) ||
+               ItemClassifierRuntime.FeastPrefabNames.Contains(GetItemPrefabName(item));
     }
 
-    private static bool MatchFeastMaterialIdentity(ItemData item)
+    private static bool MatchFoodPrepCategory(ItemData item)
     {
-        foreach (string value in new[] { GetItemPrefabName(item), StripLocalizationToken(GetSharedName(item)) })
-        {
-            string clean = CleanPrefabName(value);
-            if (clean.StartsWith("Feast", StringComparison.OrdinalIgnoreCase) &&
-                clean.IndexOf("Material", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                return true;
-            }
-        }
-
-        return false;
+        RefreshFoodItems();
+        return (ItemClassifierRuntime.FoodPrepTemplates.Contains(item) ||
+                ItemClassifierRuntime.FoodPrepPrefabNames.Contains(GetItemPrefabName(item))) &&
+               !IsMealOrCustomFood(item);
     }
 
-    private static bool ItemMatchesFeastMaterialToken(ItemData item)
+    private static void RefreshFoodItems(bool force = false)
     {
-        EnsureFeastMaterialTokens();
-        return ItemMatchesStationInput(ItemClassifierRuntime.FeastMaterialTokens, item);
-    }
-
-    private static void EnsureFeastMaterialTokens()
-    {
-        // Keep checking freshness before classification cache hits, without
-        // allocating a scene/count string on every group lookup.
         ZNetScene? scene = ZNetScene.instance;
-        bool hasPrefabs = !IsUnityNull(scene) && scene!.m_prefabs != null;
-        int sceneId = hasPrefabs ? scene!.GetInstanceID() : 0;
-        int prefabCount = hasPrefabs ? scene!.m_prefabs!.Count : -1;
-        if (ItemClassifierRuntime.FeastMaterialStampInitialized &&
-            ItemClassifierRuntime.FeastMaterialSceneId == sceneId &&
-            ItemClassifierRuntime.FeastMaterialPrefabCount == prefabCount)
+        ObjectDB? db = ObjectDB.instance;
+        var source = (scene != null ? scene.GetInstanceID() : 0, scene != null ? scene.m_prefabs?.Count ?? -1 : -1,
+                      db != null ? db.GetInstanceID() : 0, db != null ? db.m_items?.Count ?? -1 : -1);
+        if (!force && ItemClassifierRuntime.FoodSource == source) return;
+
+        var prefabs = new HashSet<GameObject>();
+        if (scene != null && scene.m_prefabs != null) prefabs.UnionWith(scene.m_prefabs);
+        if (db != null && db.m_items != null) prefabs.UnionWith(db.m_items);
+
+        var feastTargets = new HashSet<ItemDrop>();
+        var cookingStations = new HashSet<CookingStation>();
+        var components = new List<CookingStation>();
+        foreach (var prefab in prefabs)
         {
-            return;
-        }
-
-        ItemClassifierRuntime.FeastMaterialStampInitialized = true;
-        ItemClassifierRuntime.FeastMaterialSceneId = sceneId;
-        ItemClassifierRuntime.FeastMaterialPrefabCount = prefabCount;
-        if (!hasPrefabs)
-        {
-            if (ItemClassifierRuntime.FeastMaterialTokens.Count > 0)
+            if (prefab == null) continue;
+            prefab.GetComponentsInChildren(true, components);
+            cookingStations.UnionWith(components);
+            foreach (var feast in prefab.GetComponentsInChildren<Feast>(includeInactive: true))
             {
-                ItemClassifierRuntime.FeastMaterialTokens.Clear();
-                ItemClassifierRuntime.Version++;
-            }
-
-            return;
-        }
-
-        HashSet<string> tokens = new(StringComparer.OrdinalIgnoreCase);
-        foreach (GameObject prefab in scene!.m_prefabs!)
-        {
-            if (IsUnityNull(prefab))
-            {
-                continue;
-            }
-
-            foreach (Feast feast in prefab.GetComponentsInChildren<Feast>(includeInactive: true))
-            {
-                if (IsUnityNull(feast))
-                {
-                    continue;
-                }
-
-                AddItemIdentityTokens(tokens, feast.m_foodItem);
-                Piece? piece = feast.GetComponent<Piece>() ?? feast.GetComponentInParent<Piece>();
-                if (piece?.m_resources == null)
-                {
-                    continue;
-                }
-
-                foreach (Piece.Requirement requirement in piece.m_resources)
-                {
-                    AddItemIdentityTokens(tokens, requirement.m_resItem);
-                }
+                if (feast == null) continue;
+                var owner = feast.GetComponent<ItemDrop>();
+                // A vanilla Feast serves its own ItemDrop after Awake. Mods can point to a separate serving.
+                if (owner != null) feastTargets.Add(owner);
+                if (feast.m_foodItem != null) feastTargets.Add(feast.m_foodItem);
             }
         }
-
-        if (ItemClassifierRuntime.FeastMaterialTokens.SetEquals(tokens))
+        var templates = new HashSet<ItemData>();
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var target in feastTargets) Register(target, templates, names);
+        foreach (var prefab in prefabs)
         {
-            return;
+            if (prefab == null || !prefab.TryGetComponent<ItemDrop>(out var drop)) continue;
+            var shared = drop.m_itemData?.m_shared;
+            if (shared?.m_itemType == ItemType.Material && shared.m_appendToolTip != null && feastTargets.Contains(shared.m_appendToolTip))
+                Register(drop, templates, names);
         }
 
-        ItemClassifierRuntime.FeastMaterialTokens.Clear();
-        ItemClassifierRuntime.FeastMaterialTokens.UnionWith(tokens);
+        var prepTemplates = new HashSet<ItemData>();
+        var prepNames = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var station in cookingStations)
+        {
+            if (station == null || station.m_conversion == null) continue;
+            foreach (var conversion in station.m_conversion)
+            {
+                if (conversion?.m_from == null || conversion.m_to == null) continue;
+                var output = conversion.m_to.m_itemData;
+                if (output?.m_shared != null && (IsNativeFoodCategory(output) || templates.Contains(output) ||
+                        MatchConfiguredCustomGroupInCraftingGroup(output, "food")))
+                    Register(conversion.m_from, prepTemplates, prepNames);
+            }
+        }
+
+        ItemClassifierRuntime.FoodSource = source;
+        if (templates.SetEquals(ItemClassifierRuntime.FeastTemplates) && names.SetEquals(ItemClassifierRuntime.FeastPrefabNames) &&
+            prepTemplates.SetEquals(ItemClassifierRuntime.FoodPrepTemplates) && prepNames.SetEquals(ItemClassifierRuntime.FoodPrepPrefabNames)) return;
+        ItemClassifierRuntime.FeastTemplates = templates;
+        ItemClassifierRuntime.FeastPrefabNames = names;
+        ItemClassifierRuntime.FoodPrepTemplates = prepTemplates;
+        ItemClassifierRuntime.FoodPrepPrefabNames = prepNames;
         ItemClassifierRuntime.Version++;
+        ClearCraftingRecipeCaches();
+
+        static void Register(ItemDrop drop, HashSet<ItemData> templates, HashSet<string> names)
+        {
+            if (drop.m_itemData == null) return;
+            templates.Add(drop.m_itemData);
+            string prefabName = CleanPrefabName(drop.name);
+            if (prefabName.Length > 0) names.Add(prefabName);
+        }
     }
 
     private static bool MatchBombCategory(ItemData item) =>
@@ -617,61 +639,50 @@ public sealed partial class InventorySlotsPlugin
         IsSkillAttack(item, Skills.SkillType.ElementalMagic);
 
     private static bool MatchBloodMagicCategory(ItemData item) =>
-        item.m_shared.m_skillType == Skills.SkillType.BloodMagic &&
+        HasWeaponSkill(item, Skills.SkillType.BloodMagic) &&
         HasAttackAnimation(item);
 
     private static bool MatchFistsCategory(ItemData item) =>
         IsSkillAttack(item, Skills.SkillType.Unarmed);
 
     private static bool MatchShieldCategory(ItemData item) =>
-        IsItemTypeOrAttach(item, ItemType.Shield) ||
-        item.m_shared.m_skillType == Skills.SkillType.Blocking;
+        item.m_shared.m_itemType != ItemType.Material &&
+        (IsItemTypeOrAttach(item, ItemType.Shield) || item.m_shared.m_skillType == Skills.SkillType.Blocking);
 
     private static bool MatchConfiguredCustomGroupInCraftingGroup(ItemData item, string craftingGroupId)
     {
-        if (item?.m_shared == null || !PredefinedGroupOrders.TryGetValue(NormalizeGroupId(craftingGroupId), out List<string> order))
-        {
-            return false;
-        }
-
-        foreach (string groupId in order)
-        {
-            if (PredefinedGroupDefinitions.ContainsKey(groupId) && ItemMatchesPredefinedGroup(item, groupId))
-            {
-                return true;
-            }
-        }
-
+        if (item?.m_shared == null) return false;
+        if (GetMatchingSectionPrefab(item, craftingGroupId) != null) return true;
+        if (PredefinedGroupDefinitions.Count == 0 ||
+            !PredefinedGroupOrders.TryGetValue(craftingGroupId, out var order)) return false;
+        // Also used while discovering cooking inputs. Only inspect literal additions here:
+        // running the automatic subgroup predicates could re-enter the classifier.
+        bool Matches(string group) => (craftingGroupId != "food" || group != "foodprep") && MatchesListedGroupMembers(item, group);
+        foreach (string group in order)
+            if (Matches(group)) return true;
+        // Omitting a built-in subgroup from the display order does not break its ancestry.
+        if (ItemGroupRegistry.SectionsById.TryGetValue(craftingGroupId, out var section))
+            foreach (string group in section.Subgroups)
+                if (PredefinedGroupDefinitions.ContainsKey(group) && !order.Contains(group) && Matches(group)) return true;
         return false;
     }
 
+    // Unfinished foundry items can retain the finished weapon's skill, attack and damage.
+    private static bool HasWeaponSkill(ItemData item, Skills.SkillType skillType) =>
+        item.m_shared.m_itemType != ItemType.Material && item.m_shared.m_skillType == skillType;
+
     private static bool IsSkillAttack(ItemData item, Skills.SkillType skillType) =>
-        item.m_shared.m_skillType == skillType &&
-        HasAttackAnimation(item) &&
-        GetTotalDamage(item) > 0f;
+        HasWeaponSkill(item, skillType) && HasDamagingAttack(item);
+
+    private static bool HasDamagingAttack(ItemData item) => HasAttackAnimation(item) && GetTotalDamage(item) > 0f;
 
     private static bool IsItemTypeOrAttach(ItemData item, ItemType itemType) =>
         item.m_shared.m_itemType == itemType ||
         item.m_shared.m_attachOverride == itemType;
 
-    private static bool HasFoodCarrier(ItemData item) =>
-        item.m_shared.m_itemType == ItemType.Consumable ||
-        item.m_shared.m_itemType == ItemType.Material && item.m_shared.m_appendToolTip != null;
-
-    private static float GetFoodHealth(ItemData item) => GetFoodSharedData(item).m_food;
-
-    private static float GetFoodStamina(ItemData item) => GetFoodSharedData(item).m_foodStamina;
-
-    private static float GetFoodEitr(ItemData item) => GetFoodSharedData(item).m_foodEitr;
-
-    private static ItemData.SharedData GetFoodSharedData(ItemData item)
-    {
-        return item.m_shared.m_appendToolTip?.m_itemData?.m_shared ?? item.m_shared;
-    }
-
     internal static bool TryGetDominantFoodStat(ItemData item, out FoodStat stat)
     {
-        return FoodStatCore.TryGetDominant(GetFoodHealth(item), GetFoodStamina(item), GetFoodEitr(item), out stat);
+        return FoodStatCore.TryGetDominant(item.m_shared.m_food, item.m_shared.m_foodStamina, item.m_shared.m_foodEitr, out stat);
     }
 
     internal static bool TryGetSlotForkDominantFoodStat(ItemData item, out FoodStat stat)

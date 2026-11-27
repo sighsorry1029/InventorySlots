@@ -12,11 +12,13 @@ public sealed partial class InventorySlotsPlugin
     {
         public readonly Sprite Sprite;
         public readonly string DisplayName;
+        public readonly string PrefabName;
 
-        public JewelcraftingGemIconData(Sprite sprite, string displayName)
+        public JewelcraftingGemIconData(Sprite sprite, string prefabName)
         {
             Sprite = sprite;
-            DisplayName = displayName;
+            PrefabName = prefabName;
+            DisplayName = GetJewelcraftingGemDisplayName(prefabName);
         }
     }
 
@@ -41,7 +43,7 @@ public sealed partial class InventorySlotsPlugin
         return UpdateCraftingGemIconRow(panel, gems, ref cachedRow, bottomLeft, iconSize, gap);
     }
 
-    private static bool UpdateCraftingGemIconRow(RectTransform panel, List<JewelcraftingGemIconData> gems, ref RectTransform? cachedRow, Vector2 bottomLeft, float iconSize, float gap, bool enableIconTooltips = true)
+    private static bool UpdateCraftingGemIconRow(RectTransform panel, List<JewelcraftingGemIconData> gems, ref RectTransform? cachedRow, Vector2 bottomLeft, float iconSize, float gap, bool enableIconTooltips = true, bool lookupOnly = false)
     {
         if (gems.Count == 0)
         {
@@ -79,10 +81,12 @@ public sealed partial class InventorySlotsPlugin
             if (enableIconTooltips && IsPinnedTooltipTransform(panel))
             {
                 ConfigurePinnedGemIconTooltip(iconRect, displayName);
+                CodexLookupTarget.Bind(image, null, gems[i].PrefabName, lookupOnly: true);
             }
             else
             {
                 image.raycastTarget = enableIconTooltips;
+                CodexLookupTarget.Bind(image, null, enableIconTooltips || lookupOnly ? gems[i].PrefabName : null, lookupOnly);
                 ConfigureCraftingGemIconTooltip(iconRect, displayName);
             }
         }
@@ -259,7 +263,7 @@ public sealed partial class InventorySlotsPlugin
                 sprite ??= GetJewelcraftingGemSprite(prefabName);
                 if (sprite != null && !IsUnityNull(sprite))
                 {
-                    gems.Add(new JewelcraftingGemIconData(sprite, GetJewelcraftingGemDisplayName(prefabName)));
+                    gems.Add(new JewelcraftingGemIconData(sprite, prefabName));
                 }
             }
         }
@@ -294,7 +298,7 @@ public sealed partial class InventorySlotsPlugin
                 Sprite? sprite = GetJewelcraftingGemSprite(prefabName);
                 if (sprite != null && !IsUnityNull(sprite))
                 {
-                    gems.Add(new JewelcraftingGemIconData(sprite, GetJewelcraftingGemDisplayName(prefabName)));
+                    gems.Add(new JewelcraftingGemIconData(sprite, prefabName));
                 }
             }
 

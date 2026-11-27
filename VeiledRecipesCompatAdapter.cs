@@ -21,6 +21,7 @@ public sealed partial class InventorySlotsPlugin
         private readonly PropertyInfo _unknownDescriptionTextProperty;
         private readonly PropertyInfo _unknownRequirementTextProperty;
         private readonly PropertyInfo? _groupUnknownRecipePreviewsBelowKnownRecipesProperty;
+        private Func<Player, Recipe, bool>? _shouldMaskCatalogRecipe;
 
         private VeiledRecipesApi(
             ShouldMaskRecipePairDelegate shouldMaskRecipePair,
@@ -100,6 +101,11 @@ public sealed partial class InventorySlotsPlugin
                     unknownDescriptionTextProperty,
                     unknownRequirementTextProperty,
                     groupUnknownRecipePreviewsBelowKnownRecipesProperty);
+                MethodInfo? mask = compatType!.GetMethod("ShouldMaskRecipe", BindingFlags.Public | BindingFlags.Static,
+                    null, new[] { typeof(Player), typeof(Recipe) }, null);
+                if (mask?.ReturnType == typeof(bool))
+                    api._shouldMaskCatalogRecipe = (Func<Player, Recipe, bool>?)Delegate.CreateDelegate(
+                        typeof(Func<Player, Recipe, bool>), mask, throwOnBindFailure: false);
                 detail = "";
                 return true;
             }
@@ -120,6 +126,17 @@ public sealed partial class InventorySlotsPlugin
         public bool GroupUnknownRecipePreviewsBelowKnownRecipes => GetBoolProperty(_groupUnknownRecipePreviewsBelowKnownRecipesProperty, fallback: false);
 
         public bool HasUnknownRecipePreviewApi => _isUnknownRecipePreview != null;
+
+        // A catalog recipe has no owned upgrade target. Older APIs lack this direct recipe query.
+        internal bool ShouldMaskCatalogRecipe(Player player, Recipe recipe)
+        {
+            if (_shouldMaskCatalogRecipe != null)
+            {
+                try { return _shouldMaskCatalogRecipe(player, recipe); }
+                catch { /* Limit this lookup to learned recipes if the optional provider fails. */ }
+            }
+            return !player.IsRecipeKnown(recipe.m_item.m_itemData.m_shared.m_name);
+        }
 
         public bool ShouldMaskRecipePair(Player player, InventoryGui.RecipeDataPair pair)
         {

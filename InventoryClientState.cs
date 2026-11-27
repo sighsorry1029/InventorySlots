@@ -73,6 +73,12 @@ public sealed partial class InventorySlotsPlugin
         }
     }
 
+    private static InventorySlotsClientInventoryState GetClientInventoryState()
+    {
+        EnsureClientStateLoaded();
+        return InventoryClient.ClientState.Inventory;
+    }
+
     private static InventorySlotsClientPlayerState? GetClientPlayerState(string playerId, bool create)
     {
         EnsureClientStateLoaded();

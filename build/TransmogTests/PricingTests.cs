@@ -42,6 +42,8 @@ internal static class PricingTests
         string exotic = "Item #'quoted' \"Name\"";
         var costs = new Dictionary<string, int> { ["Wood,Core"] = 5, ["Coins"] = 2, ["Quartz:2%"] = 1 };
         string generated = NativeTransmogPricing.FormatRow(exotic, false, false, "auto", costs, 9) + "  # recipe; coins=9";
+        Check(generated.Contains("Quartz%3A2%25:1, Wood%2CCore:5, Coins:2, coins=9"),
+            "Reference materials are sorted by prefab ID with the Coins ingredient last and the coin price kept separate");
         var copy = NativeTransmogPricing.ParseOverrides(generated)[exotic];
         Check(!copy.LookEnabled && !copy.RequireDiscovery && copy.Coins == 9 && copy.Family == null &&
               copy.Materials != null && costs.All(e => copy.Materials[e.Key] == e.Value),

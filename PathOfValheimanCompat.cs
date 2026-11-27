@@ -225,6 +225,7 @@ public sealed partial class InventorySlotsPlugin
         // Stats is local-character state. Bound Gear is independent of the
         // equipment-system toggle; read the effect at death, never cache it.
         if (player == null || player != Player.m_localPlayer) return false;
+        if (_requirePovBoundGear?.Value == Toggle.Off) return true;
         // Failure removes only the extra node requirement. The caller still
         // applies the configured YAML toggle/selection and death recovery rules.
         try { return _povHasDeathKeepStat?.Invoke("BoundGear") ?? true; }

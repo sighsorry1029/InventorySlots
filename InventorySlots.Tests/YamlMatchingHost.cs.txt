@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using ItemData = ItemDrop.ItemData;
+using ItemType = ItemDrop.ItemData.ItemType;
 
 public sealed class ItemDrop
 {
@@ -14,7 +15,9 @@ public sealed class ItemDrop
         public GameObject? m_dropPrefab;
         public SharedData m_shared = new();
         public string Kind = "";
-        public sealed class SharedData { public string m_name = ""; }
+        public enum ItemType { Misc, Material, OneHandedWeapon, TwoHandedWeapon, Ammo, AmmoNonEquipable, Fish, Consumable }
+        public sealed class Attack { public string m_attackAnimation = ""; }
+        public sealed class SharedData { public string m_name = "", m_ammoType = ""; public ItemType m_itemType; public Attack m_attack = new(); public float m_food, m_foodStamina, m_foodEitr; public int m_value; }
     }
 }
 namespace UnityEngine
@@ -45,6 +48,9 @@ namespace InventorySlots
         private enum SlotKind { BuiltIn, CustomEquipment, Quick }
         private sealed class SlotDefinition
         {
+            public SlotDefinition() {}
+            public SlotDefinition(string id, string name, SlotKind kind, Func<ItemData, bool> accepts)
+            { Id = id; Kind = kind; Predicate = accepts; }
             public string Id = "crown";
             public string? PovCell;
             public SlotKind Kind = SlotKind.CustomEquipment;
@@ -61,25 +67,53 @@ namespace InventorySlots
         }
         private static PovFixture? _pov;
         private static readonly YamlRoot _yamlConfig = new();
+        private const string JewelcraftingRingSlotId = "jewelcrafting.ring", JewelcraftingNecklaceSlotId = "jewelcrafting.necklace";
+        private static readonly List<SlotDefinition> SlotDefinitions = new();
+        private static bool HasJewelcraftingActive = true, ringOn, necklaceOn;
+        private static bool IsJewelcraftingRingSlotEnabled() => HasJewelcraftingActive && ringOn;
+        private static bool IsJewelcraftingNecklaceSlotEnabled() => HasJewelcraftingActive && necklaceOn;
         // The original-DLL Mono suite covers trinket ownership; this fixture
         // exercises only equipment unlock policy.
         private static bool IsPathOfValheimanTrinketSlot(SlotDefinition slot) =>
             _pov != null && (slot.PovCell == "trinket" || slot.PovCell?.StartsWith("trinket.") == true);
+        private static class CraftingRecipes { public static void ResetSortKeys() { } }
         private static class InventoryDefinitions
         {
+            public static readonly Dictionary<string, HashSet<string>> SectionPrefabNames = new();
             public static readonly Dictionary<string, YamlMatchToken> YamlMatchTokens = new(StringComparer.Ordinal);
             public static readonly Dictionary<string, bool> EquipmentSlotUnlockCache = new(StringComparer.Ordinal);
             public static string EquipmentSlotUnlockCacheSignature = "";
             public static int SlotDefinitionVersion;
             public static int CachedObjectDbItemCount = -1;
         }
-        private sealed class ItemClassification { public Dictionary<string, bool> BuiltInGroupMatches = new(); }
+        private sealed class ItemClassification { public Dictionary<string, bool> BuiltInGroupMatches = new(); public bool? FoodSection; }
+        private static bool MatchFeastCategory(ItemData item) => item.Kind == "feast";
+        private static bool MatchFoodPrepCategory(ItemData item) => item.Kind == "foodprep";
+        private static bool MatchNativeMeleeCategory(ItemData item) => false;
+        private static bool MatchNativeRangedCategory(ItemData item) => MatchAmmoCategory(item);
+        private static bool MatchRangedWeaponOrProjectile(ItemData item) => item.Kind == "arrow";
+        private static bool MatchNativeMagicCategory(ItemData item) => false;
+        private static bool MatchMagicCategory(ItemData item) => MatchConfiguredCustomGroupInCraftingGroup(item, "magic");
+        private static bool MatchArmorCategory(ItemData item) => item.Kind == "armor";
+        private static bool MatchConsumableCategory(ItemData item) => item.Kind == "potion";
+        private static bool MatchMeadBaseCategory(ItemData item) => item.Kind == "meadbase" || MatchConfiguredCustomGroupInCraftingGroup(item, "meadbase");
+        private static bool MatchToolCategory(ItemData item) => false;
         private static readonly Dictionary<string, Func<ItemData, bool>> BuiltInGroupMatchers = new()
         {
-            ["armor"] = item => item.Kind == "armor", ["helmet"] = item => item.Kind == "helmet"
+            ["armor"] = item => item.Kind == "armor", ["helmet"] = item => item.Kind == "helmet",
+            ["sword"] = _ => false,
+            /* GROUP PREDICATES */
         };
         private static readonly Dictionary<string, string> ItemNameTokens = new(StringComparer.OrdinalIgnoreCase);
         private static readonly Dictionary<string, List<string>> PredefinedGroupDefinitions = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, List<string>> PredefinedGroupOrders = new();
+        private static readonly List<string> PredefinedGroupOrder = new();
+        private static class Log
+        {
+            internal static readonly List<string> Warnings = new();
+            public static void LogWarning(string message) => Warnings.Add(message);
+        }
+        private static string? GetMeleeFamilyId(ItemData item) => ItemGroupRegistry.MeleeFamilyIds.Contains(item.Kind) ? item.Kind : null;
         private static int Normalizations, Classifications, Checks, PrefabReads;
         private static bool Progression = true;
         private static ItemClassification GetItemClassification(ItemData item) { Classifications++; return new(); }
@@ -116,18 +150,256 @@ namespace InventorySlots
             InventoryDefinitions.CachedObjectDbItemCount = -1; ObjectDB.instance = new();
             Normalizations = Classifications = 0; Progression = true;
         }
+        private static void CheckJewelrySlots()
+        {
+            var ring = Item("JC_Ring_Test", "$jc_ring_test");
+            var charm = Item("TestCharm", "$item_charm");
+            _yamlConfig.Slots = InventorySlotsConfigCore.ParseYaml("""
+                Slots:
+                  - id: jewelcrafting.ring
+                    enabled: false
+                    items: [TestCharm]
+                """).Slots;
+            void Rebuild()
+            {
+                SlotDefinitions.Clear();
+                foreach (var entry in InventorySlotsConfigCore.GetEnabledSlotEntries(_yamlConfig.Slots, JewelcraftingRingSlotId, JewelcraftingNecklaceSlotId))
+                    AddJewelcraftingSlot(entry.Slot, entry.Id);
+            }
+            ringOn = necklaceOn = true;
+            Rebuild();
+            Require(SlotDefinitions.Single().Id == JewelcraftingNecklaceSlotId, "Disabled ring leaves auto necklace active");
+            Require(IsJewelcraftingDedicatedJewelryItem(ring) && !IsJewelcraftingDedicatedJewelryItem(charm),
+                "Native ring bypasses Utility while a disabled slot's extra item can use Utility");
+            _yamlConfig.Slots[0].Enabled = true;
+            ringOn = false;
+            Rebuild();
+            Require(SlotDefinitions.Single().Id == JewelcraftingNecklaceSlotId && !IsJewelcraftingDedicatedJewelryItem(ring),
+                "YAML cannot force a native Utility ring into a dedicated slot");
+            ringOn = true;
+            necklaceOn = false;
+            Rebuild();
+            Require(SlotDefinitions.Single().Id == JewelcraftingRingSlotId && SlotDefinitions[0].Accepts(charm),
+                "Re-enabling ring restores its extra items independently of necklace");
+            HasJewelcraftingActive = false;
+            Rebuild();
+            Require(SlotDefinitions.Count == 0, "Absent Jewelcrafting supplies neither slot");
+            _yamlConfig.Slots.Clear();
+        }
+
+        private static void CheckFishingAndTankardRules()
+        {
+            AddBuiltInPredefinedGroupOrders();
+            var horn = Item("TankardOdin", "$item_oden");
+            horn.m_shared.m_itemType = ItemType.OneHandedWeapon;
+            horn.m_shared.m_attack.m_attackAnimation = "emote_drink";
+            Require(Match(horn, "tankards") && Match(horn, "Melee"), "Odin horn uses automatic tankards");
+            horn.m_shared.m_attack.m_attackAnimation = "emote_drink_extra";
+            Require(!Match(horn, "tankards"), "Tankard requires exact primary action");
+            horn.m_shared.m_attack.m_attackAnimation = "emote_drink";
+            horn.m_shared.m_itemType = ItemType.TwoHandedWeapon;
+            Require(!Match(horn, "tankards"), "Drinking action alone is insufficient");
+            horn.m_shared.m_itemType = ItemType.OneHandedWeapon;
+            var old = new Dictionary<string, List<string>> {
+                ["tankards"] = new() { "Tankard", "Tankard_dvergr", "TankardAnniversary" },
+                ["Misc"] = new() { "trophy", "valuable" }, ["Food"] = new() { "healthfood", "feast" },
+                ["Consumable"] = new() { "mead", "potion" }, ["Meadbase"] = new() { "specialbase" },
+                ["specialbase"] = new() { "Stone" } };
+            ApplyYamlGroups(old);
+            Require(Match(horn, "tankards") && PredefinedGroupOrders["misc"].SequenceEqual(new[] { "trophy","valuable","fish","bait","ammo","material" }) &&
+                PredefinedGroupOrders["food"].SequenceEqual(new[] { "healthfood", "foodprep", "feast" }), "Older stock profile adopts auto matching and new subgroup ranks");
+            Require(PredefinedGroupOrders["consumable"].SequenceEqual(new[] { "mead", "meadbase", "potion" }) &&
+                MatchConfiguredCustomGroupInCraftingGroup(Item("Stone", "$stone"), "meadbase"), "Older consumable order and custom mead bases load together");
+            old["tankards"] = new() { "Cup" };
+            ApplyYamlGroups(old);
+            var cup = Item("Cup", "$item_cup");
+            Require(Match(horn, "tankards") && Match(cup, "tankards") && Match(cup, "Melee"),
+                "Both automatic and additional tankards belong to the subgroup and section");
+            old["tankards"].Clear();
+            ApplyYamlGroups(old);
+            Require(!Match(cup, "tankards") && Match(horn, "tankards"), "Empty additions retain automatic tankards");
+
+            var bait = Item("ModLure", "$lure");
+            bait.m_shared.m_ammoType = "$item_fishingbait";
+            foreach (var type in new[] { ItemType.Ammo, ItemType.AmmoNonEquipable }) {
+                bait.m_shared.m_itemType = type;
+                Require(Match(bait, "bait") && Match(bait, "ammo"), "Equippable and non-equippable fishing ammo retain the broad ammo group");
+            }
+            bait.m_shared.m_ammoType = "$item_fishingbait_other";
+            Require(!Match(bait, "bait"), "Fishing bait token is matched in full");
+            bait.m_shared.m_ammoType = "$item_fishingbait";
+            bait.m_shared.m_itemType = ItemType.TwoHandedWeapon;
+            Require(!Match(bait, "bait"), "A rod using the same ammo type is not bait");
+            bait.m_shared.m_itemType = ItemType.Fish;
+            Require(Match(bait, "fish") && !Match(bait, "bait"), "Native fish type sorts separately");
+        }
+        private static void CheckMaterialRules()
+        {
+            _yamlConfig.Groups = new();
+            RebuildPredefinedGroups();
+            _yamlConfig.QuickSlots = new() { "material" };
+            var iron = Item("Iron", "$item_iron");
+            var stone = Item("Stone", "$item_stone");
+            var ruby = Item("Ruby", "$item_ruby");
+            var key = Item("CryptKey", "$item_cryptkey");
+            foreach (var item in new[] { iron, stone, ruby }) item.m_shared.m_itemType = ItemType.Material;
+            ruby.m_shared.m_value = 20;
+            Require(QuickSlotAcceptsItem(iron) && QuickSlotAcceptsItem(stone) && Match(iron, "Misc"),
+                "Ordinary materials match the material subgroup and Misc section");
+            Require(!QuickSlotAcceptsItem(ruby) && Match(ruby, "valuable") && Match(ruby, "Misc") &&
+                !QuickSlotAcceptsItem(key) && Match(key, "Misc"), "Valuables and ungrouped items stay in Misc");
+            foreach (string kind in new[] { "foodprep", "feast", "meadbase", "potion" })
+            {
+                var item = Item("Mod_" + kind, "$item_" + kind, kind);
+                item.m_shared.m_itemType = ItemType.Material;
+                Require(!QuickSlotAcceptsItem(item) && !Match(item, "Misc"), "Earlier section takes priority for " + kind);
+            }
+            var ammo = Item("GenericAmmo", "$ammo");
+            ammo.m_shared.m_itemType = ItemType.Ammo;
+            Require(Match(ammo, "Misc") && Match(ammo, "ammo") && !QuickSlotAcceptsItem(ammo), "Other ammunition belongs in Misc");
+            ammo.Kind = "arrow";
+            Require(!Match(ammo, "Misc") && Match(ammo, "ammo"), "Ranged arrows keep the broad ammo rule");
+            _yamlConfig.Groups = new() {
+                ["Misc"] = new() { "ores", "material", "valuable" }, ["ores"] = new() { "Iron" },
+                ["Food"] = new() { "Stone" }, ["material"] = new() { "CryptKey" }
+            };
+            RebuildPredefinedGroups();
+            Require(!QuickSlotAcceptsItem(iron) && Match(iron, "ores") && Match(iron, "Misc") &&
+                !QuickSlotAcceptsItem(stone) && Match(stone, "Food"), "Explicit groups take priority over automatic material membership");
+            Require(QuickSlotAcceptsItem(key) && Match(key, "Misc") && PredefinedGroupOrders["misc"].IndexOf("material") == 1,
+                "Explicit material additions and a custom material sort position are honored");
+            _yamlConfig.Groups = new() { ["sword"] = new() { "Iron" } };
+            RebuildPredefinedGroups();
+            Require(Match(iron, "sword") && Match(iron, "Melee") && !Match(iron, "material"),
+                "An explicit weapon group addition takes priority for a material prefab");
+            _yamlConfig.Groups.Clear();
+            RebuildPredefinedGroups();
+            Require(!Match(iron, "sword") && !Match(iron, "Melee") && Match(iron, "material"),
+                "Removing the weapon group addition restores automatic material membership");
+        }
+
+        private static void CheckFoodRules()
+        {
+            ApplyYamlGroups(new Dictionary<string, List<string>> {
+                ["Food"] = new() { "food", "feast", "foodprep", "mygroup" }, ["mygroup"] = new() { "CustomServing" }
+            });
+            Require(PredefinedGroupOrders["food"].SequenceEqual(new[] { "food", "feast", "foodprep", "mygroup" }),
+                "An explicitly configured Food order survives a reload");
+            var old = new List<string> { "healthfood", "staminafood", "eitrfood" };
+            foreach (var (id, kind, hp, stamina, eitr, ordinary, section) in new[] {
+                ("Meal", "", 20, 5, 0, true, true), ("Balanced", "", 10, 10, 0, true, true),
+                ("EitrMeal", "", 50, 10, 1, true, true), ("Banquet", "feast", 30, 0, 0, false, true),
+                ("Dough", "foodprep", 0, 0, 0, false, true), ("CustomServing", "", 0, 0, 0, false, true),
+                ("Stone", "", 0, 0, 0, false, false)
+            }) {
+                var item = Item(id, "$" + id, kind);
+                if (hp > 0) item.m_shared.m_itemType = ItemType.Consumable;
+                item.m_shared.m_food = hp; item.m_shared.m_foodStamina = stamina; item.m_shared.m_foodEitr = eitr;
+                _yamlConfig.QuickSlots = old;
+                Require(QuickSlotAcceptsItem(item) == ordinary, "Legacy food slots for " + id);
+                _yamlConfig.QuickSlots = new() { "food" };
+                Require(QuickSlotAcceptsItem(item) == ordinary && Match(item, "Food") == section &&
+                    Match(item, "food") == ordinary, "Food section and food subgroup for " + id);
+            }
+            var dough = Item("Dough", "$dough", "foodprep");
+            ApplyYamlGroups(new Dictionary<string, List<string>> { ["foodprep"] = new() });
+            Require(Match(dough, "Food") && !Match(dough, "food"), "Empty additions retain automatic preparations in the Food section");
+            ApplyYamlGroups(new() { ["eitrfood"] = new() { "SpecialMeal" }, ["food"] = new() { "NotAMeal" } });
+            var extra = Item("SpecialMeal", "$extra");
+            Require(Match(extra, "eitrfood") && Match(extra, "food") && Match(extra, "Food") && !Match(extra, "healthfood") &&
+                !Match(Item("NotAMeal", "$not"), "food"), "The food aggregate inherits only from the three stat groups");
+        }
+
+        private static void CheckDirectSectionPrefabs()
+        {
+            _yamlConfig.Groups = new() {
+                ["Melee"] = new() { "Sword", "tankards", "Good_Cup", "EmptyGroup" },
+                ["Food"] = new() { "SectionFood" },
+                ["EmptyGroup"] = new()
+            };
+            RebuildPredefinedGroups();
+            _yamlConfig.QuickSlots = new() { "Melee" };
+            var cup = Item("good_cup(Clone)", "$same");
+            var empty = Item("EmptyGroup", "$empty");
+            var namedSword = Item("sword", "$literal");
+            Require(QuickSlotAcceptsItem(cup) && !Match(cup, "tankards") &&
+                !QuickSlotAcceptsItem(Item("Good-Cup", "$same")) && !QuickSlotAcceptsItem(Item("GoodCup", "$same")),
+                "Direct section membership uses the prefab ID with punctuation and ignores case");
+            Require(!QuickSlotAcceptsItem(empty) && !QuickSlotAcceptsItem(namedSword) &&
+                QuickSlotAcceptsItem(Item("TwinBlade", "$pair", "dualsword")),
+                "Empty custom groups and built-in groups take precedence over same-named prefabs");
+            var serving = Item("SectionFood", "$serving");
+            Require(Match(serving, "Food") && !Match(serving, "food"), "Direct Food entries do not expand the ordinary food subgroup");
+            _yamlConfig.Groups = new() { ["Melee"] = new() { "EmptyGroup" } };
+            RebuildPredefinedGroups();
+            Require(QuickSlotAcceptsItem(empty) && !QuickSlotAcceptsItem(cup),
+                "Reload reinterprets a removed group as a direct prefab even with zero custom definitions");
+            _yamlConfig.Groups = new() { ["Food"] = new() { "singleSword" }, ["singleSword"] = new() { "sword" } };
+            RebuildPredefinedGroups();
+            Require(Match(namedSword, "Food") && !Match(Item("TwinBlade", "$pair", "dualsword"), "Food"),
+                "A one-member custom group can select a prefab whose name collides with a group");
+            _yamlConfig.Groups.Clear();
+            RebuildPredefinedGroups();
+        }
+
         public static void Check()
         {
+            CheckJewelrySlots();
+            Reset();
+            CheckMaterialRules();
+            Reset();
+            CheckDirectSectionPrefabs();
+            Reset();
+            CheckFoodRules();
+            Reset();
+            CheckFishingAndTankardRules();
+            Reset();
+            PredefinedGroupOrders.Clear();
+            AddBuiltInPredefinedGroupOrders();
+            ApplyYamlGroups(new Dictionary<string, List<string>> {
+                ["Meadbase"] = new(), ["Consumable"] = new() { "mead", "potion" }
+            });
+            Require(!PredefinedGroupDefinitions.ContainsKey("meadbase") && !PredefinedGroupOrders.ContainsKey("meadbase") &&
+                PredefinedGroupOrders["consumable"].SequenceEqual(new[] { "mead", "meadbase", "potion" }),
+                "The old empty Meadbase section adds no group and the legacy consumable list gains the meadbase subgroup");
+            ApplyYamlGroups(new Dictionary<string, List<string>> {
+                ["Melee"] = new() { "sword", "tankards", "myWeapons", "UnknownItem" }, ["dualsword"] = new() { "Wood" },
+                ["sword"] = new() { "BroadBlade" }, ["myWeapons"] = new() { "OddWeapon" }, ["warpike"] = new()
+            });
+            var customWood = Item("Wood", "$item_wood");
+            _yamlConfig.QuickSlots = new() { "dualsword", "warpike" };
+            Require(QuickSlotAcceptsItem(customWood) && Match(customWood, "sword") && Match(customWood, "Melee") &&
+                !Match(customWood, "1hsword"), "Additional dual swords inherit the sword and Melee rules");
+            var broadBlade = Item("BroadBlade", "$broad");
+            Require(Match(broadBlade, "sword") && Match(broadBlade, "Melee") && !Match(broadBlade, "dualsword", "1hsword") &&
+                Match(Item("OddWeapon", "$odd"), "Melee") && Match(Item("UnknownItem", "$unknown"), "Melee"),
+                "Broad additions do not create a subtype and sections accept both custom groups and direct prefabs");
+            var pair = Item("Pair", "$item_pair", "dualsword");
+            var single = Item("Blade", "$item_blade", "1hsword");
+            Require(QuickSlotAcceptsItem(pair) && !QuickSlotAcceptsItem(single) &&
+                Match(single, "sword") && Match(pair, "sword") && Match(single, "1hsword") && !Match(pair, "1hsword"),
+                "Quick slots can select an exact family or the full weapon group");
+            _yamlConfig.QuickSlots = new() { "favorite" };
+            Require(!QuickSlotAcceptsItem(customWood) && !PredefinedGroupOrders["global"].Contains("favorite"),
+                "Favorite has no implicit YAML membership or sort priority");
+            ApplyYamlGroups(new() { ["favorite"] = new() { "Wood" } });
+            Require(QuickSlotAcceptsItem(customWood) && !QuickSlotAcceptsItem(pair),
+                "A custom favorite group accepts only its listed items");
+            _yamlConfig.Groups = new() { ["sword"] = new() { "BroadBlade" }, ["dualsword"] = new() };
+            RebuildPredefinedGroups();
+            Require(!Match(customWood, "dualsword", "sword", "Melee") && Match(broadBlade, "sword") &&
+                Match(pair, "dualsword") && Match(pair, "Melee"), "Reload removes inherited additions and retains native members");
             Reset();
             var crown = Item("HelmetCircletBronze_TW(Clone)", "$item_bronze_circlet", "helmet");
             PrefabReads = 0;
             Require(ItemMatchesPredefinedGroup(crown, "Helmet") && PrefabReads == 0, "built-in predicate does not prepare YAML identity");
             PredefinedGroupDefinitions["helmet"] = new();
-            Require(!ItemMatchesPredefinedGroup(crown, "helmet"), "empty custom override blocks built-in fallback");
+            Require(ItemMatchesPredefinedGroup(crown, "helmet"), "empty additions preserve built-in helmets");
             PredefinedGroupDefinitions["helmet"].Add("LateHelmetAlias");
-            Require(!ItemMatchesPredefinedGroup(crown, "helmet"), "custom override rejects unregistered alias");
-            ItemNameTokens["LateHelmetAlias"] = "$item_bronze_circlet";
-            Require(ItemMatchesPredefinedGroup(crown, "helmet"), "custom override picks up late alias");
+            var extraHelmet = Item("LateCrown", "$item_late_crown");
+            Require(!ItemMatchesPredefinedGroup(extraHelmet, "helmet"), "additional alias initially absent");
+            ItemNameTokens["LateHelmetAlias"] = "$item_late_crown";
+            Require(ItemMatchesPredefinedGroup(extraHelmet, "helmet"), "additional helmet member picks up late alias");
             PredefinedGroupDefinitions.Remove("helmet");
             PrefabReads = 0;
             Require(ItemMatchesPredefinedGroup(crown, "helmet") && PrefabReads == 0, "removing override immediately restores built-in path");
@@ -168,7 +440,8 @@ namespace InventorySlots
             PredefinedGroupDefinitions["nested"] = new() { "Crowns" };
             Require(!Match(crown, "nested") && Match(Item("Crowns", ""), "nested"), "group members must remain exact, not recursive");
             PredefinedGroupDefinitions["equipment"] = new() { "Wood" };
-            Require(Match(crown, "Equipment") && !Match(crown, "equipment"), "section names remain case sensitive");
+            Require(Match(crown, "Equipment") && !Match(customWood, "Equipment") && Match(customWood, "equipment"),
+                "The canonical section resolves independently of a literal lowercase definition");
             Classifications = 0;
             Require(!ItemMatchesBuiltInPredefinedGroup(crown, "UnknownPrefab") && Classifications == 0, "unknown group must not build classifier key");
             var names = Enumerable.Range(0, 30).Select(i => "HelmetCirclet_" + i + "_TW").ToArray();
@@ -230,6 +503,11 @@ namespace InventorySlots
             Require(!IsEquipmentSlotUnlocked(player, inventory, slot), "same-count knowledge reset invalidates true");
             player.m_knownMaterial.Add("$item_crown");
             Require(IsEquipmentSlotUnlocked(player, inventory, slot), "knowledge restored");
+            player.m_knownMaterial = new HashSet<string> { "$item_wood", "$item_other", "$item_replacement" };
+            Require(!IsEquipmentSlotUnlocked(player, inventory, slot), "replacement knowledge set with the same count invalidates discovery");
+            player.m_knownMaterial.Clear();
+            player.m_knownMaterial.Add("$item_crown");
+            Require(IsEquipmentSlotUnlocked(player, inventory, slot), "cleared and refilled knowledge uses the current set");
             slot.Predicate = _ => false; InvalidateEquipmentSlotUnlockCache();
             Require(!IsEquipmentSlotUnlocked(player, inventory, slot), "slot definition reload invalidates true");
             Progression = false; slot.Calls = 0;

@@ -41,29 +41,29 @@ public sealed partial class InventorySlotsPlugin
         pickups["$unique"] = 2;
         pickups["$twins"] = 1;
         bool Known(ItemData item) => IsNativeTransmogAcquired(player, item.Id, recheckCatalog: true);
-        int Change(string key, bool learn)
+        int Change(bool learn)
         {
-            Check(TrySetNativeAppearanceAdminGrants(player, key, learn, out int changed), $"Expected a valid grant edit for {key}");
+            Check(TrySetNativeAppearanceAdminGrants(player, learn, out int changed), "Expected a valid grant edit");
             return changed;
         }
 
         Check(!Known(twinA) && !Known(twinB) && Known(historical), "Only unambiguous historical pickups reveal an appearance");
-        foreach (var invalid in new[] { "Material", "$twins", "capea", "Unknown" })
-            Check(!TrySetNativeAppearanceAdminGrants(player, invalid, true, out _), $"Reject unsupported or non-canonical ID '{invalid}'");
-        Check(Change(twinA.Id, true) == 1 && Change(twinA.Id, true) == 0 && Known(twinA) && !Known(twinB),
-            "Granting one exact prefab with a shared pickup name is idempotent");
         var other = new Player { Id = 51 };
-        Check(!IsNativeTransmogAcquired(other, twinA.Id) && !TrySetNativeAppearanceAdminGrants(other, twinA.Id, true, out _),
+        Check(!IsNativeTransmogAcquired(other, twinA.Id) && !TrySetNativeAppearanceAdminGrants(other, true, out _),
             "Another character neither inherits grants nor receives local edits");
         InventoryBusy = true;
         try
         {
-            Check(!TrySetNativeAppearanceAdminGrants(player, twinB.Id, true, out _) && !Known(twinB),
+            Check(!TrySetNativeAppearanceAdminGrants(player, true, out _) && !Known(twinB),
                 "An inventory restore in progress rejects edits");
         }
         finally { InventoryBusy = false; }
+        int granted = Change(true);
+        Check(granted == 5 && Change(true) == 0 && Known(twinA) && Known(twinB) &&
+              Known(retired) && !IsNativeTransmogAcquired(player, "Material"),
+            "The grant adds every supported catalog prefab once, including both exact IDs sharing a pickup name");
         player = Player.m_localPlayer = new Player { Id = 50, m_customData = new(player.m_customData) };
-        Check(Known(twinA) && !Known(twinB) && player.GetInventory().Items.Count == 0 &&
+        Check(Known(twinA) && Known(twinB) && player.GetInventory().Items.Count == 0 &&
               pickups.Count == 2 && pickups["$unique"] == 2 && pickups["$twins"] == 1,
             "Character save round trip preserves the exact grant without creating gear or changing vanilla pickups");
 
@@ -73,27 +73,21 @@ public sealed partial class InventorySlotsPlugin
         TestCoinPrice = 3;
         Check(TryApplyNativeTransmog(player, target, twinA.Id, out _, 3) && coins.m_stack == 4,
             "An admin grant goes through normal compatibility and coin payment");
-        Check(Change(twinA.Id, false) == 1 && Change(twinA.Id, false) == 0 && !Known(twinA) &&
+        Check(Change(false) == granted && Change(false) == 0 && !Known(twinA) &&
               GetNativeTransmogLook(player, target) == twinA.Id && coins.m_stack == 4,
             "Revoking a grant leaves an already paid registration and its coin cost intact");
         Check(TryApplyNativeTransmog(player, target, NativeLookOriginal, out _, 0) &&
               !TryApplyNativeTransmog(player, target, twinA.Id, out _, 3) && coins.m_stack == 4,
             "A revoked appearance cannot be purchased again until acquired");
 
-        Check(Change("all", true) > 0 && Change("ALL", true) == 0 && Known(twinA) && Known(twinB) &&
-              Known(retired) && !IsNativeTransmogAcquired(player, "Material"),
-            "Bulk grant reveals the supported catalog and repeated requests do not change it");
+        Check(Change(true) == granted, "Granting again restores the catalog");
         RememberPickup(player, twinA);
         var retiredPrefab = db.GetItemPrefab(retired.Id)!;
         db.m_items.Remove(retiredPrefab);
-        Check(Change(retired.Id, false) == 1, "A removed mod prefab may still be revoked by its original granted ID");
-        db.m_items.Add(retiredPrefab);
-        Check(!Known(retired) && Change(retired.Id, true) == 1, "Returning to the catalog does not restore a single revoked grant");
-        db.m_items.Remove(retiredPrefab);
-        Check(Change("all", false) > 0 && Change("all", false) == 0 && Known(twinA) && !Known(twinB) && Known(historical),
+        Check(Change(false) == granted && Change(false) == 0 && Known(twinA) && !Known(twinB) && Known(historical),
             "Revoking every grant retains exact natural acquisitions made during the grant and historical pickups");
         db.m_items.Add(retiredPrefab);
         Check(!Known(retired), "Restoring a removed mod cannot restore its revoked grant");
-        Console.WriteLine("Appearance admin grants passed (single and bulk edits, character reload, catalog changes, acquisition and payment).");
+        Console.WriteLine("Appearance admin grants passed (bulk edits, character reload, catalog changes, acquisition and payment).");
     }
 }

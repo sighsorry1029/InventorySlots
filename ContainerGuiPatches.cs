@@ -86,8 +86,14 @@ internal static class InventoryGuiShowValidateInventoryPatch
 [HarmonyPatch(typeof(InventoryGui), "Hide")]
 internal static class InventoryGuiHideRestoreContainerPanelPatch
 {
-    private static void Postfix()
+    // Hide clears the container, drag and craft timer before our UI cleanup.
+    private static void Prefix(InventoryGui __instance, out bool __state) =>
+        __state = InventorySlotsPlugin.IsPathOfValheimanCharacterActive(__instance) &&
+                  InventorySlotsPlugin.CanResumePersonalCharacterPage(__instance);
+
+    private static void Postfix(InventoryGui __instance, bool __state, bool __runOriginal)
     {
+        if (__state && __runOriginal) InventorySlotsPlugin.RetainCharacterCraftingMask(__instance);
         InventorySlotsPlugin.OnInventoryGuiHide();
     }
 }

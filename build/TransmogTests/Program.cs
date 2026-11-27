@@ -20,6 +20,10 @@ InventorySlotsPlugin.TestPreviousFamilyRegistrations();
 InventorySlotsPlugin.CheckNativeCraftFromMaterials();
 InventorySlotsPlugin.CheckGalleryMaterialPayment();
 PricingTests.Run();
+InventorySlotsPlugin.TestEncyclopediaCatalog();
+InventorySlotsPlugin.TestEncyclopediaDetailRoutes();
+InventorySlotsPlugin.TestEncyclopediaSources();
+CodexSourceCacheTests.Run();
 
 namespace InventorySlots
 {
@@ -29,6 +33,8 @@ namespace InventorySlots
             ItemGroupRegistry.Sections.ToDictionary(section => section.Id, section => section.Subgroups.ToList());
         private static readonly Dictionary<string, List<string>> PredefinedGroupDefinitions = new();
         private static string NormalizeGroupId(string? id) => InventorySlotsConfigCore.NormalizeGroupId(id);
+        private static bool MatchTankardCategory(ItemData item) => item.m_shared.m_attack.m_attackAnimation == "emote_drink";
+        private static bool HasDamagingAttack(ItemData item) => item.m_shared.m_attack.m_attackAnimation.Length > 0;
 
         private static void RememberPickup(Player player, ItemData look)
         {
@@ -199,10 +205,13 @@ namespace InventorySlots
         private static void NotifyContainerAreaInventory(Inventory bag, bool a, bool b) => TestPaymentNotify?.Invoke(bag);
         private static void RefreshCommittedNativeAppearance(Player player) { }
         private static class FavoriteMemoryAccess { public static bool IsLoading(Player player) => false; }
-        private static class Log
+        internal static class Log
         {
+            internal static string? ExpectedWarning;
+            internal static void LogDebug(string message) => Console.WriteLine(message);
             internal static void LogWarning(string message)
             {
+                if (ExpectedWarning != null && message.Contains(ExpectedWarning)) return;
                 if (!TestExpectSaveFailure || !message.Contains("injected chest save failure")) throw new Exception(message);
             }
             internal static void LogError(string message) => throw new Exception(message);
@@ -236,6 +245,12 @@ public class Player
     public bool IsOwned = true;
     public Dictionary<string, string> m_customData = new();
     public readonly HashSet<string> KnownRecipes = new(StringComparer.Ordinal);
+    public readonly HashSet<string> KnownMaterials = new(StringComparer.Ordinal);
+    public readonly Dictionary<string, int> KnownStations = new(StringComparer.Ordinal);
+    public bool IsKnownMaterial(string name) => KnownMaterials.Contains(name);
+    public readonly HashSet<string> UniqueKeys = new();
+    public bool HaveUniqueKey(string name) => UniqueKeys.Contains(name);
+    private bool KnowStationLevel(string name, int level) => KnownStations.GetValueOrDefault(name) >= level;
     public SeasonalItemGroup? CurrentSeason;
     public bool IsRecipeKnown(string name) => KnownRecipes.Contains(name);
     private readonly Inventory _bag = new();
@@ -262,6 +277,8 @@ public class PlayerProfile
 public class PlayerStats
 {
     public Dictionary<string, float> m_itemPickupStats = new();
+    public Dictionary<string, float>[] m_enemyStats = { new() };
+    public Dictionary<string, float> m_pickableStats = new();
 }
 public class ObjectDB
 {
@@ -271,7 +288,7 @@ public class ObjectDB
     public GameObject? GetItemPrefab(string key) => m_items.Find(item => item.name == key);
     public bool TryGetItemPrefab(string key, out GameObject? prefab) => (prefab = GetItemPrefab(key)) != null;
 }
-public class ItemDrop
+public class ItemDrop : Component
 {
     public string name = "";
     public ItemData m_itemData = new();
@@ -283,6 +300,7 @@ public class ItemDrop
         public enum AnimationState { Unarmed, OneHanded, TwoHandedAxe, Bow, Shield, Knives, DualAxes, TwoHandedClub, Atgeir, Crossbow, Staves, Greatsword, MagicItem, Scythe, Feaster }
         public class SharedData
         {
+            public string m_description = "";
             public ItemType m_itemType, m_attachOverride;
             public Skills.SkillType m_skillType;
             public AnimationState m_animationState = AnimationState.OneHanded;
@@ -291,6 +309,8 @@ public class ItemDrop
             public string m_name = "";
             public int m_maxStackSize = 1, m_variants;
             public object[] m_icons = { new object() };
+            public PieceTable? m_buildPieces;
+            public int m_maxQuality = 1;
         }
         public string Id = "";
         public GameObject? m_dropPrefab;
@@ -312,15 +332,27 @@ public class Recipe
 {
     public bool m_enabled = true, m_noCraftOnlyUpgrade, m_requireOnlyOneIngredient;
     public int m_amount = 1;
+    public float m_qualityResultAmountMultiplier = 1f;
+    public CraftingStation? m_craftingStation, m_repairStation;
+    public int m_minStationLevel = 1;
+    public CraftingStation? GetRequiredStation(int quality) => m_craftingStation ?? (quality > 1 ? m_repairStation : null);
+    public int GetRequiredStationLevel(int quality) => m_minStationLevel + quality - 1;
     public ItemDrop? m_item;
     public Piece.Requirement[] m_resources = Array.Empty<Piece.Requirement>();
 }
-public class Piece
+public class Piece : Component
 {
+    public string m_name = "";
+    public string m_description = "";
+    public Sprite? m_icon;
+    public CraftingStation? m_craftingStation;
+    public bool m_enabled = true;
+    public bool m_repairPiece, m_removePiece;
+    public Requirement[] m_resources = Array.Empty<Requirement>();
     public class Requirement
     {
         public ItemDrop? m_resItem;
-        public int m_amount, m_amountPerLevel;
+        public int m_amount, m_amountPerLevel, m_extraAmountOnlyOneIngredient;
         public bool m_upgraderResource;
         public int GetAmount(int quality)
         {
@@ -330,7 +362,7 @@ public class Piece
         }
     }
 }
-public class SeasonalItemGroup { public List<Recipe> Recipes = new(); }
+public class SeasonalItemGroup { public List<Recipe> Recipes = new(); public List<GameObject> Pieces = new(); }
 namespace HarmonyLib { public class HarmonyPatch : Attribute { public HarmonyPatch(Type type, string method) { } } }
 namespace UnityEngine
 {
@@ -364,19 +396,32 @@ namespace UnityEngine
         {
             name = prefabName;
             Drop = drop!;
-            if (drop != null) drop.name = name;
+            if (drop != null) { drop.name = name; drop.gameObject = this; }
             transform = new Transform(this);
         }
         public string name;
         public bool activeInHierarchy = true;
         public ItemDrop Drop;
         public Transform transform;
-        public T? GetComponent<T>() where T : class => Drop as T;
+        public readonly List<Component> Components = new();
+        public T? GetComponent<T>() where T : class => Drop as T ?? Components.OfType<T>().FirstOrDefault();
+        public void GetComponentsInChildren<T>(bool includeInactive, List<T> results) where T : Component
+        {
+            results.Clear();
+            Collect(this);
+            void Collect(GameObject node)
+            {
+                results.AddRange(node.Components.OfType<T>());
+                for (int i = 0; i < node.transform.childCount; i++)
+                    Collect(node.transform.GetChild(i).gameObject);
+            }
+        }
     }
     public static class Time { public static int frameCount; public static float realtimeSinceStartup; }
 }
 public static class Utils
 {
+    public static string GetSaveDataPath(FileHelpers.FileSource source) => CodexSourceCacheTests.CurrentTestDirectory;
     public static Transform? FindChild(Transform parent, string name)
     {
         for (int i = 0; i < parent.childCount; i++)

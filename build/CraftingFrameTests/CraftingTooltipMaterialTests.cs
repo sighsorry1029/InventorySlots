@@ -103,13 +103,16 @@ public static class Host
     }
     private static RectTransform EnsureCraftingTooltipRecipeRow(RectTransform owner) => owner;
     private static void ConfigureCraftingTooltipRecipeSlot(RectTransform row, int index, object icon, string amount,
-        bool available, float slotSize, string tooltipTopic, bool enableTooltip, Color? iconColor = null, Color? amountColor = null)
+        bool available, float slotSize, string tooltipTopic, bool enableTooltip, Color? iconColor = null, Color? amountColor = null,
+        bool stationLevel = false, GameObject prefab = null)
     {
         var slot = EnsureCraftingTooltipRecipeSlot(row, index);
         slot.gameObject.SetActive(true);
         slot.Label = tooltipTopic;
         slot.Amount = amount;
         slot.DimAmount = amountColor == Color.gray;
+        slot.StationBadge = stationLevel;
+        slot.LookupPrefab = enableTooltip ? prefab : null;
     }
     private static void ConfigurePathOfValheimanReturnRow(RectTransform row, InventoryGui.RecipeDataPair pair,
         float slotSize, float gap, bool tooltips)
@@ -135,10 +138,14 @@ public static class Host
             float height = ConfigureCraftingTooltipRecipeRow(row, pair, new Vector2(3, 4), 20f, 3f);
             Expect(height == 20 * rows + 3 * (rows - 1) && row.sizeDelta == new Vector2(112, height), "Wrapped dimensions " + count);
             var station = row.Children.Single(c => c.Label == "bench" && c.gameObject.activeSelf);
+            Expect(station.LookupPrefab == Player.m_localPlayer.GetCurrentCraftingStation().gameObject, "Station lookup uses the station prefab");
             Expect(station.anchoredPosition == new Vector2(92, height - 20), "Station stays in top-right cell");
+            Expect(station.StationBadge && station.Amount == "1" && row.Children.Count(c => c.StationBadge) == 1,
+                "Only the required station shows its required level");
             for (int i = 0; i < count; i++)
             {
                 var cell = row.Children.Single(c => c.Label == materials[i].m_resItem.name && c.gameObject.activeSelf);
+                Expect(cell.LookupPrefab == materials[i].m_resItem.gameObject, "Ingredient lookup follows the displayed ingredient after reuse");
                 Expect(cell.anchoredPosition == new Vector2((i % 4) * 23, height - 20 - (i / 4) * 23), "Position of material " + (i + 1));
             }
         }
@@ -149,7 +156,7 @@ public static class Host
         Expect(row.Children.Single(c => c.Label == "fish9").Amount == "7/1", "Last-row amount refresh");
         Masked = true;
         ConfigureCraftingTooltipRecipeRow(row, pair, default, 20f, 3f);
-        Expect(row.Children.Single(c => c.Label == "?").Amount == "?" &&
+        Expect(row.Children.Single(c => c.Label == "?").LookupPrefab == null && row.Children.Single(c => c.Label == "?").Amount == "?" &&
             !GetCraftingTooltipRecipeRowSignature(pair, out _).Contains("fish9"), "Unknown last-row material stays masked");
         Masked = false;
         string paid = GetCraftingTooltipRecipeRowSignature(pair, out _);
@@ -204,6 +211,7 @@ public static class Host
         Expect(salvageRows == 1, "Salvage preview retains a single return row");
         ConfigureCraftingTooltipRecipeRow(row, pair, default, 20f, 3f);
         Expect(row.Children.Count(c => c.gameObject.activeSelf) == 5 && row.sizeDelta.y == 20, "Salvage clears old material rows");
+        Expect(!row.Children.Any(c => c.StationBadge), "Salvage returns clear the previous station badge");
         var panel = new RectTransform();
         CraftingUi.HoverTooltipText.preferredHeight = 75f;
         LayoutCraftingHoverTooltipPanel(panel, row, 410f, 100f, 8f, true, true, false);
@@ -238,10 +246,10 @@ public class Recipe
     public int GetRequiredStationLevel(int quality) => 1;
 }
 public class Requirement { public ItemDrop m_resItem; public int Stock, Amount = 1; public bool m_upgraderResource; public int GetAmount(int quality) => Amount; }
-public class ItemDrop { public string name; public ItemData m_itemData = new(); }
+public class ItemDrop { public string name; public GameObject gameObject = new(); public ItemData m_itemData = new(); }
 public class ItemData { public int m_quality = 1; public object GetIcon() => this; public Shared m_shared = new(); public class Shared { public string m_name; } }
-public class CraftingStation { public bool m_upgrader; public string m_name = "bench"; public object m_icon = new(); public int GetLevel() => 1; }
-public class Player { public static Player m_localPlayer = new(); public CraftingStation GetCurrentCraftingStation() => new(); public bool IsKnownMaterial(string name) => true; }
+public class CraftingStation { public bool m_upgrader; public GameObject gameObject = new(); public string m_name = "bench"; public object m_icon = new(); public int GetLevel() => 1; }
+public class Player { public static Player m_localPlayer = new(); private readonly CraftingStation station = new(); public CraftingStation GetCurrentCraftingStation() => station; public bool IsKnownMaterial(string name) => true; }
 public static class Mathf
 {
     public static int Max(int a, int b) => Math.Max(a, b);
@@ -273,7 +281,7 @@ public class GameObject
 }
 public class RectTransform
 {
-    public bool DimAmount; public string name, Label, Amount; public GameObject gameObject = new();
+    public bool DimAmount; public string name, Label, Amount; public bool StationBadge; public GameObject gameObject = new(), LookupPrefab;
     public enum Axis { Horizontal, Vertical }
     public void SetSizeWithCurrentAnchors(Axis axis, float size) { }
     public RectTransform parent;

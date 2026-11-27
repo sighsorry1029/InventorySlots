@@ -113,6 +113,17 @@ internal static partial class Program
             Check(!Allowed(player) && Prepare().Count == 0, "Death Keep: no loaded PoV progression does not unlock YAML rules");
             Node(false);
             Check(!Allowed(player) && Prepare().Count == 0 && items.Count == 3, "Death Keep: unallocated BoundGear leaves all items available for native death handling");
+            var requireBoundGear = (ConfigEntryBase)plugin.GetField("_requirePovBoundGear", Statics)!.GetValue(null)!;
+            requireBoundGear.BoxedValue = off;
+            held = Prepare();
+            Check(held.Count == 1 && !items.Contains(spare) && items.Contains(weapon) && items.Contains(food),
+                "Death Keep: disabling the node requirement allows only YAML-selected items");
+            Call("RestoreKeepOnDeathItems", player, held);
+            option.BoxedValue = off;
+            Check(Prepare().Count == 0 && items.Count == 3, "Death Keep: no node requirement still respects Enable Death Keep Rules Off");
+            option.BoxedValue = on;
+            requireBoundGear.BoxedValue = on;
+            Check(Prepare().Count == 0, "Death Keep: restoring the node requirement locks the next death on the same character");
             Node(true);
             held = Prepare();
             Check(held.Count == 1 && !items.Contains(spare) && items.Contains(weapon) && items.Contains(food), "Death Keep: unlocked effect enables only YAML-selected items");

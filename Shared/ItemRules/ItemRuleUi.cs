@@ -1,3 +1,4 @@
+using InventoryLocalization;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -27,8 +28,17 @@ public sealed partial class InventorySlotsPlugin
 public sealed partial class InventoryActionsPlugin
 #endif
 {
-    private enum InventoryButtonMode { Off, Auto, On }
-    private enum ItemRulePanelScrollMode { Row, Page }
+    private enum InventoryButtonMode
+    {
+        [ConfigChoice("value_off", "Off")] Off,
+        [ConfigChoice("value_auto", "Auto")] Auto,
+        [ConfigChoice("value_on", "On")] On
+    }
+    private enum ItemRulePanelScrollMode
+    {
+        [ConfigChoice("value_row", "Row")] Row,
+        [ConfigChoice("value_page", "Page")] Page
+    }
     private static ConfigEntry<ItemRulePanelScrollMode> _itemRulePanelScrollMode = null!;
     private const float ItemRuleRowHeight = 38f;
     private const string ItemRulePanelScrollModeDescription = "Mouse wheel distance in both Restock targets and Auto pickup exclusions panels. Row moves one row; Page moves the number of complete rows currently visible. Wheel movement aligns to row boundaries, except at the bottom edge. Client-only; applies immediately. Scrollbar dragging and controller navigation are unchanged.";
@@ -280,26 +290,26 @@ public sealed partial class InventoryActionsPlugin
         return Mathf.Clamp((start + steps * rows) * ItemRuleRowHeight, 0, maximum);
     }
 
+    private static int GetDiscreteVerticalWheelSteps(PointerEventData eventData)
+    {
+        // Input modules can use different units per physical wheel tick.
+        Vector2 delta = eventData.currentInputModule != null
+            ? eventData.currentInputModule.ConvertPointerEventScrollDeltaToTicks(eventData.scrollDelta)
+            : eventData.scrollDelta;
+        float wheel = Mathf.Abs(delta.x) > Mathf.Abs(delta.y) ? delta.x : -delta.y;
+        if (wheel == 0f || float.IsNaN(wheel) || float.IsInfinity(wheel)) return 0;
+        return Mathf.Max(1, Mathf.RoundToInt(Mathf.Abs(wheel))) * (wheel > 0f ? 1 : -1);
+    }
+
     private sealed class ItemRuleScrollRect : ScrollRect
     {
         public override void OnScroll(PointerEventData eventData)
         {
             if (!IsActive() || content == null || viewport == null) return;
-            // Match a vertical ScrollRect's dominant-axis interpretation. TMP's
-            // single-line quantity field already forwards its wheel input here.
-            // Valheim 1.0.21's EventSystem serializes 0.05 UI units per wheel
-            // tick (different from Unity's code default); normalize via its module.
-            Vector2 delta = eventData.currentInputModule != null
-                ? eventData.currentInputModule.ConvertPointerEventScrollDeltaToTicks(eventData.scrollDelta)
-                : eventData.scrollDelta;
-            float wheel = Mathf.Abs(delta.x) > Mathf.Abs(delta.y) ? delta.x : -delta.y;
-            if (wheel == 0 || float.IsNaN(wheel) || float.IsInfinity(wheel)) return;
+            int steps = GetDiscreteVerticalWheelSteps(eventData);
+            if (steps == 0) return;
             ItemRulePanelScrollMode mode = _itemRulePanelScrollMode?.Value ?? ItemRulePanelScrollMode.Row;
             float offset = content.anchoredPosition.y;
-            // UI input actions can scale a physical wheel tick below one. This
-            // is discrete row/page navigation: react to every nonzero event,
-            // rather than leaving it apparently inert until a unit accumulates.
-            int steps = Mathf.Max(1, Mathf.RoundToInt(Mathf.Abs(wheel))) * (wheel > 0 ? 1 : -1);
             StopMovement();
             Vector2 position = content.anchoredPosition;
             position.y = GetItemRuleScrollOffset(offset, content.rect.height, viewport.rect.height, steps, mode);
@@ -1100,7 +1110,7 @@ public sealed partial class InventoryActionsPlugin
                 if (string.IsNullOrWhiteSpace(displayName)) displayName = entry.Key;
                 TMP_Text name = Text(itemInfo, "Name", displayName, 16);
                 name.textWrappingMode = TextWrappingModes.NoWrap;
-                name.overflowMode = TextOverflowModes.Ellipsis;
+                name.overflowMode = TextOverflowModes.Truncate;
                 Frame(name.rectTransform, 32, -2, itemWidth - 32, 32);
                 UITooltip tooltip = itemInfo.gameObject.AddComponent<UITooltip>(); EnsureTooltipPrefab(tooltip);
                 tooltip.enabled = tooltip.m_tooltipPrefab != null;

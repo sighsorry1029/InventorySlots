@@ -18,15 +18,17 @@ public sealed partial class InventorySlotsPlugin
         {
             internal Button Button = null!;
             internal Image Icon = null!;
+            internal Image? HiddenPreview;
             internal TMP_Text Label = null!, Marker = null!;
             internal UITooltip Tooltip = null!;
             internal RectTransform Style = null!;
             internal TMP_Text StyleLabel = null!;
-            internal (string Key, ItemData? Look, ItemData? Target, int Language, bool Known, bool Applied, bool Previewed, bool Ambiguous, bool CanDiscoverInChest) Display;
+            internal (string Key, ItemData? Look, ItemData? Target, int Language, bool Known, bool Applied, bool Ambiguous, bool PreviewHidden,
+                bool CanDiscoverInChest, Sprite? Icon, bool HasStyle, Color Background, string? LookName, string? TargetName) Display;
         }
 
         private readonly PovCharacterView _view;
-        private readonly RectTransform _root, _grid, _scrollbarRect;
+        private readonly RectTransform _root, _grid, _nameLayer, _scrollbarRect;
         private RectTransform? _zoomHint;
         private string? _hintModifier;
         private int _hintLanguage = -1;
@@ -41,12 +43,14 @@ public sealed partial class InventorySlotsPlugin
         private ItemData? _pendingLook;
         private List<ItemData>? _pendingTargets;
         private AllOriginalPreview? _allOriginal;
+        private readonly List<AppearancePreview> _suspendedPreviews = new();
         private readonly List<Cell> _cells = new();
         private readonly SortBoundaryLines _sortBoundaries = new();
         private readonly SortBoundaryLines _favoriteOutlines = new(favoriteOutlines: true);
         private readonly AppearanceRequirement[] _requirements = new AppearanceRequirement[CraftingVisibleRequirementSlots];
         private NativeTransmogCost _quotedCost = NativeTransmogCost.Free;
         private int _topRow, _columns, _rows;
+        private (Vector2 Panel, Vector2 Origin, int Columns)? _layout;
         private bool _updatingScrollbar;
         private float _stride;
         private float CellSize => Mathf.Max(1f, _stride - 8f);
@@ -76,6 +80,7 @@ public sealed partial class InventorySlotsPlugin
             });
             _filters = new AppearanceBrowseControls(view.Gui, _root, SetFilter, RefreshQuery);
             _grid = NewPovCharacterRect("Appearance grid", _root);
+            _nameLayer = CreateCellNameLayer(_grid);
             _emptyMessage = NewPovCharacterText(_grid, "Empty gallery", 16f);
             _emptyMessage.alignment = TextAlignmentOptions.Center;
             _scrollbarRect = CreateCraftingRecipeScrollbar(view.Gui, _root, "Appearance scrollbar");
@@ -134,7 +139,27 @@ public sealed partial class InventorySlotsPlugin
             _allOriginal = null;
             _pendingLook = null;
             _pendingTargets = null;
+            _suspendedPreviews.Clear();
             ClearPathOfValheimanLookPreview();
+        }
+
+        internal void Suspend()
+        {
+            CloseStyleDialog();
+            CancelMaterialPayment();
+            _filters.Blur();
+            if (_nativeAppearancePreviews.Count == 0) return;
+            _suspendedPreviews.AddRange(_nativeAppearancePreviews);
+            ClearPathOfValheimanLookPreview();
+        }
+
+        internal void Resume()
+        {
+            if (_suspendedPreviews.Count == 0) return;
+            RestoreNativeAppearancePreviews(_suspendedPreviews);
+            _suspendedPreviews.Clear();
+            if (_allOriginal != null && !_allOriginal.IsCurrent(_view)) CancelAllOriginal();
+            else if (_nativeAppearancePreviews.Count > 0) RefreshAppearanceAfterPreview(_nativeAppearancePreviews[0].Visuals);
         }
 
         internal void ReleaseTarget()
@@ -144,8 +169,8 @@ public sealed partial class InventorySlotsPlugin
             _quotedCost = NativeTransmogCost.Free;
             _filter = AppearanceBrowseFilter.All;
             _filters.ResetSearch();
-            _titleLanguage = -1;
             _topRow = 0;
+            _titleLanguage = -1;
         }
 
         private void SetFilter(AppearanceBrowseFilter filter)
@@ -165,11 +190,12 @@ public sealed partial class InventorySlotsPlugin
         internal void Layout()
         {
             int first = FirstIndex;
-            _columns = Mathf.Clamp(_craftingRecipeGridSize?.Value ?? CraftingRecipeGridMaxDimension,
-                CraftingRecipeGridMinDimension, CraftingRecipeGridMaxDimension);
-            _rows = _columns;
+            int columns = GetClientInventoryState().AppearanceGridColumns;
             Vector2 panel = _view.Root.rect.size;
             Vector2 gridPosition = CraftingRecipeGridFixedOffset - _root.anchoredPosition;
+            var layout = (panel, gridPosition, columns);
+            if (_layout is { } previous && previous.Equals(layout)) return;
+            _columns = _rows = columns;
             float cellGap = CraftingRecipeGridCellSpace - CraftingRecipeGridCellSize;
             float availableWidth = panel.x - CraftingRecipeGridFixedOffset.x + cellGap;
             float availableHeight = panel.y + CraftingRecipeGridFixedOffset.y - CraftingRecipeGridCellSize + CraftingBottomControlsFixedOffset.y;
@@ -209,6 +235,7 @@ public sealed partial class InventorySlotsPlugin
                 SetTopLeftRectLayout(_requirements[i].Root, footer + new Vector2((4 + i) * unit, 0f), Vector2.one * costSize);
             for (int i = 0; i < _cells.Count; i++) PositionCell(i);
             RefreshGridOutlines();
+            _layout = layout;
         }
 
         private void UpdateZoomHint()
@@ -221,17 +248,13 @@ public sealed partial class InventorySlotsPlugin
                 UpdateGridZoomHint(ref _zoomHint, _root, modifier);
             }
             if (_zoomHint != null && _zoomHint.gameObject.activeSelf)
-            {
-                float cellGap = CraftingRecipeGridCellSpace - CraftingRecipeGridCellSize;
-                float centerY = _grid.anchoredPosition.y - (_grid.sizeDelta.y - cellGap) * .5f;
-                PositionGridZoomHint(_zoomHint, _scrollbarRect.anchoredPosition.x, centerY);
-            }
+                PositionGridZoomHint(_zoomHint, _view.Root, _scrollbarRect.anchoredPosition.x, _root.anchoredPosition.y);
         }
 
         private void PositionCell(int index)
         {
-            SetTopLeftRectLayout((RectTransform)_cells[index].Button.transform,
-                new Vector2(index % _columns * _stride, -(index / _columns) * _stride), new Vector2(CellSize, CellSize));
+            PositionNamedGridCell((RectTransform)_cells[index].Button.transform, _cells[index].Label.rectTransform,
+                index, _columns, _stride, CellSize);
             LayoutStyleButton(_cells[index]);
         }
 
@@ -239,16 +262,16 @@ public sealed partial class InventorySlotsPlugin
         {
             int first = FirstIndex;
             int displayed = Math.Min(Capacity, ChoiceCount - first);
-            bool showDividers = ShowSortDividers;
+            var dividers = _showAppearanceSortDividers.Value;
             ulong starts = 0, favorites = 0;
             for (int i = 0; i < displayed; i++)
             {
                 var row = _browse[first + i];
                 if (row.Known && row.Favorite) favorites |= 1UL << i;
-                if (showDividers && i > 0 && _browse.StartsSortSection(first + i)) starts |= 1UL << i;
+                if (dividers != SortDividerMode.Off && i > 0 && _browse.StartsSortSection(first + i, dividers)) starts |= 1UL << i;
             }
             _sortBoundaries.Draw(_grid, _columns, displayed, CellSize, CellSize, _stride, starts, excludeFavorites: favorites);
-            _favoriteOutlines.Draw(_grid, _columns, displayed, CellSize, CellSize, _stride, favorites, mergeFavorites: MergeFavoriteOutlines);
+            _favoriteOutlines.Draw(_grid, _columns, displayed, CellSize, CellSize, _stride, favorites);
         }
 
         private Cell CreateCell(int index)
@@ -267,19 +290,8 @@ public sealed partial class InventorySlotsPlugin
             Image icon = rect.Find("icon").GetComponent<Image>();
             icon.preserveAspect = true;
             icon.raycastTarget = false;
-            icon.rectTransform.anchorMin = Vector2.zero; icon.rectTransform.anchorMax = Vector2.one;
-            icon.rectTransform.offsetMin = new Vector2(3f, 15f); icon.rectTransform.offsetMax = new Vector2(-3f, -3f);
-            TMP_Text label = rect.Find("amount").GetComponent<TMP_Text>();
-            ApplyDefaultFontAsset(label);
-            label.raycastTarget = false;
-            label.color = Color.white;
-            label.alignment = TextAlignmentOptions.Bottom;
-            label.enableAutoSizing = true;
-            label.fontSizeMin = 8f; label.fontSizeMax = 12f;
-            label.overflowMode = TextOverflowModes.Ellipsis;
-            label.rectTransform.anchorMin = Vector2.zero; label.rectTransform.anchorMax = new Vector2(1f, 0f);
-            label.rectTransform.pivot = Vector2.zero;
-            label.rectTransform.offsetMin = new Vector2(2f, 0f); label.rectTransform.offsetMax = new Vector2(-2f, 16f);
+            SetStretchRectLayout(icon.rectTransform, new Vector2(3f, 15f), new Vector2(-3f, -3f));
+            TMP_Text label = AttachCellNameToLayer(rect, _nameLayer);
             TMP_Text marker = rect.Find("quality").GetComponent<TMP_Text>();
             ApplyDefaultFontAsset(marker);
             marker.fontSize = 10f;
@@ -293,6 +305,27 @@ public sealed partial class InventorySlotsPlugin
             var cell = new Cell { Button = button, Icon = icon, Label = label, Marker = marker, Tooltip = tooltip };
             CreateStyleButton(cell, index);
             return cell;
+        }
+
+        private static void ShowHiddenPreview(Cell cell, bool visible)
+        {
+            if (visible && cell.HiddenPreview == null)
+            {
+                // The item's icon already reserves the name strip. Anchor within it so zoom keeps the text clear.
+                var rect = NewPovCharacterRect("Hidden preview", cell.Icon.rectTransform);
+                rect.anchorMin = new Vector2(.66f, 0f);
+                rect.anchorMax = new Vector2(1f, .4f);
+                rect.offsetMin = new Vector2(0f, 2f);
+                rect.offsetMax = Vector2.zero;
+                var badge = rect.gameObject.AddComponent<Image>();
+                badge.sprite = GetHiddenAppearanceIcon();
+                badge.preserveAspect = true;
+                badge.raycastTarget = false;
+                var shadow = rect.gameObject.AddComponent<Shadow>();
+                shadow.effectDistance = new Vector2(1f, -1f);
+                cell.HiddenPreview = badge;
+            }
+            if (cell.HiddenPreview != null) cell.HiddenPreview.enabled = visible;
         }
 
         private bool CanInteract() => _view.Active && !_view.Closing && _view.Tab == AppearanceTab &&
@@ -324,9 +357,10 @@ public sealed partial class InventorySlotsPlugin
             if (IsCraftingRecipeGridZoomModifierHeld())
             {
                 int columns = Mathf.Clamp(_columns + direction, CraftingRecipeGridMinDimension, CraftingRecipeGridMaxDimension);
-                if (columns != _columns && _craftingRecipeGridSize != null)
+                if (columns != _columns)
                 {
-                    _craftingRecipeGridSize.Value = columns;
+                    GetClientInventoryState().AppearanceGridColumns = columns;
+                    SaveClientState();
                     Refresh();
                 }
                 return;
@@ -369,8 +403,7 @@ public sealed partial class InventorySlotsPlugin
             bool canInteract = CanInteract();
             _remoteOriginals.interactable = canInteract;
             _actionView.interactable = CanEnterAppearanceActionView(_view);
-            if (_columns != Mathf.Clamp(_craftingRecipeGridSize?.Value ?? CraftingRecipeGridMaxDimension,
-                CraftingRecipeGridMinDimension, CraftingRecipeGridMaxDimension)) Layout();
+            if (_columns != GetClientInventoryState().AppearanceGridColumns) Layout();
             if (_allOriginal != null && !_allOriginal.IsCurrent(_view)) CancelAllOriginal();
             bool batch = _allOriginal != null;
             if (_view.Target != null && !ValidatePathOfValheimanLookTarget(_view))
@@ -408,7 +441,10 @@ public sealed partial class InventorySlotsPlugin
                 _original.GetComponentInChildren<TMP_Text>(true).text = AppearanceText("original_button");
                 _hidden.GetComponentInChildren<TMP_Text>(true).text = PovCharacterText("hidden");
                 _restoreAll.GetComponentInChildren<TMP_Text>(true).text = AppearanceText("all_original");
-                ConfigureSimpleTooltip(_restoreAll.gameObject, AppearanceText("all_original"), AppearanceText("all_original_hint"), enabled: true);
+                ConfigureSimpleTooltip(_hidden.gameObject, AppearanceText("hidden_hint"), enabled: true);
+                ConfigureSimpleTooltip(_original.gameObject, AppearanceText("original_hint"), enabled: true);
+                ConfigureSimpleTooltip(_cancel.gameObject, AppearanceText("cancel_preview_hint"), enabled: true);
+                ConfigureSimpleTooltip(_restoreAll.gameObject, AppearanceText("all_original_hint"), enabled: true);
                 _remoteOriginals.GetComponentInChildren<TMP_Text>(true).text = AppearanceText(remoteOriginals ? "remote_originals_on" : "remote_originals_off");
                 _actionViewLabel.text = AppearanceText(actionView ? "action_mode" : "editing_mode");
                 ConfigureSimpleTooltip(_actionView.gameObject, _actionViewLabel.text,
@@ -416,8 +452,8 @@ public sealed partial class InventorySlotsPlugin
                 _applyLabel.text = choosingTarget ? AppearanceText("choose_target") :
                     batch ? AppearanceText("apply_all_original") : PovCharacterText("apply_look");
             }
-            _original.interactable = canInteract && !batch && target != null;
-            _hidden.interactable = canInteract && !batch && CanHideNativeTransmog(target);
+            _original.interactable = canInteract && !batch && _browse.CanPreviewOriginal(_view.Player, target, selection);
+            _hidden.interactable = canInteract && !batch && CanPreviewHidden(target, selection?.Key ?? current);
             _restoreAll.interactable = canInteract && !batch && AllOriginalPreview.CanStart(_view);
             if (_filter != _browse.Filter) _topRow = 0;
             _filter = _browse.Filter;
@@ -466,19 +502,23 @@ public sealed partial class InventorySlotsPlugin
             for (int i = 0; i < _cells.Count; i++)
             {
                 Cell cell = _cells[i];
-                if (cell.Button.gameObject.activeSelf != (i < displayed)) cell.Button.gameObject.SetActive(i < displayed);
+                SetNamedGridCellVisible(cell.Button.gameObject, cell.Label.gameObject, i < displayed);
                 if (i >= displayed) continue;
                 var (key, item, known, _, target, applied) = _browse[first + i];
                 bool hidden = key == NativeLookHidden;
                 var targets = _browse.TargetsAt(first + i);
                 bool ambiguous = !hidden && targets.Count > 1;
                 bool previewed = !hidden && ReferenceEquals(item, _pendingLook);
+                bool previewHidden = false;
                 if (hidden) previewed = FindNativeAppearancePreview(target)?.Key == NativeLookHidden;
                 else foreach (var candidate in targets)
                 {
                     var draft = FindNativeAppearancePreview(candidate);
-                    if (draft != null && (draft.Key == key || draft.Key == NativeLookOriginal && key == NativeTransmogKey(candidate)))
-                    { previewed = true; break; }
+                    if (draft == null) continue;
+                    if (draft.Key == NativeLookHidden)
+                        previewHidden |= applied && _browse.DisplaysEquippedLook(candidate, key);
+                    else if (draft.Key == key || draft.Key == NativeLookOriginal && key == NativeTransmogKey(candidate))
+                        previewed = true;
                 }
                 int variant = hidden || !known ? 0 : GetGalleryStyle(item, target);
                 if (applied && !hidden && GetNativeAppearanceStyleCount(item) > 1)
@@ -487,15 +527,19 @@ public sealed partial class InventorySlotsPlugin
                     foreach (var candidate in targets)
                         applied |= IsNativeTransmogSelectionApplied(_view.Player, candidate, key, variant);
                 }
-                var display = (key, item, target, _uiLocalizationVersion, known, applied, previewed, ambiguous,
-                    !known && DiscoverAppearancesFromOpenContainers);
-                cell.Icon.sprite = hidden ? GetHiddenAppearanceIcon() : GetAppearanceVariantIcon(item, variant);
+                var icon = hidden ? GetHiddenAppearanceIcon() : GetAppearanceVariantIcon(item, variant);
                 bool hasStyle = known && !hidden && GetNativeAppearanceStyleCount(item) > 1;
+                Color background = known && previewed ? CraftingRecipeSelectedBackgroundColor :
+                    known && applied ? GetCraftingRecipeCraftableBackgroundColor() : CraftingRecipeUnavailableBackgroundColor;
+                var display = (key, item, target, _uiLocalizationVersion, known, applied, ambiguous, previewHidden,
+                    !known && DiscoverAppearancesFromOpenContainers, icon, hasStyle, background, item.m_shared?.m_name, target.m_shared?.m_name);
+                if (cell.Display == display) continue;
+                CodexLookupTarget.Bind(cell.Button, known && !hidden ? item.m_dropPrefab : null);
+                cell.Icon.sprite = icon;
+                ShowHiddenPreview(cell, previewHidden);
                 cell.Style.gameObject.SetActive(hasStyle);
                 if (hasStyle) cell.StyleLabel.text = LocalizeUi("$inventoryslots_style", "Style");
-                if (cell.Display == display) continue;
-                cell.Display = display;
-                cell.Icon.enabled = cell.Icon.sprite != null;
+                cell.Icon.enabled = icon != null;
                 cell.Icon.color = known ? Color.white : Color.black;
                 cell.Label.text = !known ? "???" : hidden
                     ? PovCharacterText("hidden") + " · " + Localization.instance.Localize(AppearanceBrowseSlotKey(target))
@@ -505,8 +549,8 @@ public sealed partial class InventorySlotsPlugin
                 cell.Tooltip.m_text = !known ? Localization.instance.Localize(NativeAppearanceDiscoveryHint) :
                     ambiguous ? AppearanceText("choose_target") : GetLocalizedItemName(target);
                 cell.Marker.text = known && applied ? PovCharacterText("current_marker") : "";
-                cell.Button.image.color = known && previewed ? CraftingRecipeSelectedBackgroundColor :
-                    known && applied ? GetCraftingRecipeCraftableBackgroundColor() : CraftingRecipeUnavailableBackgroundColor;
+                cell.Button.image.color = background;
+                cell.Display = display;
             }
         }
 
@@ -646,10 +690,17 @@ public sealed partial class InventorySlotsPlugin
             else Preview(original ? NativeLookOriginal : key, hidden ? null : original ? target : look);
         }
 
+        private static bool CanPreviewHidden(ItemData? target, string displayedLook) =>
+            displayedLook != NativeLookHidden && CanHideNativeTransmog(target);
+
         private void PickSpecial(bool hidden)
         {
-            if (!CanInteract() || !ValidatePathOfValheimanLookTarget(_view) || hidden && !CanHideNativeTransmog(_view.Target)) return;
-            Preview(hidden ? NativeLookHidden : NativeLookOriginal, hidden ? null : _view.Target);
+            if (!CanInteract() || _allOriginal != null || !ValidatePathOfValheimanLookTarget(_view)) return;
+            var target = _view.Target!;
+            var selection = FindNativeAppearancePreview(target);
+            if (hidden ? !CanPreviewHidden(target, selection?.Key ?? GetNativeTransmogLook(_view.Player, target)) :
+                !_browse.CanPreviewOriginal(_view.Player, target, selection)) return;
+            Preview(hidden ? NativeLookHidden : NativeLookOriginal, hidden ? null : target);
         }
 
         private void Preview(string key, ItemData? look)

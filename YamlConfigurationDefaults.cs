@@ -9,9 +9,11 @@ public sealed partial class InventorySlotsPlugin
     private const string DefaultResourceMapYamlResourceName = "InventorySlots.ResourceMap.Default.yml";
     private static readonly Lazy<string> DefaultYamlResource = new(LoadDefaultYaml);
     private static readonly Lazy<string> DefaultResourceMapYamlResource = new(LoadDefaultResourceMapYaml);
+    private static readonly Lazy<string> DefaultCodexYamlResource = new(() => LoadEmbeddedYaml("InventorySlots.Codex.Default.yml"));
 
     internal static string DefaultYaml => DefaultYamlResource.Value;
     internal static string DefaultResourceMapYaml => DefaultResourceMapYamlResource.Value;
+    internal static string DefaultCodexYaml => DefaultCodexYamlResource.Value;
 
     private static string LoadDefaultYaml() =>
         LoadEmbeddedYaml(DefaultYamlResourceName);

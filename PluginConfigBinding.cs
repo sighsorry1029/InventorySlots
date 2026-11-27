@@ -1,5 +1,5 @@
+using InventoryLocalization;
 using System;
-using System.Linq;
 using BepInEx;
 using BepInEx.Configuration;
 using ServerSync;
@@ -38,9 +38,27 @@ public sealed partial class InventorySlotsPlugin
     private static ConfigEntry<QuickSlotHudMode> _quickSlotHudMode = null!;
     private static ConfigEntry<InventoryRowsDisplayMode> _inventoryRowsDisplayMode = null!;
     private static ConfigEntry<Toggle> _showInventoryWheelButton = null!;
+    private const string StatsConfigSection = "12 - Stats";
     private static ConfigEntry<Toggle> _showStatsTab = null!;
+    private static ConfigEntry<CraftingScrollMode> _statsScrollMode = null!;
+    private static ConfigEntry<KeyboardShortcut> _statsBreakdownKey = null!;
     private static bool ShowStatsTab => _showStatsTab?.Value != Toggle.Off;
-    private enum SortButtonSide { Right, Left }
+    private const string CodexConfigSection = "10 - Codex";
+    private static ConfigEntry<Toggle> _showCodex = null!;
+    private static ConfigEntry<bool> _enableCodexCheating = null!;
+    internal static bool CodexCheatingEnabled => _enableCodexCheating.Value && ShowEncyclopedia;
+    private static ConfigEntry<KeyboardShortcut> _codexLookupKey = null!;
+    private static ConfigEntry<bool> _forceCodexKnownOnly = null!;
+    private static ConfigEntry<CraftingScrollMode> _itemBrowserGridScrollMode = null!;
+    private static ConfigEntry<SortDividerMode> _showCodexSortDividers = null!;
+    private static bool EncyclopediaKnownOnly => _forceCodexKnownOnly.Value &&
+        (!Player.m_debugMode || !AppearanceCommandAccess.HasCodexAdminAccess(Player.m_localPlayer));
+    private static bool ShowEncyclopedia => _showCodex.Value == Toggle.On;
+    private enum SortButtonSide
+    {
+        [ConfigChoice("value_right", "Right")] Right,
+        [ConfigChoice("value_left", "Left")] Left
+    }
     private static ConfigEntry<SortButtonSide> _sortButtonSide = null!;
     private static ConfigEntry<Toggle> _enableInventoryTrashPanel = null!;
     private static ConfigEntry<PinnedTooltipSlotMode> _pinnedTooltipSlots = null!;
@@ -88,11 +106,11 @@ public sealed partial class InventorySlotsPlugin
         _serverConfigLocked = OrderedConfigEntry("1 - General", "Lock Configuration", Toggle.On, "When enabled, only server admins can modify this mod's synced configuration.", order: 1000);
         _ = ConfigSync.AddLockingConfigEntry(_serverConfigLocked);
 
-        _deathKeepRulesEnabled = OrderedConfigEntry("1 - General", "Enable Death Keep Rules", Toggle.On, "When enabled, items matching the YAML KeepOnDeath list stay in the player inventory instead of moving to the tombstone. With Path of Valheiman installed, its Bound Gear effect must also be unlocked for the player. When disabled, the YAML list is ignored; Path of Valheiman's own death benefits and world death rules still apply.", order: 990);
+        _deathKeepRulesEnabled = OrderedConfigEntry("1 - General", "Enable Death Keep Rules", Toggle.On, "On keeps items matching the YAML KeepOnDeath list in the player inventory at death. With Path of Valheiman installed, Require PoV Bound Gear controls whether the mastery is also required. Off skips the YAML list. Path of Valheiman's own death benefits and world death rules still apply.", order: 990);
         _enableInventoryTrashPanel = OrderedConfigEntry("1 - General", "Enable Inventory Trash Panel", Toggle.On, "Allows players to delete items from their inventory using the Trash button. Each player can configure the deletion confirmation.", order: 980);
 
-        _areaQuickStackRange = OrderedConfigEntry("1 - General", "Area Quick Stack Range", 10f, new ConfigDescription("Range in meters from the hovered chest for Area Quick Stack. Set to 0 to use only that chest. Unused player-built chests can grant ownership before the transfer. The opened-container Place stacks button only uses the current container.", new AcceptableValueRange<float>(0f, 50f)), order: 970);
-        _areaRestockRange = OrderedConfigEntry("1 - General", "Area Take Stacks Range", 10f, new ConfigDescription("Range in meters from the hovered chest for Area Take Stacks. Set to 0 to use only that chest. Unused player-built chests can grant ownership before the transfer. The opened-container Take stacks button only uses the current container.", new AcceptableValueRange<float>(0f, 50f)), order: 960);
+        _areaQuickStackRange = OrderedConfigEntry("1 - General", "Area Quick Stack Range", 30f, new ConfigDescription("Range in meters from the hovered chest for Area Quick Stack. Set to 0 to use only that chest. Unused player-built chests can grant ownership before the transfer. The opened-container Place stacks button only uses the current container.", new AcceptableValueRange<float>(0f, 50f)), order: 970);
+        _areaRestockRange = OrderedConfigEntry("1 - General", "Area Take Stacks Range", 30f, new ConfigDescription("Range in meters from the hovered chest for Area Take Stacks. Set to 0 to use only that chest. Unused player-built chests can grant ownership before the transfer. The opened-container Take stacks button only uses the current container.", new AcceptableValueRange<float>(0f, 50f)), order: 960);
 
         _enableSharedContainers = OrderedConfigEntry("1 - General", "Enable Multi User Chest", Toggle.On,
             "Allows multiple players to view standard player-built chests. Item changes wait for an approved ownership handoff and fresh contents. Existing access restrictions still apply. The external MultiUserChest mod takes precedence. Changing this setting closes the local inventory and cancels pending actions before reopening.", order: 950);
@@ -139,10 +157,6 @@ public sealed partial class InventorySlotsPlugin
         _panelSnapping = OrderedConfigEntry(InventoryClientConfigSection, "Panel Snapping", Toggle.On, "Snap equipment and quick-slot panels to nearby inventory and panel edges while dragging, with a fixed attraction distance of 10 UI units. Positions remain independent after release. Not synced with server.", order: 930, synchronizedSetting: false);
         _panelSnapGap = OrderedConfigEntry(InventoryClientConfigSection, "Panel Snap Gap", PanelSnapDefaultGap, new ConfigDescription("Gap between adjacent snapped panel background rectangles, in UI units (-10 to 0; default -5). Negative values overlap their transparent margins for a tighter fit. Same-edge alignment is unchanged. Applies on the next drag, without moving saved panels automatically. Not synced with server.", new AcceptableValueRange<float>(PanelSnapMinimumGap, PanelSnapMaximumGap)), order: 920, synchronizedSetting: false);
 
-        _showStatsTab = OrderedConfigEntry(InventoryClientConfigSection, "Show Stats Tab", Toggle.On,
-            "Show the Stats tab in the inventory, including the Path of Valheiman stats page when available. Applies immediately on this client.",
-            order: 910, synchronizedSetting: false);
-
         BindCraftingClientConfigs();
 
         _showCraftingHoverTooltip = OrderedConfigEntry(TooltipConfigSection, "Show Crafting Hover Tooltip", CraftingHoverTooltipMode.Full, "Controls InventorySlots recipe hover tooltips in the crafting station grid. Full shows the recipe title, item tooltip, and crafting requirements. TitleOnly shows only the recipe title. Off disables hover tooltips. Pinned crafting tooltips still work when this is Off. Not synced with server.", order: 1000, synchronizedSetting: false);
@@ -188,9 +202,8 @@ public sealed partial class InventorySlotsPlugin
         _favoriteModifierKey = OrderedConfigEntry(KeyboardMouseConfigSection, "Favorite Modifier Key", new KeyboardShortcut(KeyCode.LeftAlt), new ConfigDescription("Hold this and left-click a player inventory cell to toggle that favorite slot. Alt accepts both LeftAlt and RightAlt.", new AcceptableShortcuts()), order: 970, synchronizedSetting: false);
         _pinnedTooltipKey = OrderedConfigEntry(KeyboardMouseConfigSection, "Pinned Tooltip Key", new KeyboardShortcut(KeyCode.Mouse2), new ConfigDescription("Key used while hovering an inventory, container, or crafting recipe item to pin or unpin its comparison tooltip.", new AcceptableShortcuts()), order: 960, synchronizedSetting: false);
         _featureGuideToggleKey = OrderedConfigEntry(KeyboardMouseConfigSection, "Toggle Feature Guide Key", new KeyboardShortcut(KeyCode.F6), new ConfigDescription(FeatureGuideToggleKeyDescription, new AcceptableShortcuts()), order: 950, synchronizedSetting: false);
-        _craftingRecipeGridZoomModifier = OrderedConfigEntry(KeyboardMouseConfigSection, "Crafting Recipe Grid Zoom Modifier", new KeyboardShortcut(KeyCode.LeftAlt), new ConfigDescription("Hold this key and use the wheel over the crafting or Appearance grid to change its size between 4 and 8 columns. Plain wheel uses Crafting Grid Scroll Mode for recipes and moves one row in Appearance. Either Alt key works with the default binding.", new AcceptableShortcuts()), order: 940, synchronizedSetting: false);
+        _craftingRecipeGridZoomModifier = OrderedConfigEntry(KeyboardMouseConfigSection, "Crafting Recipe Grid Zoom Modifier", new KeyboardShortcut(KeyCode.LeftAlt), new ConfigDescription("Hold this key and use the wheel over the Crafting, Appearance or Codex grid to change its size between 4 and 8 columns. Either Alt key works with the default binding.", new AcceptableShortcuts()), order: 940, synchronizedSetting: false);
         _craftingClearFavoritesKey = OrderedConfigEntry(KeyboardMouseConfigSection, "Clear Crafting Favorites Key", new KeyboardShortcut(KeyCode.Mouse2), new ConfigDescription("While hovering the favorites icon, clear this character's favorites for the current tab (Craft, Upgrade or Appearance).", new AcceptableShortcuts()), order: 930, synchronizedSetting: false);
-        _craftingClearFavoritesKey.SettingChanged += (_, _) => CraftingController.MarkGroupRailDirty();
         _quickSlotHotkeys = new[]
         {
             OrderedConfigEntry(KeyboardMouseConfigSection, "Quick Slot 1 Hotkey", new KeyboardShortcut(KeyCode.Z), new ConfigDescription("Hotkey used to activate quick slot 1.", new AcceptableShortcuts()), order: 920, synchronizedSetting: false),
@@ -224,7 +237,7 @@ public sealed partial class InventorySlotsPlugin
         BindInventoryControllerConfig();
         _controllerDPadHotkeyMode = OrderedConfigEntry(ControllerInputConfigSection, "Controller DPad Hotkey Mode", ControllerDPadHotkeyMode.InventoryNavigation, "Controls how InventorySlots should treat DPad controller hotkeys. InventoryNavigation leaves DPad actions for vanilla inventory navigation. Hotkeys allows DPad action configs to fire. HotkeysWhileHoldingModifier only allows them while the Controller DPad Modifier Button is held.", order: 495, synchronizedSetting: false);
         _controllerDPadModifierButton = OrderedControllerHotkeyConfigEntry("Controller DPad Modifier Button", ControllerHotkeyAction.Off, "Controller action held when Controller DPad Hotkey Mode is HotkeysWhileHoldingModifier. Off disables the modifier gate.", order: 493);
-        _controllerCraftingGridZoomModifierButton = OrderedControllerHotkeyConfigEntry("Controller Crafting Grid Zoom Modifier Button", ControllerHotkeyAction.JoyLStick, "Hold this controller action while scrolling the crafting or Appearance grid to change the grid size. Off disables this controller modifier.", order: 490);
+        _controllerCraftingGridZoomModifierButton = OrderedControllerHotkeyConfigEntry("Controller Crafting Grid Zoom Modifier Button", ControllerHotkeyAction.JoyLStick, "Hold this controller action while scrolling the Crafting, Appearance or Codex grid to change the grid size. Off disables this controller modifier.", order: 490);
         _controllerPinnedTooltipButton = OrderedControllerHotkeyConfigEntry("Controller Pinned Tooltip Button", ControllerHotkeyAction.Off, "Controller action pressed while hovering an inventory, container, or crafting recipe item to pin or unpin its tooltip. Off disables this controller hotkey.", order: 480);
         _controllerFavoriteModifierButton = OrderedControllerHotkeyConfigEntry("Controller Favorite Modifier Button", ControllerHotkeyAction.Off, "Controller action held while activating an inventory cell or crafting recipe icon to toggle favorite. Off disables this controller modifier.", order: 470);
         _controllerClearCraftingFavoritesButton = OrderedControllerHotkeyConfigEntry("Controller Clear Crafting Favorites Button", ControllerHotkeyAction.Off, "While hovering the favorites icon, clear this character's favorites for the current tab (Craft, Upgrade or Appearance). Off disables this controller hotkey.", order: 460);
@@ -232,6 +245,56 @@ public sealed partial class InventorySlotsPlugin
         _controllerContainerRestockButton = OrderedControllerHotkeyConfigEntry("Controller Container Restock Button", ControllerHotkeyAction.Off, "Controller action held while looking at a container to take stacks into favorite slots from that container and nearby containers. Off disables this controller hotkey.", order: 440);
 
 
+    }
+
+    private static void BindCharacterTabConfigs()
+    {
+        var config = _instance.Config;
+        foreach (string retiredKey in new[] { "Codex Known Only", "Item Cheat Mouse Button", "Selected Item Background Color" })
+            config.Remove(config.Bind(CodexConfigSection, retiredKey, string.Empty).Definition);
+
+        _showCodex = OrderedConfigEntry(CodexConfigSection, "Codex", Toggle.On,
+            "Show the Codex tab in the inventory. Applies immediately on this client.",
+            order: 910, synchronizedSetting: false);
+        _forceCodexKnownOnly = OrderedConfigEntry(CodexConfigSection, "Force Show Only Known", false,
+            "Limit Codex browsing and lookup to each character's discoveries. The host and server admins can view undiscovered entries while debugmode is on.",
+            order: 900, synchronizedSetting: true);
+        _forceCodexKnownOnly.SettingChanged += (_, _) => RequestCharacterPageRefresh(EncyclopediaTab);
+        _enableCodexCheating = OrderedConfigEntry(CodexConfigSection, "Enable Cheating", false,
+            "Let the local host or a server admin right-click an item to add a full stack to their inventory, or another prefab to spawn it in front of them.",
+            order: 890, synchronizedSetting: false);
+        _codexLookupKey = OrderedConfigEntry(CodexConfigSection, "Open Hovered Prefab", new KeyboardShortcut(KeyCode.F7),
+            new ConfigDescription("Open the Codex entry for the prefab under the pointer. While the Codex is open, point at a player inventory or container slot. VNEI takes priority if both lookup shortcuts are pressed.", new AcceptableShortcuts()),
+            order: 880, synchronizedSetting: false);
+        BindCodexInputConfig();
+        _itemBrowserGridScrollMode = OrderedConfigEntry(CodexConfigSection, "Codex Grid Scroll Mode", CraftingScrollMode.Page,
+            "Scroll the catalog, recipe details, or route icons by one row or one visible page per wheel step. Applies immediately on this client.",
+            order: 850, synchronizedSetting: false);
+        _showCodexSortDividers = OrderedConfigEntry(CodexConfigSection, "Show Codex Sort Dividers", SortDividerMode.On,
+            SortDividerOptions + " In Mod sorting, lines mark changes of source mod. Both enabled modes also separate multi-row detail routes. A light blue line separates expanded upgrades from the next visible recipe. Client setting.", order: 840, synchronizedSetting: false);
+        _showCodexSortDividers.SettingChanged += (_, _) => RequestCharacterPageRefresh(EncyclopediaTab);
+        var useBlacklist = OrderedConfigEntry(CodexConfigSection, "Use Item Blacklist", true,
+            "Hide the prefab IDs listed in codex.yml when browsing the Codex and its recipe routes. YAML and icon exports include these prefabs.",
+            order: 830, synchronizedSetting: false);
+        EncyclopediaCatalog.SetBlacklistEnabled(useBlacklist.Value);
+        useBlacklist.SettingChanged += (_, _) =>
+        {
+            EncyclopediaCatalog.SetBlacklistEnabled(useBlacklist.Value);
+            RequestCharacterPageRefresh(EncyclopediaTab);
+        };
+
+        BindNativeTransmogConfig();
+
+        _showStatsTab = OrderedConfigEntry(StatsConfigSection, "Show Stats Tab", Toggle.On,
+            "Show the Stats tab in the inventory, including the Path of Valheiman stats page when available. Applies immediately on this client.",
+            order: 910, synchronizedSetting: false);
+        _statsScrollMode = OrderedConfigEntry(StatsConfigSection, "Stats Scroll Mode", CraftingScrollMode.Row,
+            "Scroll the Stats panel by one row or one visible page per wheel step. Applies immediately on this client.",
+            order: 900, synchronizedSetting: false);
+        _statsBreakdownKey = OrderedConfigEntry(StatsConfigSection, "Show Calculation Details Hotkey", new KeyboardShortcut(KeyCode.LeftShift),
+            new ConfigDescription("Hold this shortcut while hovering over a stat to see its sources. Either Shift key works with the default binding.", new AcceptableShortcuts()),
+            order: 890, synchronizedSetting: false);
+        _statsBreakdownKey.SettingChanged += (_, _) => RequestCharacterPageRefresh(StatsTab);
     }
 
     private static void BindInventoryStateConfigInvalidation()
@@ -281,6 +344,7 @@ public sealed partial class InventorySlotsPlugin
 
     private sealed class ConfigurationManagerAttributes
     {
+        public int? CategoryOrder { get; set; }
         public int? Order { get; set; }
         public bool? Browsable { get; set; }
         public Action<ConfigEntryBase>? CustomDrawer { get; set; }

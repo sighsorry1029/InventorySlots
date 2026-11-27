@@ -145,6 +145,7 @@ public sealed partial class InventorySlotsPlugin
         {
             PinnedTooltips.Inventory.Icons[slot]!.sprite = item.GetIcon();
             PinnedTooltips.Inventory.Icons[slot]!.color = Color.white;
+            CodexLookupTarget.Bind(PinnedTooltips.Inventory.Icons[slot]!, item.m_dropPrefab, lookupOnly: true);
             PinnedTooltips.Inventory.Icons[slot]!.gameObject.SetActive(true);
         }
 

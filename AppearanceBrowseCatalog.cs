@@ -27,7 +27,7 @@ public sealed partial class InventorySlotsPlugin
             internal bool Applied => Known && AppliedOrder != null;
             internal ItemData? Target;
 
-            internal Entry(ItemData look, Dictionary<string, (string Section, int Rank)> groupRanks, bool suppliesLook)
+            internal Entry(ItemData look, Dictionary<string, (string Section, int Rank, int DividerRank)> groupRanks, bool suppliesLook)
             {
                 Item = look;
                 Key = NativeTransmogKey(look);
@@ -39,10 +39,11 @@ public sealed partial class InventorySlotsPlugin
                     "magic" => AppearanceBrowseFilter.Magic,
                     _ => AppearanceBrowseFilter.Melee
                 };
-                int rank = groupRanks.TryGetValue(AppearanceBrowseSlotId(look), out var family) ? family.Rank : int.MaxValue;
+                if (!groupRanks.TryGetValue(AppearanceBrowseSlotId(look), out var family))
+                    family = ("", int.MaxValue, int.MaxValue);
                 int tier = AppearanceTiers.TryGetValue(Key, out int value) ? value : int.MinValue;
                 string name = GetLocalizedItemName(look);
-                GroupOrder = new SortKey(tier, rank, (int)Group, "", 0, name);
+                GroupOrder = new SortKey(tier, family.Rank, (int)Group, "", 0, name, family.DividerRank);
                 string setKey = GetCraftingEquipmentSetKey(look);
                 // Give identified sets one subgroup before loose gear in the same tier.
                 // An ungrouped piece must not split a set based on its slot rank.
@@ -53,7 +54,7 @@ public sealed partial class InventorySlotsPlugin
 
         private IReadOnlyList<ItemData> _catalog = Array.Empty<ItemData>();
         private readonly List<Entry> _entries = new();
-        private Dictionary<string, (string Section, int Rank)> _groupRanks = new(StringComparer.Ordinal);
+        private Dictionary<string, (string Section, int Rank, int DividerRank)> _groupRanks = new(StringComparer.Ordinal);
         private readonly Dictionary<string, Entry> _byKey = new(StringComparer.Ordinal);
         private readonly List<ItemData> _worn = new(), _latestWorn = new();
         private readonly Dictionary<ItemData, (string Original, string Applied)> _equipment = new();
@@ -212,6 +213,20 @@ public sealed partial class InventorySlotsPlugin
         internal bool ChangesDisplayedLook(ItemData target, string previewLook) =>
             _equipment.TryGetValue(target, out var equipment) && equipment.Applied != previewLook;
 
+        internal bool DisplaysEquippedLook(ItemData target, string key) =>
+            _equipment.TryGetValue(target, out var equipment) &&
+            key == (equipment.Applied == NativeLookOriginal ? equipment.Original : equipment.Applied);
+
+        internal bool CanPreviewOriginal(Player player, ItemData? target, AppearancePreview? preview)
+        {
+            if (target == null || !_equipment.TryGetValue(target, out var equipment)) return false;
+            string look = preview?.Key ?? equipment.Applied;
+            if (look == NativeLookOriginal) return false;
+            if (look != equipment.Original) return true;
+            return SupportsNativeAppearanceStyles(target) &&
+                (preview?.Variant ?? GetNativeTransmogVariant(player, target, target)) != target.m_variant;
+        }
+
         private string GetDisplayedLook(ItemData target, string registeredLook)
         {
             if (registeredLook == NativeLookOriginal) return NativeLookOriginal;
@@ -251,15 +266,15 @@ public sealed partial class InventorySlotsPlugin
         private static SortKey GroupOrder((Entry Entry, bool Hidden) row) =>
             row.Hidden ? row.Entry.GroupOrder : row.Entry.AppliedOrder ?? row.Entry.GroupOrder;
 
-        internal bool StartsSortSection(int index)
+        internal bool StartsSortSection(int index, SortDividerMode dividers)
         {
             var previous = _visible[index - 1];
             var current = _visible[index];
             int bucket = Bucket(current);
             if (bucket == 0 || bucket != Bucket(previous)) return false;
             if (_sort == CraftingRecipeSortMode.TierThenGroup)
-                return SortBoundaryGeometry.Different(previous.Entry.TierOrder, current.Entry.TierOrder, _sort);
-            return SortBoundaryGeometry.Different(GroupOrder(previous), GroupOrder(current), _sort);
+                return SortBoundaryGeometry.Different(previous.Entry.TierOrder, current.Entry.TierOrder, _sort, dividers);
+            return SortBoundaryGeometry.Different(GroupOrder(previous), GroupOrder(current), _sort, dividers);
         }
 
         private int CompareRows((Entry Entry, bool Hidden) a, (Entry Entry, bool Hidden) b)

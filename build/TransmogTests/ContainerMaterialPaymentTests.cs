@@ -145,6 +145,15 @@ public sealed partial class InventorySlotsPlugin
             TestMaterials.Remove(look.Id);
             Check(!Apply(GetNativeTransmogCost(look), out _) && coins.m_stack == 10 && TestAzuQueries == queries,
                 "A fallback coin price in Materials mode also uses only personal funds.");
+            db.m_recipes.Add(new Recipe
+            {
+                m_item = look.m_dropPrefab!.Drop,
+                m_resources = new[] { new Piece.Requirement { m_resItem = ore.m_dropPrefab!.Drop, m_amount = 1 } }
+            });
+            var converted = GetNativeTransmogCost(look);
+            Check(converted.Items.SequenceEqual(new[] { ("Coins", 1) }) && !converted.Matches(NativeTransmogCost.Coins(1)) &&
+                Apply(converted, out _) && coins.m_stack == 9 && Reset(),
+                "Rounding every automatic ingredient to zero produces a material charge payable with chest coins");
             TestMaterials[look.Id] = new Dictionary<string, int> { [NativePoVRunePrefab] = 1 };
             Check(!Apply(povRune, out message) && message == "$inventoryslots_transmog_price_changed" &&
                 Apply(materialRune, out _) && rune.m_stack == 1, "An explicit material override may spend the exact same rune from a chest.");

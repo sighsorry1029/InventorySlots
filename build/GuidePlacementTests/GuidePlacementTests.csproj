@@ -7,9 +7,12 @@
     <DefineConstants Condition="'$(GuideTarget)' == 'InventorySlots'">$(DefineConstants);INVENTORY_SLOTS</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../Shared/Localization/ConfigChoiceAttribute.cs" Link="ConfigChoiceAttribute.cs" />
+    <Compile Include="../../Shared/Localization/ConfigText.cs" Link="ConfigText.cs" />
     <Compile Include="../../Shared/ItemRules/FeatureGuidePlacement.cs" Link="FeatureGuidePlacement.cs" />
     <Compile Include="../../InventoryQuickSlotHudLayout.cs" Link="InventoryQuickSlotHudLayout.cs" Condition="'$(GuideTarget)' == 'InventorySlots'" />
     <Compile Include="../../ClientStateCore.cs" Link="ClientStateCore.cs" Condition="'$(GuideTarget)' == 'InventorySlots'" />
     <Compile Include="../../ClientStateModels.cs" Link="ClientStateModels.cs" Condition="'$(GuideTarget)' == 'InventorySlots'" />
+    <Compile Include="../../SortKeyModels.cs" Link="SortKeyModels.cs" Condition="'$(GuideTarget)' == 'InventorySlots'" />
   </ItemGroup>
 </Project>

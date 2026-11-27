@@ -22,8 +22,10 @@ internal static class RecipeRebuildTests
         foreach (string name in new[] { "HideCraftingPanelRedesign", "RestoreCraftingVanillaState",
                      "ForceRestoreForeignCraftingVanillaState", "HasActiveForeignCraftingTab", "IsCraftingTabLocallyActive" })
             members += Method("CraftingRedesign.cs", name).ToFullString();
-        foreach (string name in new[] { "GetCraftingRecipeBigGroupId", "GetItemPredefinedGroupRank", "MatchesCraftingSection" })
+        foreach (string name in new[] { "GetCraftingRecipeBigGroupId", "GetDisplayItemGroupId", "GetItemPredefinedGroupRank", "MatchesMiscDisplayRank", "MatchesCraftingSection" })
             members += Method("CraftingRecipeView.cs", name).ToFullString();
+        members += Method("CraftingRecipeCategories.cs", "CreateCraftingRecipeGroupFilters").ToFullString();
+        members += Method("ItemClassifier.cs", "MatchesRangedDisplaySection").ToFullString();
         foreach (var model in Read("CraftingTabAdapterModels.cs").DescendantNodes().OfType<BaseTypeDeclarationSyntax>())
             members += model.ToFullString();
         foreach (string name in new[] { "GetCraftingTabAdapterState", "ShouldIncludeRecipeInCraftingTabView" })
@@ -34,6 +36,7 @@ internal static class RecipeRebuildTests
         members += Method("CraftingGridInteraction.cs", "IsCraftingSortBoundary").ToFullString();
         members += Method("CraftingRedesignGrid.cs", "HideForeignCraftingGridChildren").ToFullString();
         members += Method("CraftingGroupsAndSearch.cs", "GetCraftingGroupIcon").ToFullString();
+        members += Method("CraftingGroupsAndSearch.cs", "GetFavoriteCraftingGroupIcon").ToFullString();
         var order = Method("EquipmentFamilySort.cs", "GetPredefinedGroupOrderForCraftingGroup");
         members += order.WithBody(order.Body!.WithStatements(order.Body.Statements.Insert(0,
             SyntaxFactory.ParseStatement("OrderBuilds++;")))).ToFullString();
@@ -50,7 +53,9 @@ internal static class RecipeRebuildTests
             Read("ItemGroupRegistry.cs").SyntaxTree,
             Read("SortKeyComparerCore.cs").SyntaxTree,
             Read("SortBoundaryGeometry.cs").SyntaxTree,
-            Read("SortKeyModels.cs").SyntaxTree
+            Read("SortKeyModels.cs").SyntaxTree,
+            Read("Shared/Localization/ConfigText.cs").SyntaxTree,
+            Read("Shared/Localization/ConfigChoiceAttribute.cs").SyntaxTree
         }, references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         using var stream = new MemoryStream();
@@ -77,6 +82,7 @@ public static class InventorySlotsPlugin
         _craftingVanillaRecipeScrollbarsHidden, _craftingVanillaPanelBackgroundsHidden, _craftingRedesignApplied;
     static List<int> CraftingVanillaPanelBackgroundStates = new();
     static int Checks, Details, Scrollbars, Backgrounds, OrderBuilds;
+    static bool TrackedScrollbarRestore;
     static class Log { public static int Warnings; public static void LogWarning(string text) => Warnings++; }
     static bool IsUnityNull(object? value) => value == null;
     static bool IsCraftingPrimaryTabSelected(InventoryGui gui) => Primary;
@@ -92,7 +98,6 @@ public static class InventorySlotsPlugin
     static bool RecipeMatchesCraftingSearch(InventoryGui.RecipeDataPair pair) => true;
     static bool RecipeMatchesCraftingGroup(InventoryGui.RecipeDataPair pair, CraftingRecipeGroupFilter filter) =>
         pair.Item != null && filter.Matches(pair.Item);
-    static Sprite? GetFavoriteCraftingGroupIcon() => null;
     static bool ShouldIncludeRecycleNReclaimRecipeInView(InventoryGui.RecipeDataPair pair) => true;
     static void SetCraftingRecipeWithStoredVariant(InventoryGui gui, int index, bool center) =>
         gui.m_selectedRecipe = index < 0 ? default : gui.m_availableRecipes[index];
@@ -104,7 +109,8 @@ public static class InventorySlotsPlugin
     static void RestoreJewelcraftingCraftingSocketUiForVanilla(InventoryGui gui) { }
     static void HideCraftingRedesignBottomControls(InventoryGui gui) { }
     static void SetCraftingVanillaDetailVisible(InventoryGui gui, bool visible) => Details++;
-    static void SetCraftingVanillaRecipeScrollbarsVisible(InventoryGui gui, bool visible) => Scrollbars++;
+    static void SetCraftingVanillaRecipeScrollbarsVisible(InventoryGui gui, bool visible, bool restoreSuppressedOnly = false)
+    { Scrollbars++; TrackedScrollbarRestore = restoreSuppressedOnly; }
     static void SetCraftingVanillaPanelBackgroundsVisible(InventoryGui gui, bool visible) {
         Backgrounds++; _craftingVanillaPanelBackgroundsHidden = false; CraftingVanillaPanelBackgroundStates.Clear();
     }
@@ -140,8 +146,15 @@ public static class InventorySlotsPlugin
     record struct CraftingRecipePairCacheKey(int Id) { public bool IsValid => Id > 0; }
     static CraftingRecipePairCacheKey GetCraftingRecipePairCacheKey(InventoryGui.RecipeDataPair pair) => new(pair.Item?.Id ?? 0);
     static bool ItemMatchesPredefinedGroup(ItemData item, string group) => item.Groups.Contains(group);
+    static bool MatchesListedGroupMembers(ItemData item, string group) => item.Groups.Contains("listed-" + group);
+    static string? GetMatchingSectionPrefab(ItemData item, string section) => item.DirectSectionPrefab;
+    static bool ItemMatchesTopLevelGroup(ItemData item, string group) => item.Groups.Contains(group) ||
+        group == "food" && (item.Groups.Contains("foodprep") || item.Groups.Contains("feast"));
+    static bool MatchAmmoCategory(ItemData item) => item.Groups.Contains("ammo");
+    static bool MatchRangedWeaponOrProjectile(ItemData item) => item.Groups.Overlaps(new[] { "bow", "arrow", "crossbow", "bolt", "bomb" });
+    static bool MatchConfiguredCustomGroupInCraftingGroup(ItemData item, string group) => item.Groups.Contains("custom-" + group);
     static string? GetSpecialWeaponGroupId(ItemData item) => item.Family;
-    static string? GetCraftingMeleeSortFamily(ItemData item) => item.CraftingFamily ?? item.Family;
+    static string? GetMeleeFamilyId(ItemData item) => item.CraftingFamily ?? item.Family;
     static void Expect(bool ok, string label) { if (!ok) throw new Exception(label); Checks++; }
     static InventoryGui Fresh() {
         IsDedicatedServer = Salvage = Jewel = Reclaim = Foreign = Preserve = false;
@@ -189,7 +202,7 @@ public static class InventorySlotsPlugin
         HideCraftingPanelRedesign();
         Expect(_craftingVanillaRecipeElementsHidden && !gui.m_recipeListRoot!.gameObject.activeSelf &&
             calls == gui.m_availableRecipes.Sum(p => p.InterfaceElement!.SetCalls), "Closed cleanup leaves 1801 rows untouched");
-        Expect(Details == 1 && Scrollbars == 1 && Backgrounds == 1, "Other native state still restores on close");
+        Expect(Details == 1 && Scrollbars == 1 && TrackedScrollbarRestore && Backgrounds == 1, "Close uses tracked scrollbars and restores other native state");
         Expect(PrepareCraftingRecipeListRebuild(gui) == null, "Reopen does not claim an already hidden root");
         BuildRows(gui, 20); InvalidateCraftingVanillaHiddenState(); EnsureCraftingVanillaRecipeElementsHidden(gui);
         Expect(gui.m_availableRecipes.All(p => !p.InterfaceElement!.activeSelf), "Reopen handles replacement rows");
@@ -240,7 +253,7 @@ public static class InventorySlotsPlugin
         CraftingRecipeGroupFilters.AddRange(new[] {
             new CraftingRecipeGroupFilter("favorite", _ => true),
             new CraftingRecipeGroupFilter("equipment", item => item.Groups.Contains("weapon")),
-            new CraftingRecipeGroupFilter("food", item => item.Groups.Contains("food")),
+            new CraftingRecipeGroupFilter("food", item => ItemMatchesTopLevelGroup(item, "food")),
             new CraftingRecipeGroupFilter("other", item => item.Groups.Contains("other")) });
         for (int bits = 0; bits < 8; bits++) {
             var item = new ItemData();
@@ -250,6 +263,9 @@ public static class InventorySlotsPlugin
             Expect(GetCraftingRecipeBigGroupId(new() { Item = item }) == expected, "Group precedence including overlapping custom matches");
         }
         Expect(GetCraftingRecipeBigGroupId(new()) == "", "Missing recipe item remains unclassified");
+        var dough = new ItemData(); dough.Groups.UnionWith(new[] { "foodprep", "other" });
+        Expect(GetCraftingRecipeBigGroupId(new() { Item = dough }) == "food" && !dough.Groups.Contains("food"),
+            "Food preparation appears under Food in crafting and browsing without requiring edible membership");
         var overlap = new ItemData(); overlap.Groups.UnionWith(new[] { "weapon", "food", "other" });
         var pair = new InventoryGui.RecipeDataPair { Item = overlap };
         var matches = new Dictionary<string, bool> { ["equipment"] = false };
@@ -266,25 +282,24 @@ public static class InventorySlotsPlugin
         var orders = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         var food = new ItemData(); food.Groups.UnionWith(new[] { "custom", "food" });
         for(int i=0; i<1801; i++) GetItemPredefinedGroupRank(food, "food", 2, orders);
-        Expect(OrderBuilds == 1 && orders.Count == 1 && orders["food"].SequenceEqual(new[] { "custom", "food", "other" }), "1801 recipes build one order list; section precedes global");
+        Expect(OrderBuilds == 1 && orders.Count == 1 && orders["food"].SequenceEqual(new[] { "custom", "healthfood", "staminafood", "eitrfood", "other" }), "1801 recipes build one order list; section precedes global");
         Expect(GetItemPredefinedGroupRank(food, "food", 2, orders) == 0, "Custom group remains first");
         PredefinedGroupOrders["food"] = new() { "other", "food", "custom" };
+        food.Groups.Add("healthfood");
         var next = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         Expect(GetItemPredefinedGroupRank(food, "food", 2, next) == 1, "Next rebuild observes changed YAML order");
         Expect(GetItemPredefinedGroupRank(food, "food", 2) == 1, "Inventory sort retains uncached path");
         Expect(GetItemPredefinedGroupRank(new(), "unknown", 4, next) == 1004, "Unmatched fallback rank retained");
         Expect(GetItemPredefinedGroupRank(null, "food", 2, next) == int.MaxValue, "Missing item fallback retained");
         PredefinedGroupOrders["melee"] = new() { "custom", "club", "spear", "dualsword", "sword" };
-        var meleeOrder = GetPredefinedGroupOrderForCraftingGroup("melee");
-        Expect(meleeOrder.Take(7).SequenceEqual(new[] { "custom", "club", "dualclub", "spear", "warpike", "dualsword", "sword" }),
-            "Existing custom order inserts omitted families by their parent and respects explicit positions");
         var mace = new ItemData(); mace.Groups.Add("club");
-        var dualMace = new ItemData { Family = "dualclub" }; dualMace.Groups.UnionWith(new[] { "club", "dualclub" });
-        Expect(GetItemPredefinedGroupRank(mace, "melee", 0) == 1 && GetItemPredefinedGroupRank(dualMace, "melee", 0) == 2,
-            "Dual clubs match the broad rule yet have their own crafting and inventory rank");
+        var dualMace = new ItemData { Family = "dualclub" }; dualMace.Groups.Add("club");
+        Expect(GetItemPredefinedGroupRank(mace, "melee", 0) < GetItemPredefinedGroupRank(dualMace, "melee", 0),
+            "Inventory sorting still places dual clubs after ordinary clubs");
         dualMace.Groups.Add("custom");
         Expect(GetItemPredefinedGroupRank(dualMace, "melee", 0) == 0, "An earlier custom group can still take precedence");
         CheckCraftingFamilyRanks();
+        CheckDisplayGroups();
         CheckMixedRecipeTabs();
         CheckDividerPriorities();
         var ownedCell = new Transform(new GameObject()) { name = CraftingRecipeGridCellNamePrefix + "0" };
@@ -302,45 +317,56 @@ public static class InventorySlotsPlugin
         var first = new CraftingRecipeViewEntry(0) { SortKey = new(2, 0, 5, "", 0, "Helmet") };
         var second = new CraftingRecipeViewEntry(1) { SortKey = new(2, 1, 5, "", 1, "Chest") };
         var group = CraftingRecipeSortMode.GroupThenTier;
-        Expect(IsCraftingSortBoundary(first, second, group, true, true), "Helmet to chest splits the group in Craft and Upgrade");
-        Expect(!IsCraftingSortBoundary(first, second, CraftingRecipeSortMode.TierThenGroup, true, true), "Same-tier equipment stays together");
+        Expect(IsCraftingSortBoundary(first, second, group, true, true, SortDividerMode.On), "Helmet to chest splits the group in Craft and Upgrade");
+        Expect(!IsCraftingSortBoundary(first, second, CraftingRecipeSortMode.TierThenGroup, true, true, SortDividerMode.On), "Same-tier equipment stays together");
         second.IsFavorite = true;
-        Expect(!IsCraftingSortBoundary(first, second, group, true, true), "Favorites start a separate priority block");
+        Expect(!IsCraftingSortBoundary(first, second, group, true, true, SortDividerMode.On), "Favorites start a separate priority block");
         second.IsFavorite = false;
         second.Pair.CanCraft = true;
-        Expect(!IsCraftingSortBoundary(first, second, group, true, true), "Availability starts a separate priority block");
-        Expect(IsCraftingSortBoundary(first, second, group, false, false), "Reclaim and Salvage sort across availability");
+        Expect(!IsCraftingSortBoundary(first, second, group, true, true, SortDividerMode.On), "Availability starts a separate priority block");
+        Expect(IsCraftingSortBoundary(first, second, group, false, false, SortDividerMode.On), "Reclaim and Salvage sort across availability");
         second.Pair.CanCraft = false;
         second.IsVeiledRecipePreview = true;
-        Expect(!IsCraftingSortBoundary(first, second, group, true, true), "Veiled priority blocks suppress crossover dividers");
-        Expect(IsCraftingSortBoundary(first, second, group, true, false), "With veiled grouping off the regular group boundary is visible");
+        Expect(!IsCraftingSortBoundary(first, second, group, true, true, SortDividerMode.On), "Veiled priority blocks suppress crossover dividers");
+        Expect(IsCraftingSortBoundary(first, second, group, true, false, SortDividerMode.On), "With veiled grouping off the regular group boundary is visible");
     }
 
     static void CheckCraftingFamilyRanks()
     {
-        PredefinedGroupOrders["melee"] = new() { "custom", "axe", "club", "sword", "shield", "spear" };
+        PredefinedGroupOrders["melee"] = new() { "custom", "axe", "club", "sword", "shield", "spear", "knife" };
         var orders = new Dictionary<string, List<string>>();
         var families = new[] {
-            new[] { "axe", "battleaxe", "dualaxe" }, new[] { "club", "sledge", "dualclub" },
-            new[] { "sword", "greatsword", "dualsword" }, new[] { "buckler", "shield", "towershield" }
+            ("axe", new[] { "1haxe", "battleaxe", "dualaxe" }), ("club", new[] { "1hclub", "sledge", "dualclub" }),
+            ("sword", new[] { "1hsword", "greatsword", "dualsword" }), ("shield", new[] { "buckler", "standardshield", "towershield" }),
+            ("spear", new[] { "standardspear", "warpike" }), ("knife", new[] { "1hknife", "dualknife" })
         };
-        foreach (var family in families)
+        int previous = -1;
+        foreach (var (parent, family) in families)
         {
-            string parent = family[0] == "buckler" ? "shield" : family[0];
-            int previous = -1;
             foreach (var id in family)
             {
                 var item = new ItemData { CraftingFamily = id };
-                item.Groups.UnionWith(new[] { parent, id });
+                item.Groups.Add(parent);
                 int rank = GetItemPredefinedGroupRank(item, "melee", 0, orders, true);
                 Expect(rank < 1000 && (previous < 0 || rank == previous + 1),
                     "A broad-only order must rank each crafting family next to its parent: " + id);
                 previous = rank;
             }
         }
+        PredefinedGroupDefinitions["sword"] = new() { "ModTwinBlades" };
+        var extraPair = new ItemData();
+        extraPair.Groups.UnionWith(new[] { "sword", "listed-dualsword" });
+        var nativePair = new ItemData { CraftingFamily = "dualsword" };
+        Expect(GetItemPredefinedGroupRank(extraPair, "melee", 0, orders, true) ==
+               GetItemPredefinedGroupRank(nativePair, "melee", 0, orders, true), "Configured dual swords sort at the native dual-sword rank");
+        PredefinedGroupDefinitions.Remove("sword");
+        PredefinedGroupOrders["melee"] = new() { "sword", "tankards", "Good_Cup", "Good-Cup" };
+        var direct = new ItemData { CraftingFamily = "1hsword", DirectSectionPrefab = "GOOD-CUP" };
+        Expect(GetItemPredefinedGroupRank(direct, "melee", 0, craftingFamilies: true) == 5,
+            "A direct entry uses its own position after three sword ranks, tankards, and the other prefab");
         var battleaxe = new ItemData { CraftingFamily = "battleaxe" };
         battleaxe.Groups.Add("axe");
-        var axe = new ItemData { CraftingFamily = "axe" };
+        var axe = new ItemData { CraftingFamily = "1haxe" };
         axe.Groups.Add("axe");
         Expect(GetItemPredefinedGroupRank(axe, "melee", 0) == GetItemPredefinedGroupRank(battleaxe, "melee", 0),
             "Broad-only inventory order still assigns an ordinary and two-handed axe the same rank.");
@@ -348,35 +374,70 @@ public static class InventorySlotsPlugin
         orders.Clear();
         int axeRank = GetItemPredefinedGroupRank(axe, "melee", 0, orders, true);
         int battleaxeRank = GetItemPredefinedGroupRank(battleaxe, "melee", 0, orders, true);
-        Expect(orders["melee"].Take(7).SequenceEqual(PredefinedGroupOrders["melee"]),
-            "An explicit family order keeps every configured position.");
-        Expect(battleaxeRank == 1 && axeRank == 4, "An explicit order can place battleaxes before one-handed axes.");
-        var tier1 = new SortKey(1, battleaxeRank, 0, "", 0, "Battleaxe");
-        var tier3 = new SortKey(3, axeRank, 0, "", 0, "Axe");
+        Expect(battleaxeRank == axeRank + 1 &&
+            GetItemPredefinedGroupRank(new ItemData { CraftingFamily = "towershield" }, "melee", 0, orders, true) < axeRank,
+            "Moving shield before axe moves its whole family, even with stray child names in the order.");
+        var tier1 = new SortKey(1, axeRank, 0, "", 0, "Axe");
+        var tier3 = new SortKey(3, battleaxeRank, 0, "", 0, "Battleaxe");
         Expect(SortKeyComparerCore.Compare(tier1, tier3, CraftingRecipeSortMode.GroupThenTier) < 0 &&
             SortKeyComparerCore.Compare(tier1, tier3, CraftingRecipeSortMode.TierThenGroup) > 0,
-            "Group-first applies the configured family order, while tier-first puts the higher tier first.");
+            "Group-first applies fixed family order, while tier-first puts the higher tier first.");
         battleaxe.Groups.Add("custom");
         Expect(GetItemPredefinedGroupRank(battleaxe, "melee", 0, orders, true) == 0,
             "An earlier custom group retains priority over a structural crafting family.");
         battleaxe.Groups.Remove("custom");
-        PredefinedGroupDefinitions["battleaxe"] = new() { "CustomMember" };
-        Expect(GetItemPredefinedGroupRank(battleaxe, "melee", 0, orders, true) == axeRank,
-            "A pre-existing custom battleaxe group must not claim non-members that match the structural family.");
-        var customMember = new ItemData();
-        customMember.Groups.Add("battleaxe");
-        Expect(GetItemPredefinedGroupRank(customMember, "melee", 0, orders, true) == 1,
-            "A matching custom battleaxe group keeps its configured members and position.");
-        PredefinedGroupOrders["melee"].Remove("battleaxe");
-        Expect(!GetPredefinedGroupOrderForCraftingGroup("melee", true).Contains("battleaxe"),
-            "A custom group is never silently inserted just because its name matches a structural family.");
-        PredefinedGroupDefinitions.Clear();
+        battleaxe.Groups.Add("battleaxe");
+        Expect(GetItemPredefinedGroupRank(battleaxe, "melee", 0, orders, true) == battleaxeRank,
+            "An explicitly listed leaf cannot move a battleaxe ahead of its parent.");
         CraftingRecipeGroupFilters.Clear();
         CraftingRecipeGroupFilters.Add(new("melee", item => item.Groups.Contains("melee")));
         CraftingRecipeGroupFilters.Add(new("misc", item => true));
         var customSkillPair = new InventoryGui.RecipeDataPair { Item = new ItemData { Family = "dualaxe" } };
         Expect(GetCraftingRecipeBigGroupId(customSkillPair) == "melee",
             "A recognized paired weapon with a custom skill belongs to crafting's melee section.");
+    }
+
+    static void CheckDisplayGroups()
+    {
+        CraftingRecipeGroupFilters = CreateCraftingRecipeGroupFilters();
+        Expect(CraftingRecipeGroupFilters.Select(f => f.Id).SequenceEqual(new[] {
+            "favorite", "melee", "ranged", "magic", "armor", "food", "consumable", "misc"
+        }), "Crafting and browser share the same buttons");
+        foreach (var section in ItemGroupRegistry.Sections) PredefinedGroupOrders[section.Id] = section.Subgroups.ToList();
+        int CheckItem(string expected, ItemData.ItemType type, params string[] memberships)
+        {
+            var item = new ItemData(); item.Groups.UnionWith(memberships); item.m_shared.m_itemType = type;
+            Expect(GetDisplayItemGroupId(item) == expected && GetCraftingRecipeBigGroupId(new() { Item = item }) == expected,
+                "Browser and recipe agree on " + expected + " for " + string.Join("/", memberships));
+            var selectable = CraftingRecipeGroupFilters.Where(f => f.Id != "favorite" && MatchesCraftingSection(item, f) && IsFirstMatchingCraftingGroup(item, f));
+            Expect(selectable.Single().Id == expected, "Only the owning rail button selects the item");
+            return GetItemPredefinedGroupRank(item, expected, 1, craftingFamilies: true);
+        }
+        var material = ItemData.ItemType.Material;
+        var other = ItemData.ItemType.Other;
+        CheckItem("misc", material, "custom-misc");
+        CheckItem("ranged", other, "ammo", "arrow", "ranged");
+        CheckItem("ranged", other, "ammo", "bolt", "ranged");
+        CheckItem("ranged", other, "bomb", "ranged");
+        CheckItem("ranged", other, "ammo", "custom-ranged", "ranged");
+        int valuable = CheckItem("misc", material, "valuable");
+        int fish = CheckItem("misc", other, "fish", "valuable");
+        int bait = CheckItem("misc", other, "ammo", "bait", "valuable");
+        int ammo = CheckItem("misc", other, "ammo", "ranged", "valuable");
+        int resource = CheckItem("misc", material, "material");
+        int ungrouped = CheckItem("misc", other);
+        Expect(valuable < fish && fish < bait && bait < ammo && ammo < resource && resource < ungrouped,
+            "Misc sorts materials after ammunition and before ungrouped items");
+        int mead = CheckItem("consumable", other, "mead", "consumable");
+        int wort = CheckItem("consumable", material, "meadbase");
+        int potion = CheckItem("consumable", other, "potion", "consumable");
+        Expect(mead < wort && wort < potion, "Fermentation inputs share one ordered group with outputs and potions");
+        int health = CheckItem("food", other, "food", "healthfood");
+        int stamina = CheckItem("food", other, "food", "staminafood");
+        int eitr = CheckItem("food", other, "food", "eitrfood");
+        int feast = CheckItem("food", material, "feast");
+        int prep = CheckItem("food", material, "foodprep");
+        Expect(health < stamina && stamina < eitr && eitr < prep && prep < feast, "Ordinary foods sort by stat, followed by preparations then feasts");
     }
 
     static void CheckMixedRecipeTabs()
@@ -386,6 +447,16 @@ public static class InventorySlotsPlugin
         var craft = new InventoryGui.RecipeDataPair { Recipe = hammer, Item = new() };
         var upgrade = new InventoryGui.RecipeDataPair { Recipe = hammer, Item = new(), ItemData = new() };
         gui.m_availableRecipes.AddRange(new[] { craft, upgrade });
+        var favorite = new CraftingRecipeGroupFilter("favorite", _ => true);
+        Expect(GetCraftingGroupIcon(gui, favorite) == null, "A missing station level root uses the Favorites label");
+        var level = gui.m_craftingStationLevelRoot = new RectTransform();
+        Expect(GetCraftingGroupIcon(gui, favorite) == null, "Without a badge image Favorites never borrows a recipe icon");
+        var badge = level.Image = new Image();
+        Expect(GetCraftingGroupIcon(gui, favorite) == null, "An empty badge sprite uses the Favorites label");
+        badge.sprite = new Sprite();
+        Expect(GetCraftingGroupIcon(gui, favorite) == badge.sprite, "Favorites uses the crafting station level star");
+        badge.overrideSprite = new Sprite();
+        Expect(GetCraftingGroupIcon(gui, favorite) == badge.overrideSprite, "Favorites follows the displayed station level sprite");
         foreach (bool upgradeTab in new[] { false, true })
         {
             gui.m_tabCraft.interactable = upgradeTab;
@@ -438,21 +509,30 @@ public static class InventorySlotsPlugin
     }
 }
 public class Sprite { }
+public class Image {
+    public Sprite? sprite;
+    private Sprite? replacement;
+    public Sprite? overrideSprite { get => replacement ?? sprite; set => replacement = value; }
+}
 public class ItemData {
-    static int Next; public int Id = ++Next; public object m_shared = new(); public HashSet<string> Groups = new();
-    public string? Family, CraftingFamily;
+    public enum ItemType { Other, Material }
+    public class SharedData { public ItemType m_itemType; }
+    static int Next; public int Id = ++Next; public SharedData m_shared = new(); public HashSet<string> Groups = new();
+    public string? Family, CraftingFamily, DirectSectionPrefab;
     readonly Sprite Icon = new();
     public Sprite GetIcon() => Icon;
 }
 public class CraftingRecipeGroupFilter {
     public string Id; public Func<ItemData, bool> Matches;
     public CraftingRecipeGroupFilter(string id, Func<ItemData,bool> matches) { Id=id; Matches=matches; }
+    public CraftingRecipeGroupFilter(string id, string label, Func<ItemData,bool> matches, string iconPrefab = "") : this(id, matches) { }
     public Sprite? GetIcon() => null;
 }
 public class Player { public static Player? m_localPlayer = new(); }
 public class InventoryGui {
     public static InventoryGui? instance;
     public GameObject? m_recipeElementPrefab = new();
+    public RectTransform? m_craftingStationLevelRoot;
     public Transform? m_recipeListRoot, m_inventoryRoot, m_crafting;
     public Transform TabRoot;
     public Button m_tabCraft, m_tabUpgrade;
@@ -486,6 +566,8 @@ public class Transform {
     public T[] GetComponentsInChildren<T>(bool includeInactive) => Buttons.Cast<T>().ToArray();
 }
 public class RectTransform(params Transform[] children) {
+    public Image? Image;
+    public bool TryGetComponent<T>(out T component) where T : class { component = (Image as T)!; return component != null; }
     public int childCount => children.Length;
     public Transform GetChild(int index) => children[index];
 }

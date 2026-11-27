@@ -31,6 +31,8 @@ public partial class ZNetPeer
 public partial class ZNet
 {
     public readonly List<string> Admins = new();
+    public readonly List<string> UnbanRequests = new();
+    public void Unban(string text) => UnbanRequests.Add(text);
     public bool Dedicated;
     public static ConnectionStatus GetConnectionStatus() =>
         instance is { Connected: true } ? ConnectionStatus.Connected : ConnectionStatus.None;
@@ -40,7 +42,7 @@ public partial class ZNet
     public bool IsAdmin(string hostName) => Admins.Contains(hostName);
 }
 
-public class Player
+public partial class Player
 {
     public static Player? m_localPlayer;
 }
@@ -183,7 +185,142 @@ internal static class AppearanceCommandAccessTests
         authority.Peer = null;
         answer(client.m_rpc, 10);
         Expect(client.m_rpc.Sent.Count == replies, "Server ignores wrong peer, reserved ID, and disconnected requester");
+        CheckClickedActions();
+        CheckCodexBrowsing();
+        InventorySlotsPlugin.TestCodexCheats();
         Console.WriteLine($"PASS: {_checks} appearance command access checks");
+    }
+
+    private static void CheckCodexBrowsing()
+    {
+        var player = Player.m_localPlayer = new Player();
+        var (host, _) = Connect(host: true);
+        bool Admin() => AppearanceCommandAccess.HasCodexAdminAccess(Player.m_localPlayer!);
+        Expect(Admin() && !AppearanceCommandAccess.HasCodexAdminAccess(new Player()), "A playing host may browse on its own character");
+        host.Dedicated = true;
+        Expect(!Admin(), "A dedicated server has no local browsing privilege");
+
+        var (network, peer) = Connect();
+        var rpc = peer.m_rpc;
+        int sent = rpc.Sent.Count;
+        Expect(!Admin(), "A client without an admin snapshot uses the discovery filter");
+        network.Admins.Add("12345");
+        AppearanceCommandAccess.RecordAdminList(network, rpc);
+        Expect(Admin() && Admin(), "Repeated browsing reads may use the current vanilla admin list");
+        network.Admins.Clear();
+        AppearanceCommandAccess.RecordAdminList(network, rpc);
+        Expect(!Admin() && rpc.Sent.Count == sent && network.UnbanRequests.Count == 0,
+            "Vanilla admin revocation takes effect without a moderation probe");
+
+        const string query = InventorySlotsPlugin.ModGUID + ".AppearanceAdminQuery";
+        const string status = InventorySlotsPlugin.ModGUID + ".AppearanceAdminStatus";
+        var receive = (Action<ZRpc, int, bool>)rpc.Registered[status];
+        int LatestQuery() => (int)rpc.Sent.Last(m => m.Name == query).Arguments.Single();
+        receive(rpc, 0, false);
+        Expect(!Admin() && !Admin() && rpc.Sent.Count == sent + 1, "The Codex sends one query while its first decision is pending");
+        int first = LatestQuery();
+        receive(rpc, first, true);
+        Expect(Admin() && Admin() && rpc.Sent.Count == sent + 1, "A browsing approval survives repeated reads");
+
+        Expect(AppearanceCommandAccess.Check(player) == AppearanceCommandPermission.Pending,
+            "Browsing approval cannot authorize an appearance command");
+        int command = LatestQuery();
+        bool? granted = null;
+        AppearanceCommandAccess.RequestAction(player, allowed => granted = allowed);
+        int click = LatestQuery();
+        receive(rpc, click, false);
+        receive(rpc, command, true);
+        Expect(first != command && command != click && granted == false &&
+            AppearanceCommandAccess.Check(player) == AppearanceCommandPermission.Allowed && Admin(),
+            "Click and command decisions cannot consume or overwrite a browsing approval");
+
+        Time.realtimeSinceStartup += 6;
+        sent = rpc.Sent.Count;
+        Expect(Admin() && Admin() && rpc.Sent.Count == sent + 1, "An approved browser remains usable during a single renewal");
+        int renewal = LatestQuery();
+        receive(rpc, first, true);
+        receive(rpc, renewal, false);
+        receive(rpc, first, true);
+        receive(rpc, renewal, true);
+        Expect(!Admin() && !Admin() && rpc.Sent.Count == sent + 1,
+            "Revocation is stable and a stale or repeated approval cannot restore it");
+
+        Time.realtimeSinceStartup += 6;
+        Expect(!Admin(), "Denied browsing stays filtered while renewing");
+        int next = LatestQuery();
+        receive(rpc, next, true);
+        Expect(Admin(), "A fresh approval enables browsing again");
+        Time.realtimeSinceStartup += 6;
+        Expect(Admin(), "A valid approval covers an outstanding renewal");
+        int delayed = LatestQuery();
+        Time.realtimeSinceStartup += 11;
+        receive(rpc, delayed, true);
+        Expect(!Admin(), "Losing both the approval and the renewal to timeout restores filtering");
+        int expired = LatestQuery();
+        var replacement = Player.m_localPlayer = new Player();
+        Expect(!AppearanceCommandAccess.HasCodexAdminAccess(player) && !Admin(), "A replacement player requires a new browsing decision");
+        int replacementQuery = LatestQuery();
+        receive(rpc, expired, true);
+        Expect(expired != replacementQuery && !Admin(), "A late response cannot authorize a different character");
+        receive(rpc, replacementQuery, true);
+        Expect(AppearanceCommandAccess.HasCodexAdminAccess(replacement), "The replacement player's own decision applies");
+        Connect();
+        receive(rpc, replacementQuery, true);
+        Expect(!Admin(), "An old peer cannot enable browsing on a different connection");
+    }
+
+    private static void CheckClickedActions()
+    {
+        var player = Player.m_localPlayer = new Player();
+        var results = new List<bool>();
+        var (host, _) = Connect(host: true);
+        AppearanceCommandAccess.RequestAction(player, results.Add);
+        host.Dedicated = true;
+        AppearanceCommandAccess.RequestAction(player, results.Add);
+        Expect(results.SequenceEqual(new[] { true, false }), "Only a playing host may grant locally");
+        results.Clear();
+
+        var (network, peer) = Connect();
+        AppearanceCommandAccess.RequestAction(player, results.Add);
+        AppearanceCommandAccess.RequestAction(player, results.Add);
+        var probes = network.UnbanRequests;
+        Expect(probes.Count == 2 && probes[0] != probes[1] && results.Count == 0,
+            "Each vanilla-server click waits for a new, independent nonce");
+        string proof = "Unbanning user " + probes[0];
+        Expect(!AppearanceCommandAccess.HandleActionPrint(network, new ZRpc(), proof) &&
+            !AppearanceCommandAccess.HandleActionPrint(network, peer.m_rpc, proof + "x") && results.Count == 0,
+            "A stray RPC or unrelated remote print cannot approve a click");
+        Expect(AppearanceCommandAccess.HandleActionPrint(network, peer.m_rpc, proof) &&
+            !AppearanceCommandAccess.HandleActionPrint(network, peer.m_rpc, proof) && results.SequenceEqual(new[] { true }),
+            "A matching proof grants precisely one click");
+        AppearanceCommandAccess.HandleActionPrint(network, peer.m_rpc, "You are not admin");
+        Expect(results.SequenceEqual(new[] { true, false }) &&
+            !AppearanceCommandAccess.HandleActionPrint(network, peer.m_rpc, "Unbanning user " + probes[1]),
+            "Vanilla denial cancels the remaining action");
+
+        var rpc = peer.m_rpc;
+        var status = (Action<ZRpc, int, bool>)rpc.Registered[InventorySlotsPlugin.ModGUID + ".AppearanceAdminStatus"];
+        status(rpc, 0, false);
+        results.Clear();
+        AppearanceCommandAccess.RequestAction(player, results.Add);
+        int first = (int)rpc.Sent.Last().Arguments.Single();
+        AppearanceCommandAccess.RequestAction(player, results.Add);
+        int second = (int)rpc.Sent.Last().Arguments.Single();
+        status(rpc, second, true);
+        status(rpc, second, true);
+        status(rpc, first, false);
+        Expect(first != second && probes.Count == 2 && results.SequenceEqual(new[] { true, false }),
+            "A modded server uses its admin RPC and resolves out-of-order approvals and denials exactly once");
+        results.Clear();
+        AppearanceCommandAccess.RequestAction(player, results.Add);
+        int stale = (int)rpc.Sent.Last().Arguments.Single();
+        Time.realtimeSinceStartup += 11;
+        status(rpc, stale, true);
+        AppearanceCommandAccess.RequestAction(player, results.Add);
+        stale = (int)rpc.Sent.Last().Arguments.Single();
+        Player.m_localPlayer = new Player();
+        status(rpc, stale, true);
+        Expect(results.Count == 0, "Expired clicks and another character's clicks cannot execute");
     }
 }
 #endif

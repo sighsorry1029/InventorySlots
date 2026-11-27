@@ -9,13 +9,33 @@ internal static class SortBoundaryTests
         SortKey higherTier = new(3, 0, 5, "silver", 0, "Helmet");
         SortKey differentCategory = new(2, 0, 1, "", 0, "Mace");
         SortKey anotherSet = new(2, 0, 5, "iron", 0, "Cap");
-        Assert.True(SortBoundaryGeometry.Different(helmet, chest, CraftingRecipeSortMode.GroupThenTier), "Helmet to chest is a group break within equipment");
-        Assert.False(SortBoundaryGeometry.Different(helmet, chest, CraftingRecipeSortMode.TierThenGroup), "An armor set can span slots in one tier");
-        Assert.True(SortBoundaryGeometry.Different(helmet, higherTier, CraftingRecipeSortMode.TierThenGroup), "Tier changes in one family need a tier divider");
-        Assert.False(SortBoundaryGeometry.Different(helmet, higherTier, CraftingRecipeSortMode.GroupThenTier), "Tier changes within a family are continuous in Group mode");
-        Assert.True(SortBoundaryGeometry.Different(helmet, differentCategory, CraftingRecipeSortMode.GroupThenTier), "Ranks may repeat in different categories");
-        foreach (var mode in Enum.GetValues<CraftingRecipeSortMode>())
-            Assert.False(SortBoundaryGeometry.Different(helmet, anotherSet, mode), "Set and name only break ties");
+        foreach (var lines in new[] { SortDividerMode.On, SortDividerMode.Groups })
+        {
+            Assert.True(SortBoundaryGeometry.Different(helmet, chest, CraftingRecipeSortMode.GroupThenTier, lines), "Helmet to chest is a group break within equipment");
+            Assert.False(SortBoundaryGeometry.Different(helmet, chest, CraftingRecipeSortMode.TierThenGroup, lines), "An armor set can span slots in one tier");
+            Assert.True(SortBoundaryGeometry.Different(helmet, higherTier, CraftingRecipeSortMode.TierThenGroup, lines), "Tier changes in one family need a tier divider");
+            Assert.False(SortBoundaryGeometry.Different(helmet, higherTier, CraftingRecipeSortMode.GroupThenTier, lines), "Tier changes within a family are continuous in Group mode");
+            Assert.True(SortBoundaryGeometry.Different(helmet, differentCategory, CraftingRecipeSortMode.GroupThenTier, lines), "Ranks may repeat in different categories");
+            foreach (var mode in Enum.GetValues<CraftingRecipeSortMode>())
+                Assert.False(SortBoundaryGeometry.Different(helmet, anotherSet, mode, lines), "Set and name only break ties");
+        }
+
+        var orders = new Dictionary<string, List<string>> { ["melee"] = new() { "custom", "sword", "axe", "pickaxe" },
+            ["food"] = new() { "feast", "healthfood", "staminafood", "eitrfood", "foodprep" } };
+        bool Line(string section, int from, int to, SortDividerMode lines)
+        {
+            SortKey Key(int rank) => new(1, rank, 0, "", 0, "", ItemGroupRegistry.GetDividerGroupRank(section, rank, orders));
+            return SortBoundaryGeometry.Different(Key(from), Key(to), CraftingRecipeSortMode.GroupThenTier, lines);
+        }
+        Assert.True(Line("melee", 0, 1, SortDividerMode.Groups), "Custom entry to first sword");
+        Assert.False(Line("melee", 1, 2, SortDividerMode.Groups) || Line("melee", 2, 3, SortDividerMode.Groups), "One-handed, great and dual swords share an outline section");
+        Assert.True(Line("melee", 2, 3, SortDividerMode.On), "Full detail separates sword variants");
+        Assert.True(Line("melee", 3, 4, SortDividerMode.Groups), "Last sword to first axe");
+        Assert.False(Line("melee", 3, 4, SortDividerMode.Off), "Off hides the sword/axe boundary");
+        Assert.False(Line("food", 1, 2, SortDividerMode.Groups) || Line("food", 2, 3, SortDividerMode.Groups), "Ordinary food types stay together");
+        Assert.True(Line("food", 0, 1, SortDividerMode.Groups) && Line("food", 3, 4, SortDividerMode.Groups), "Feasts and food prep remain distinct");
+        orders["melee"] = new() { "axe", "custom", "sword" };
+        Assert.True(Line("melee", 2, 3, SortDividerMode.Groups) && !Line("melee", 4, 5, SortDividerMode.Groups), "Reordered YAML uses new boundaries");
     }
 
     private static bool IsPainted(List<SortBoundarySegment> lines, float x, float y) =>
@@ -30,6 +50,12 @@ internal static class SortBoundaryTests
         Assert.Equal(196f, line.Right);
         Assert.Equal(78f, line.Top);
         Assert.Equal(80f, line.Bottom);
+
+        SortBoundaryGeometry.Build(lines, 1, 4, 576, 136, 144, 576, 1UL << 3, thickness: 1f);
+        var footer = lines.Single();
+        Assert.Equal(427.5f, footer.Top);
+        Assert.Equal(428.5f, footer.Bottom);
+        Assert.Equal(576f, footer.Right);
 
         SortBoundaryGeometry.Build(lines, 4, 8, 64, 64, 72, 288, 1UL << 4);
         Assert.True(IsPainted(lines, 1, 68) && IsPainted(lines, 279, 68), "The divider crosses both ends of two full rows");
@@ -116,17 +142,14 @@ internal static class SortBoundaryTests
 
     public static void OutlinesAndDividersDoNotIntersect()
     {
-        List<SortBoundarySegment> green = new(), yellow = new();
+        List<SortBoundarySegment> green = new(), outlines = new();
         for (ulong favorites = 0; favorites < 64; favorites++)
         {
             SortBoundaryGeometry.Build(green, 3, 6, 64, 64, 72, 144, 0b111110, favorites);
-            foreach (bool merged in new[] { true, false })
-            {
-                FavoriteOutlineGeometry.Build(yellow, 3, 6, 64, 64, 72, 144, favorites, merged);
-                bool overlaps = green.Any(g => yellow.Any(y =>
-                    g.Left < y.Right && y.Left < g.Right && g.Top < y.Bottom && y.Top < g.Bottom));
-                Assert.False(overlaps, $"The green divider overlaps a yellow outline (favorites={favorites}, merged={merged})");
-            }
+            FavoriteOutlineGeometry.Build(outlines, 3, 6, 64, 64, 72, 144, favorites);
+            bool overlaps = green.Any(g => outlines.Any(edge =>
+                g.Left < edge.Right && edge.Left < g.Right && g.Top < edge.Bottom && edge.Top < g.Bottom));
+            Assert.False(overlaps, $"The sort divider overlaps a favorite outline (favorites={favorites})");
         }
     }
 }

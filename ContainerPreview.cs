@@ -28,6 +28,8 @@ public sealed partial class InventorySlotsPlugin
     private static bool _containerPreviewUiCaptured;
     private static bool _containerPreviewStandaloneWarningLogged;
     private static InventoryGui? _containerPreviewGuiOwner;
+    private static UIGroupHandler? _containerPreviewPlayerGroup;
+    private static GameObject? _containerPreviewPlayerFocus;
     private static GameObject? _containerPreviewHoverObject;
     private static Container? _containerPreviewHoverContainer;
     private static Container? _containerPreviewTarget;
@@ -355,17 +357,18 @@ public sealed partial class InventorySlotsPlugin
 
     private static void CaptureAndHideContainerPreviewUi(InventoryGui gui)
     {
+        GameObject? previewRoot = gui.m_container != null ? gui.m_container.gameObject : null;
         if (!_containerPreviewUiCaptured)
         {
             ContainerPreviewHiddenObjects.Clear();
             _containerPreviewUiCaptured = true;
+            SuppressContainerPreviewPlayerFocus(gui.m_player, previewRoot);
             RestoreContainerUiState();
             HideInventoryPinnedTooltips();
             HideInventoryOwnedHoverTooltips();
             ClearInventoryHoverTooltipSources();
         }
 
-        GameObject? previewRoot = gui.m_container != null ? gui.m_container.gameObject : null;
         CaptureAndHideContainerPreviewObject(gui.m_player != null ? gui.m_player.gameObject : null, previewRoot);
         CaptureAndHideContainerPreviewObject(gui.m_crafting != null ? gui.m_crafting.gameObject : null, previewRoot);
         CaptureAndHideContainerPreviewObject(gui.m_info != null ? gui.m_info.gameObject : null, previewRoot);
@@ -375,6 +378,45 @@ public sealed partial class InventorySlotsPlugin
         CaptureAndHideContainerPreviewObject(gui.m_inventoryRoot?.Find("Crafting")?.gameObject, previewRoot);
         CaptureAndHideContainerPreviewObject(gui.m_inventoryRoot?.Find("RightPanel")?.gameObject, previewRoot);
         HideInventoryActionPanels();
+    }
+
+    private static void SuppressContainerPreviewPlayerFocus(RectTransform? playerPanel, GameObject? previewRoot)
+    {
+        if (playerPanel == null || previewRoot == null || !previewRoot.transform.IsChildOf(playerPanel))
+        {
+            return;
+        }
+
+        UIGroupHandler? group = playerPanel.GetComponent<UIGroupHandler>();
+        if (group == null)
+        {
+            return;
+        }
+
+        GameObject? frame = group.m_enableWhenActiveAndGamepad;
+        if (frame == null || !frame.transform.IsChildOf(playerPanel) ||
+            frame.transform.IsChildOf(previewRoot.transform) || previewRoot.transform.IsChildOf(frame.transform))
+        {
+            return;
+        }
+
+        // The chest keeps its player-panel ancestor active. Its group can otherwise
+        // re-enable the hidden frame after InventoryGui.Update.
+        _containerPreviewPlayerGroup = group;
+        _containerPreviewPlayerFocus = frame;
+        group.m_enableWhenActiveAndGamepad = null;
+    }
+
+    private static void RestoreContainerPreviewPlayerFocus()
+    {
+        if (_containerPreviewPlayerGroup != null && _containerPreviewPlayerFocus != null &&
+            ReferenceEquals(_containerPreviewPlayerGroup.m_enableWhenActiveAndGamepad, null))
+        {
+            _containerPreviewPlayerGroup.m_enableWhenActiveAndGamepad = _containerPreviewPlayerFocus;
+        }
+
+        _containerPreviewPlayerGroup = null;
+        _containerPreviewPlayerFocus = null;
     }
 
     private static void CaptureAndHideContainerPreviewObject(GameObject? target, GameObject? previewRoot)
@@ -480,6 +522,7 @@ public sealed partial class InventorySlotsPlugin
         }
 
         ContainerPreviewHiddenObjects.Clear();
+        RestoreContainerPreviewPlayerFocus();
         _containerPreviewUiCaptured = false;
     }
 

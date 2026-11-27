@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using BepInEx.Configuration;
+using InventoryLocalization;
 using UnityEngine;
 
 namespace InventoryActions;
@@ -56,7 +57,7 @@ public sealed partial class InventoryActionsPlugin
             }
 
             Rect add = new(0f, RestockTargetLimitEditorRows.Count * (rowHeight + gap), Mathf.Max(0f, area.width), lineHeight);
-            if (GUI.Button(add, "+ Add restock target"))
+            if (GUI.Button(add, ConfigText.Get("drawer_addrestock", "+ Add restock target")))
             {
                 RestockTargetLimitEditorRows.Add(new RestockTargetLimitEditorRow("", "1"));
                 UpdateRestockTargetStackLimitsConfigEntry(entry);

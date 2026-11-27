@@ -18,8 +18,13 @@ CraftingTabLayoutTests.Run();
 CraftingCellLayerTests.Run();
 PinnedTooltipLayerTests.Run();
 PinnedTooltipHeaderTests.Run();
+HoverTooltipLateUpdateTests.Run();
+InventoryKeyHintTests.Run();
 CraftingTooltipMaterialTests.Run();
+CodexLookupTests.Run();
+CodexSourceQueueTests.Run();
 PanelDragTests.Run();
+ContainerPreviewFocusTests.Run();
 InventorySlotsPlugin.CheckFrames();
 
 namespace InventorySlots
@@ -86,6 +91,14 @@ namespace InventorySlots
 
         public static void CheckFrames()
         {
+            var footer = new CraftingBottomControlsStamp(CraftingTabAdapterKind.Vanilla, 1, 2,
+                CraftingStampMath.Quantize(0.1251f), 0, 3, 4, 1, CountInput: 5, VisibleRequirements: 1);
+            Check(footer == (footer with { GridX = CraftingStampMath.Quantize(0.1252f) }),
+                "Grid movement below layout precision reuses the footer");
+            Check(footer != default && footer != (footer with { CountInput = 6 }) &&
+                footer != (footer with { GridX = CraftingStampMath.Quantize(1.25f) }) &&
+                footer != (footer with { Tab = CraftingTabAdapterKind.RecycleNReclaim }),
+                "Showing hidden controls, replacing an input, moving the grid and reclaiming need a new footer");
             var gui = new InventoryGui();
             _craftingRecipeGrid = new() { parent = gui.m_crafting };
             var vanilla = new CraftingTabAdapterState(CraftingTabAdapterKind.Vanilla);

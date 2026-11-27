@@ -25,6 +25,7 @@ internal sealed class YamlSlot
 {
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
+    public bool Enabled { get; set; } = true;
     public bool ApplyArmor { get; set; }
     public bool SmallSlot { get; set; }
     public List<string> Items { get; set; } = new();

@@ -12,7 +12,7 @@ public sealed partial class InventorySlotsPlugin
         // inventory animation. The gameplay HUD remains a separate object.
         if (quickPanel.parent != playerGrid.m_gridRoot)
             quickPanel.SetParent(playerGrid.m_gridRoot, false);
-        quickPanel.localPosition = targetGridLocalPosition;
+        if (quickPanel.localPosition != targetGridLocalPosition) quickPanel.localPosition = targetGridLocalPosition;
         CaptureQuickSlotHudAnchor(quickPanel, targetGridLocalPosition, elementSpace);
     }
 

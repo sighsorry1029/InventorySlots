@@ -62,6 +62,11 @@ public sealed partial class InventorySlotsPlugin
         }
 
         InitializeNativeTransmogYaml();
+        if (!IsDedicatedServer)
+        {
+            EncyclopediaCatalog.SetBlacklist(CodexFiles.ReadBlacklist(DefaultCodexYaml));
+            ReloadCodexBlacklist();
+        }
         StartYamlWatcher();
     }
 
@@ -120,7 +125,7 @@ public sealed partial class InventorySlotsPlugin
             QueueYamlReloadForFile(args.OldFullPath);
             QueueYamlReloadForFile(args.FullPath);
         };
-        ErrorEventHandler queueErrorReload = (_, _) => QueueYamlReload(reloadYaml: true, reloadResourceMap: true, reloadTransmog: true);
+        ErrorEventHandler queueErrorReload = (_, _) => QueueYamlReload(reloadYaml: true, reloadResourceMap: true, reloadTransmog: true, reloadCodex: true);
         _yamlWatcher.Changed += queueReload;
         _yamlWatcher.Created += queueReload;
         _yamlWatcher.Deleted += queueReload;
@@ -156,11 +161,15 @@ public sealed partial class InventorySlotsPlugin
         {
             QueueYamlReload(reloadYaml: false, reloadResourceMap: false, reloadTransmog: true);
         }
+        else if (string.Equals(fileName, CodexFileName, StringComparison.OrdinalIgnoreCase))
+        {
+            QueueYamlReload(reloadYaml: false, reloadResourceMap: false, reloadCodex: true);
+        }
     }
 
-    private static void QueueYamlReload(bool reloadYaml, bool reloadResourceMap, bool reloadTransmog = false)
+    private static void QueueYamlReload(bool reloadYaml, bool reloadResourceMap, bool reloadTransmog = false, bool reloadCodex = false)
     {
-        if (!reloadYaml && !reloadResourceMap && !reloadTransmog)
+        if (!reloadYaml && !reloadResourceMap && !reloadTransmog && !reloadCodex)
         {
             return;
         }
@@ -170,6 +179,7 @@ public sealed partial class InventorySlotsPlugin
             _yamlReloadQueued |= reloadYaml;
             _resourceMapReloadQueued |= reloadResourceMap;
             _transmogYamlReloadQueued |= reloadTransmog;
+            _codexYamlReloadQueued |= reloadCodex;
             _yamlReloadAfterUtc = DateTime.UtcNow.AddMilliseconds(250);
         }
     }
@@ -179,9 +189,10 @@ public sealed partial class InventorySlotsPlugin
         bool reloadYaml;
         bool reloadResourceMap;
         bool reloadTransmog;
+        bool reloadCodex;
         lock (YamlReloadLock)
         {
-            if (!_yamlReloadQueued && !_resourceMapReloadQueued && !_transmogYamlReloadQueued)
+            if (!_yamlReloadQueued && !_resourceMapReloadQueued && !_transmogYamlReloadQueued && !_codexYamlReloadQueued)
             {
                 return;
             }
@@ -194,11 +205,14 @@ public sealed partial class InventorySlotsPlugin
             reloadYaml = _yamlReloadQueued;
             reloadResourceMap = _resourceMapReloadQueued;
             reloadTransmog = _transmogYamlReloadQueued;
+            reloadCodex = _codexYamlReloadQueued;
             _yamlReloadQueued = false;
             _resourceMapReloadQueued = false;
             _transmogYamlReloadQueued = false;
+            _codexYamlReloadQueued = false;
         }
 
+        if (reloadCodex && !IsDedicatedServer) ReloadCodexBlacklist();
         if (!CanApplyLocalYamlChanges())
         {
             return;
@@ -304,7 +318,8 @@ public sealed partial class InventorySlotsPlugin
         const string familyOnly = "# Copy appearance rules from Transmog.reference.yml and edit them here. Prefab IDs are case-sensitive.\n" +
             "# DualAxeDemonic_TW: dualaxe, Iron:3, SurtlingCore:2, Bloodbag:2\n" +
             "# HelmetBronze: auto, coins=25\n# auto keeps the detected family. Omit materials for recipe pricing, or use free.";
-        string previousDefaults = DefaultTransmogYaml.Replace(NativeTransmogPricing.DiscoveryExceptionNote + "\n", "").TrimEnd('\n');
+        string previousHelmetDefaults = DefaultTransmogYaml.Replace(", HelmetDverger.\n", ".\n").TrimEnd('\n');
+        string previousDefaults = previousHelmetDefaults.Replace(NativeTransmogPricing.DiscoveryExceptionNote + "\n", "");
         string previousCosts = previousDefaults.Replace(TransmogFixedCostInstructions, "");
         string previousFlags = previousCosts.Replace(TransmogDiscoveryInstructions,
                 "# 2. requireDiscovery: true requires acquiring the item once or an admin grant. With false its look is available immediately at its usual price.")
@@ -317,7 +332,8 @@ public sealed partial class InventorySlotsPlugin
             if (stream.Length > 2 * previousCosts.Length + 4) return;
             using var reader = new StreamReader(stream, System.Text.Encoding.UTF8, true, 1024, leaveOpen: true);
             string contents = reader.ReadToEnd().Replace("\r\n", "\n").TrimEnd('\n');
-            if (contents != original && contents != familyOnly && contents != previousFlags && contents != previousCosts && contents != previousDefaults) return;
+            if (contents != original && contents != familyOnly && contents != previousFlags && contents != previousCosts &&
+                contents != previousDefaults && contents != previousHelmetDefaults) return;
             stream.Position = 0;
             using var writer = new StreamWriter(stream, new System.Text.UTF8Encoding(false), 1024, leaveOpen: true);
             writer.Write(DefaultTransmogYaml);
@@ -488,6 +504,7 @@ public sealed partial class InventorySlotsPlugin
         {
             PredefinedGroupOrders[entry.Key] = entry.Value.ToList();
         }
+        RebuildSectionPrefabNames();
 
         RebuildInventoryLimits();
     }
@@ -520,6 +537,7 @@ public sealed partial class InventorySlotsPlugin
         PredefinedGroupDefinitions.Clear();
         PredefinedGroupOrder.Clear();
         PredefinedGroupOrders.Clear();
+        InventoryDefinitions.SectionPrefabNames.Clear();
 
         AddBuiltInPredefinedGroupOrders();
         ApplyYamlGroups(_yamlConfig.Groups);
@@ -566,9 +584,10 @@ public sealed partial class InventorySlotsPlugin
                 continue;
             }
 
-            if (IsBuiltInPredefinedGroupId(id))
+            // The food aggregate is populated from its stat groups.
+            if (id is "all" or "equipment" || ItemGroupRegistry.SectionsById.ContainsKey(id))
             {
-                Log.LogWarning($"InventorySlots YAML group '{entry.Key}' conflicts with a built-in group id and was ignored. Choose a custom group name such as custom{entry.Key}.");
+                Log.LogWarning($"InventorySlots YAML group '{entry.Key}' cannot take a prefab list. Use a subgroup or a custom group name.");
                 continue;
             }
 
@@ -577,6 +596,11 @@ public sealed partial class InventorySlotsPlugin
                 .Select(value => value.Trim())
                 .ToList();
         }
+
+        // Flatten only the fixed subgroup hierarchy. User list entries stay literal item names.
+        foreach (var family in ItemGroupRegistry.MeleeFamilyOrder)
+            IncludeSubgroupMembers(family.Key, family.Value);
+        IncludeSubgroupMembers("food", ItemGroupRegistry.FoodStatGroups);
 
         foreach (KeyValuePair<string, List<string>> entry in rawGroups)
         {
@@ -587,18 +611,54 @@ public sealed partial class InventorySlotsPlugin
 
             List<string> order = (entry.Value ?? new List<string>())
                 .Where(value => !string.IsNullOrWhiteSpace(value))
-                .Select(NormalizeGroupId)
-                .Where(value => !string.IsNullOrWhiteSpace(value))
+                .Select(value =>
+                {
+                    string id = NormalizeGroupId(value);
+                    return IsRegisteredItemGroup(id) ? id : value.Trim();
+                })
                 .ToList();
-            if (string.Equals(craftingGroupId, "food", StringComparison.OrdinalIgnoreCase) &&
-                !order.Contains("feast", StringComparer.OrdinalIgnoreCase))
+            if (craftingGroupId == "food")
             {
-                order.Add("feast");
+                if (!order.Contains("feast")) order.Add("feast");
+                if (!order.Contains("foodprep")) order.Insert(order.IndexOf("feast"), "foodprep");
+            }
+            else if (craftingGroupId == "consumable" && order.Count > 0 && !order.Contains("meadbase"))
+            {
+                int mead = order.IndexOf("mead");
+                order.Insert(mead >= 0 ? mead + 1 : order.Count, "meadbase");
+            }
+            else if (craftingGroupId == "misc" && order.Count > 0)
+            {
+                if (!order.Contains("fish")) order.Add("fish");
+                if (!order.Contains("bait")) order.Add("bait");
+                if (!order.Contains("ammo")) order.Add("ammo");
+                if (!order.Contains("material")) order.Add("material");
             }
 
             if (order.Count > 0)
             {
                 SetPredefinedGroupOrder(craftingGroupId, order);
+            }
+        }
+        RebuildSectionPrefabNames();
+    }
+
+    private static bool IsRegisteredItemGroup(string id) =>
+        PredefinedGroupDefinitions.ContainsKey(id) || ItemGroupRegistry.BuiltInGroupIds.Contains(id);
+
+    private static void RebuildSectionPrefabNames()
+    {
+        // Orders already contain canonical group IDs or the original prefab spelling.
+        var index = InventoryDefinitions.SectionPrefabNames;
+        index.Clear();
+        foreach (var section in PredefinedGroupOrders)
+        {
+            foreach (string entry in section.Value)
+            {
+                if (IsRegisteredItemGroup(entry)) continue;
+                if (!index.TryGetValue(section.Key, out var names))
+                    index[section.Key] = names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                names.Add(entry);
             }
         }
     }
@@ -614,9 +674,15 @@ public sealed partial class InventorySlotsPlugin
         return ItemGroupRegistry.TryNormalizeSectionId(rawId, out craftingGroupId);
     }
 
-    private static bool IsBuiltInPredefinedGroupId(string groupId)
+    private static void IncludeSubgroupMembers(string parent, string[] children)
     {
-        return ItemGroupRegistry.IsBuiltInGroupId(groupId);
+        foreach (string child in children)
+        {
+            if (!PredefinedGroupDefinitions.TryGetValue(child, out var members) || members.Count == 0) continue;
+            PredefinedGroupDefinitions[parent] = PredefinedGroupDefinitions.TryGetValue(parent, out var combined)
+                ? combined.Union(members, StringComparer.OrdinalIgnoreCase).ToList()
+                : new List<string>(members);
+        }
     }
 
     private static void SetPredefinedGroupOrder(string craftingGroupId, IEnumerable<string> groupIds)
@@ -645,18 +711,17 @@ public sealed partial class InventorySlotsPlugin
             PredefinedGroupOrders[normalizedCraftingGroupId] = order;
         }
 
-        foreach (string groupId in groupIds)
+        foreach (string entry in groupIds)
         {
-            string normalizedGroupId = NormalizeGroupId(groupId);
-            if (string.IsNullOrWhiteSpace(normalizedGroupId) || order.Contains(normalizedGroupId))
+            if (order.Contains(entry, StringComparer.OrdinalIgnoreCase))
             {
                 continue;
             }
 
-            order.Add(normalizedGroupId);
-            if (normalizedCraftingGroupId == "global" && !PredefinedGroupOrder.Contains(normalizedGroupId))
+            order.Add(entry);
+            if (normalizedCraftingGroupId == "global" && !PredefinedGroupOrder.Contains(entry))
             {
-                PredefinedGroupOrder.Add(normalizedGroupId);
+                PredefinedGroupOrder.Add(entry);
             }
         }
     }
@@ -667,7 +732,6 @@ public sealed partial class InventorySlotsPlugin
         SlotDefinitions.Clear();
 
         List<YamlSlot> yamlSlots = _yamlConfig.Slots ?? new List<YamlSlot>();
-        bool hasMagicSupremacySlot = yamlSlots.Any(slot => NormalizeSlotId(slot.Id) == MagicSupremacyBeltSlotId);
 
         SlotDefinitions.Add(new SlotDefinition("helmet", GetSlotName(yamlSlots, "helmet", "Helmet"), SlotKind.BuiltIn, item => item?.m_shared?.m_itemType == ItemType.Helmet));
         SlotDefinitions.Add(new SlotDefinition("chest", GetSlotName(yamlSlots, "chest", "Chest"), SlotKind.BuiltIn, item => item?.m_shared?.m_itemType == ItemType.Chest));
@@ -676,19 +740,15 @@ public sealed partial class InventorySlotsPlugin
         SlotDefinitions.Add(new SlotDefinition("utility", GetSlotName(yamlSlots, "utility", "Utility"), SlotKind.BuiltIn,
             item => item?.m_shared != null && !IsJewelcraftingDedicatedJewelryItem(item) && !IsJewelcraftingUtilityGemBlocked(item) &&
                     (IsMagicSupremacyBeltItem(item)
-                        ? !hasMagicSupremacySlot
+                        ? !TryGetSlotById(MagicSupremacyBeltSlotId, out _)
                         : item.m_shared.m_itemType == ItemType.Utility)));
         SlotDefinitions.Add(new SlotDefinition("trinket", GetSlotName(yamlSlots, "trinket", "Trinket"), SlotKind.BuiltIn, item => item?.m_shared?.m_itemType == ItemType.Trinket));
 
-        HashSet<string> seenJewelcraftingSlots = new(StringComparer.OrdinalIgnoreCase);
-        foreach (YamlSlot slot in yamlSlots)
+        foreach ((string id, YamlSlot slot) in InventorySlotsConfigCore.GetEnabledSlotEntries(yamlSlots,
+                     HipLanternSlotId, JewelcraftingNecklaceSlotId, JewelcraftingRingSlotId,
+                     SmoothbrainBackpackSlotId, AdventureBackpackSlotId, RustyBagSlotId, RustyQuiverSlotId,
+                     MagicSupremacyBeltSlotId))
         {
-            string id = NormalizeSlotId(slot.Id);
-            if (string.IsNullOrWhiteSpace(id))
-            {
-                continue;
-            }
-
             if (IsBuiltInEquipmentSlotId(id))
             {
                 continue;
@@ -701,7 +761,6 @@ public sealed partial class InventorySlotsPlugin
 
             if (IsJewelcraftingReservedSlotId(id))
             {
-                seenJewelcraftingSlots.Add(id);
                 AddJewelcraftingSlot(slot, id);
                 continue;
             }
@@ -734,16 +793,6 @@ public sealed partial class InventorySlotsPlugin
 
             string name = string.IsNullOrWhiteSpace(slot.Name) ? id : slot.Name.Trim();
             SlotDefinitions.Add(new SlotDefinition(id, name, SlotKind.CustomEquipment, item => ItemMatchesSlotItems(item, items)));
-        }
-
-        if (!seenJewelcraftingSlots.Contains(JewelcraftingNecklaceSlotId))
-        {
-            AddJewelcraftingSlot(null, JewelcraftingNecklaceSlotId);
-        }
-
-        if (!seenJewelcraftingSlots.Contains(JewelcraftingRingSlotId))
-        {
-            AddJewelcraftingSlot(null, JewelcraftingRingSlotId);
         }
 
         for (int i = 0; i < GetQuickSlotCount(); i++)

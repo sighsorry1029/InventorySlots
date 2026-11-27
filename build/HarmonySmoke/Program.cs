@@ -74,6 +74,23 @@ internal static partial class Program
             .GetMethod("Transpiler", BindingFlags.Static | BindingFlags.NonPublic)!;
         var refresh = crafting.DeclaringType!.GetMethod("UpdateCraftingPanel", BindingFlags.Instance | BindingFlags.NonPublic,
             null, new[] { typeof(bool) }, null)!;
+        var setup = crafting.DeclaringType.GetMethod("SetupCrafting", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var deferredSetup = mod.GetType("InventorySlots.InventorySlotsPlugin+CharacterCraftingSetup", true)!
+            .GetMethod("Transpiler", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var setupLabels = new DynamicMethod("SetupLabels", typeof(void), Type.EmptyTypes).GetILGenerator();
+        var originalSetup = ReadStraightLineBody(setup, setupLabels);
+        List<CodeInstruction> RewriteSetup(List<CodeInstruction> code) =>
+            ((IEnumerable<CodeInstruction>)deferredSetup.Invoke(null, new object[] { code, setupLabels })!).ToList();
+        var conditionalSetup = RewriteSetup(originalSetup.Select(i => new CodeInstruction(i)).ToList());
+        int panelCall = conditionalSetup.FindIndex(i => i.Calls(refresh));
+        Check(conditionalSetup.Count == originalSetup.Count + 3 && panelCall >= 5 &&
+            conditionalSetup[panelCall - 4].operand is MethodInfo gate && gate.Name == "TryDeferCharacterCraftingRefresh" &&
+            conditionalSetup[panelCall - 3].opcode == OpCodes.Brtrue && conditionalSetup[panelCall - 3].operand is Label end &&
+            conditionalSetup[panelCall + 1].labels.Contains(end) && conditionalSetup[panelCall - 2].opcode == OpCodes.Ldarg_0 &&
+            conditionalSetup[panelCall - 1].opcode == OpCodes.Ldc_I4_1,
+            "warm character restore can skip exactly the original focused panel call, preserving its ordinary path");
+        var ambiguousSetup = originalSetup.Concat(originalSetup).ToList();
+        Check(RewriteSetup(ambiguousSetup).SequenceEqual(ambiguousSetup), "ambiguous native setup keeps eager refresh");
         var observer = mod.GetType("InventorySlots.InventorySlotsPlugin", true)!.GetMethod("ObserveSuccessfulCraft",
             BindingFlags.Static | BindingFlags.NonPublic, null, new[] { crafting.DeclaringType }, null)!;
         List<CodeInstruction> PatchQuantity(List<CodeInstruction> code) =>
@@ -134,8 +151,9 @@ internal static partial class Program
         Check(unchangedCapture.Count == captureInput.Count && unchangedCapture.Zip(captureInput,
             (a, b) => a.opcode == b.opcode && Equals(a.operand, b.operand)).All(same => same),
             "native Ctrl+F1 toggle, capture field, menu/radial branches and cursor API calls are preserved");
+        int gridHeightChecks = CheckPlayerGridHeight(game, mod);
         int autoPickupChecks = CheckAutoPickup(game, mod, args.Length == 4 ? Assembly.LoadFrom(Path.GetFullPath(args[3])) : null);
-        Console.WriteLine($"{20 + autoPickupChecks} checks passed using original game IL and isolated pickup predicates. No Unity initialization or game session was executed.");
+        Console.WriteLine($"{20 + gridHeightChecks + autoPickupChecks} checks passed using original game IL and isolated pickup predicates. No Unity initialization or game session was executed.");
         return 0;
     }
 

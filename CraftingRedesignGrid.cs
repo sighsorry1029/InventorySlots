@@ -79,7 +79,7 @@ public sealed partial class InventorySlotsPlugin
     }
 
     private static float GetCraftingRecipeDynamicCellSize(float cellSpace) =>
-        Mathf.Max(24f, cellSpace - (_craftingListViewActive ? 2f : 8f));
+        Mathf.Max(24f, cellSpace - (_craftingListViewActive ? CraftingListRowGap : 8f));
 
     private static void EnsureCraftingRecipeCells(InventoryGui gui, RectTransform grid)
     {

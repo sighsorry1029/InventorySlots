@@ -3,6 +3,7 @@ using System.IO;
 using System.Reflection;
 using BepInEx;
 using HarmonyLib;
+using InventoryLocalization;
 #if INVENTORY_SLOTS
 using Localizer = LocalizationManager.Localizer;
 using Plugin = InventorySlots.InventorySlotsPlugin;
@@ -56,6 +57,7 @@ internal static class Program
             Reset();
             Localizer.Load(plugin);
             Check(Harmony.Postfixes.Count == 2, "Language and menu hooks installed before platform startup");
+            Check(ConfigText.Get("name_lockconfiguration", "Lock Configuration") == "Lock Configuration", "Config Manager can read English before platform startup");
             Check(Localization.GetterCalls == 0, "Load must not force the lazy singleton");
             Localizer.Load(plugin);
             new FejdStartup().SetupGui();
@@ -68,6 +70,7 @@ internal static class Program
             Localization serverLocalization = new();
             serverLocalization.SetupLanguage("Korean");
             Check(serverLocalization.Localize("$" + TitleKey) == "보충 대상", "Instance hook works without client platform startup");
+            Check(ConfigText.Get("section_1general", "missing") == "1 - 일반", "Config Manager uses the Korean category");
             Check(Localization.GetterCalls == 0 && Localization.PreferenceReads == 0, "Instance hook must not query singleton/preferences");
 
             PlatformInitializer.PlatformInitialized = true;
@@ -97,12 +100,16 @@ internal static class Program
             Check(localization.Localize("$" + TitleKey) == "보충 대상", "Menu hook reloads selected language");
             localization.SetupLanguage("UntranslatedLanguage");
             Check(localization.Localize("$" + TitleKey) == "Restock targets", "English fallback preserved");
+            Check(ConfigText.Get("section_1general", "missing") == "1 - General", "Config Manager switches back to the embedded English fallback");
 
             Directory.CreateDirectory(Paths.PluginPath);
             string externalFile = Path.Combine(Paths.PluginPath, ModName + ".Korean.yml");
-            File.WriteAllText(externalFile, TitleKey + ": External override\n");
+            File.WriteAllText(externalFile, TitleKey + ": External override\n" +
+                ModName.ToLowerInvariant() + "_cfg_name_lockconfiguration: External setting label\n");
             localization.SetupLanguage("Korean");
             Check(localization.Localize("$" + TitleKey) == "External override", "External translation overrides embedded language");
+            Check(ConfigText.Get("name_lockconfiguration", "missing") == "External setting label" &&
+                ConfigText.Get("section_1general", "missing") == "1 - 일반", "Partial config translation overrides one label");
             File.Delete(externalFile);
             CheckTranslationPacks(plugin, localization);
 

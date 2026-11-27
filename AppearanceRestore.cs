@@ -95,15 +95,7 @@ public sealed partial class InventorySlotsPlugin
             if (_finished || !ReferenceEquals(view, _view)) return;
             _finished = true;
             _nativeAppearancePreviews.Clear();
-            var player = view.Player;
-            foreach (var draft in _previous)
-            {
-                if (!OwnsNativePreview(draft) || !IsKnownNativeAppearancePreview(draft) || draft.Target.m_gridPos != draft.Cell ||
-                    GetNativeTransmogRegistrationToken(player, draft.Target) != draft.Registration ||
-                    !IsEquippedAppearanceTarget(player, draft.Target)) continue;
-                if (IsNativeHandTransmogTarget(draft.Target)) draft.Channel = HandRuntime.PreviewChannel(player, draft.Target);
-                _nativeAppearancePreviews.Add(draft);
-            }
+            RestoreNativeAppearancePreviews(_previous);
             RefreshAppearanceAfterPreview(_originals[0].Visuals);
         }
 

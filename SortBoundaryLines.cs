@@ -8,14 +8,22 @@ internal sealed class SortBoundaryLines
 {
     private SortBoundaryGraphic? _graphic;
     private readonly bool _favoriteOutlines;
-    private (int Columns, int Count, float Width, float Height, float Stride, float ViewportHeight, ulong Mask, bool Merge, ulong Excluded) _layout;
+    private readonly Color _dividerColor = new Color32(111, 160, 81, 255);
+    private readonly float _thickness = SortBoundaryGeometry.Thickness;
+    private (int Columns, int Count, float Width, float Height, float Stride, float ViewportHeight, ulong Mask, ulong Excluded) _layout;
 
     internal SortBoundaryLines(bool favoriteOutlines = false) => _favoriteOutlines = favoriteOutlines;
+
+    internal SortBoundaryLines(Color dividerColor, float thickness)
+    {
+        _dividerColor = dividerColor;
+        _thickness = thickness;
+    }
 
     internal bool Owns(Transform child) => _graphic != null && _graphic.transform == child;
 
     internal void Draw(RectTransform grid, int columns, int visibleCount, float cellWidth, float cellHeight,
-        float stride, ulong mask, bool mergeFavorites = false, ulong excludeFavorites = 0)
+        float stride, ulong mask, ulong excludeFavorites = 0)
     {
         if (_graphic != null && _graphic.transform.parent != grid)
         {
@@ -31,7 +39,7 @@ internal sealed class SortBoundaryLines
         }
 
         float viewportHeight = grid.rect.height;
-        var layout = (columns, visibleCount, cellWidth, cellHeight, stride, viewportHeight, mask, mergeFavorites, excludeFavorites);
+        var layout = (columns, visibleCount, cellWidth, cellHeight, stride, viewportHeight, mask, excludeFavorites);
         if (_graphic == null)
         {
             string name = _favoriteOutlines ? "InventorySlots Favorite Outlines" : "InventorySlots Sort Dividers";
@@ -46,11 +54,11 @@ internal sealed class SortBoundaryLines
             if (!_favoriteOutlines) rect.SetAsFirstSibling();
             _graphic = go.AddComponent<SortBoundaryGraphic>();
             _graphic.raycastTarget = false;
-            _graphic.color = _favoriteOutlines ? new Color32(255, 209, 26, 255) : new Color32(111, 160, 81, 255);
+            _graphic.color = _favoriteOutlines ? InventorySlotsPlugin.FavoriteBorderColor : _dividerColor;
         }
         else
         {
-            // The gallery adds pooled cells as the page grows. Keep the yellow stroke over their backgrounds.
+            // The gallery adds pooled cells as the page grows. Keep the outline over their backgrounds.
             if (_favoriteOutlines && _graphic.transform.GetSiblingIndex() != grid.childCount - 1)
                 _graphic.transform.SetAsLastSibling();
             if (!_graphic.gameObject.activeSelf) _graphic.gameObject.SetActive(true);
@@ -58,9 +66,9 @@ internal sealed class SortBoundaryLines
         }
 
         if (_favoriteOutlines)
-            FavoriteOutlineGeometry.Build(_graphic.Segments, columns, visibleCount, cellWidth, cellHeight, stride, viewportHeight, mask, mergeFavorites);
+            FavoriteOutlineGeometry.Build(_graphic.Segments, columns, visibleCount, cellWidth, cellHeight, stride, viewportHeight, mask);
         else
-            SortBoundaryGeometry.Build(_graphic.Segments, columns, visibleCount, cellWidth, cellHeight, stride, viewportHeight, mask, excludeFavorites);
+            SortBoundaryGeometry.Build(_graphic.Segments, columns, visibleCount, cellWidth, cellHeight, stride, viewportHeight, mask, excludeFavorites, _thickness);
         _layout = layout;
         _graphic.SetVerticesDirty();
     }

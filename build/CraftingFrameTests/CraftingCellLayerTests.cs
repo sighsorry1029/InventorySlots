@@ -25,13 +25,22 @@ internal static class CraftingCellLayerTests
         var grid = CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(root.FullName, "CraftingGridInteraction.cs"))).GetRoot();
         members += grid.DescendantNodes().OfType<FieldDeclarationSyntax>()
             .Single(f => f.Declaration.Variables.Any(v => v.Identifier.ValueText == "CraftingGridNameHeight")).ToFullString();
-        var captionDispatch = grid.DescendantNodes().OfType<MethodDeclarationSyntax>()
-            .Single(m => m.Identifier.ValueText == "ConfigureCraftingRecipeCell").Body!.Statements.OfType<IfStatementSyntax>()
+        var configure = grid.DescendantNodes().OfType<MethodDeclarationSyntax>()
+            .Single(m => m.Identifier.ValueText == "ConfigureCraftingRecipeCell");
+        var captionDispatch = configure.Body!.Statements.OfType<IfStatementSyntax>()
             .Single(s => s.Statement.ToString().Contains("ConfigureCraftingListRow(")).ToFullString();
+        // Count entries into the drawing portion of the actual binder. Its rendering is exercised below.
+        var beforeDrawing = configure.Body.Statements.TakeWhile(s => !s.ToString().StartsWith("float cellSpace ="));
+        members += configure.WithBody(SyntaxFactory.Block(beforeDrawing.Append(SyntaxFactory.ParseStatement("Paints++;"))
+            .Append(configure.Body.Statements.Last()))).ToFullString();
+        var states = CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(root.FullName, "InventorySlotsModels.cs")))
+            .GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>().Single(c => c.Identifier.ValueText == "CraftingRecipeGridCell")
+            .Members.OfType<RecordDeclarationSyntax>();
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
             .Select(path => MetadataReference.CreateFromFile(path));
         var compilation = CSharpCompilation.Create("CraftingCellLayerRegression",
-            new[] { CSharpSyntaxTree.ParseText(Host.Replace("/* PRODUCTION */", members).Replace("/* CAPTION DISPATCH */", captionDispatch)) }, references,
+            new[] { CSharpSyntaxTree.ParseText(Host.Replace("/* PRODUCTION */", members).Replace("/* CAPTION DISPATCH */", captionDispatch)
+                .Replace("/* DISPLAY STATE */", string.Concat(states.Select(s => s.ToFullString())))) }, references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         using var stream = new MemoryStream();
         var result = compilation.Emit(stream);
@@ -46,6 +55,10 @@ internal static class CraftingCellLayerTests
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Sprite = object;
+using TMP_FontAsset = object;
+using Material = object;
+using Button = object;
 public static class CellHost
 {
     /* PRODUCTION */
@@ -64,6 +77,45 @@ public static class CellHost
     }
     private static object GetCraftingRecipeIcon(InventoryGui.RecipeDataPair pair) => pair.Recipe!;
     private static int Checks;
+    private static int Paints, _uiLocalizationVersion;
+    private static bool _craftingListViewActive;
+    private static readonly Color CraftingRecipeSelectedBackgroundColor = new(0,0,1), CraftingRecipeUnavailableBackgroundColor = Color.black;
+    private static Color GetCraftingRecipeCraftableBackgroundColor() => Color.white;
+    private static int GetCraftingRecipeGridDimension() => 8;
+    private static bool IsCraftingRecipeActionAvailable(InventoryGui.RecipeDataPair pair, int index, CraftingTabAdapterState adapter) => pair.CanCraft;
+    private static string GetCraftingRecipeCellAmountText(InventoryGui gui, InventoryGui.RecipeDataPair pair) => pair.Recipe!.m_amount.ToString();
+    private static string GetCraftingRecipeVneiItemToken(InventoryGui.RecipeDataPair pair) => pair.Recipe!.m_item!.m_itemData.m_shared.m_name;
+    private static string GetCraftingRecipeVneiDisplayText(InventoryGui.RecipeDataPair pair, string topic) => topic;
+    private static string GetVeiledRecipeUnknownDescriptionText() => "hidden";
+    private static CraftingRecipeGridCell.FoodAppearance GetCraftingRecipeFoodAppearance(InventoryGui gui, Image? source,
+        InventoryGui.RecipeDataPair pair, bool masked) => default;
+    private static int GetCraftingRecipeVariantCount(InventoryGui.RecipeDataPair pair) => 1;
+    private static class TooltipUi { internal static object? DefaultFontAsset, DefaultFontMaterial; }
+    private static void CheckWarmGrid()
+    {
+        var cells = Enumerable.Range(0,64).Select(_ => new CraftingRecipeGridCell()).ToArray();
+        var pairs = Enumerable.Range(0,64).Select(_ => new InventoryGui.RecipeDataPair()).ToArray();
+        int Draw()
+        {
+            int before = Paints;
+            for (int i = 0; i < pairs.Length; i++)
+                ConfigureCraftingRecipeCell(InventoryGui.instance, cells[i], pairs[i], i, i, false, false, default, true, null, default);
+            return Paints - before;
+        }
+        Check(Draw() == 64 && Draw() == 0, "Warm 8x8 grid skips every cell write");
+        cells[5].Go.SetActive(false);
+        Check(Draw() == 0 && cells[5].Go.activeSelf, "Identical hidden cell returns with its binding intact");
+        pairs[1].Masked = true;
+        pairs[2].Recipe!.m_amount++;
+        pairs[3].CanCraft = true;
+        pairs[4].Recipe!.m_item!.m_itemData.m_shared.m_name = "changed in place";
+        pairs[5] = new();
+        Check(Draw() == 5 && Draw() == 0, "Mask, amount, availability, label and replacement at the same index repaint only changed cells");
+        _craftingListViewActive = true; Draw(); _craftingListViewActive = false;
+        Check(Draw() == 64 && Draw() == 0, "List layout invalidates each recycled grid binding");
+        _uiLocalizationVersion++;
+        Check(Draw() == 64, "Language changes invalidate the full visible grid");
+    }
     private static void Check(bool value, string name) { if (!value) throw new Exception(name); Checks++; }
     private static void Grid(CraftingRecipeGridCell cell)
     {
@@ -76,6 +128,7 @@ public static class CellHost
         bool _craftingListViewActive, bool showName)
     {
         var adapter = InventoryGui.instance.Adapter;
+        string? caption = showName ? GetCraftingRecipeDisplayName(pair, false, adapter) : null;
         bool actionAvailable = true;
         /* CAPTION DISPATCH */
     }
@@ -84,6 +137,7 @@ public static class CellHost
         cell.Icon.rectTransform.GetSiblingIndex() < cell.Quality!.rectTransform.GetSiblingIndex(), label);
     public static void Run()
     {
+        CheckWarmGrid();
         CheckNames();
         CheckGridLabelLayout();
         CheckLongRecipeNames();
@@ -172,7 +226,7 @@ public static class CellHost
             ConfigureCraftingRecipePinnedTooltipMarker(pin, cellSize, CraftingGridNameHeight);
             var name = cell.Name!;
             Check(name.gameObject.activeSelf && name.text == "loc-snowball" && name.enableAutoSizing &&
-                name.textWrappingMode == TextWrappingModes.NoWrap && name.maxVisibleLines == 1 && name.overflowMode == TextOverflowModes.Ellipsis &&
+                name.textWrappingMode == TextWrappingModes.NoWrap && name.maxVisibleLines == 1 && name.overflowMode == TextOverflowModes.Truncate &&
                 !name.raycastTarget && name.rectTransform.sizeDelta.y == CraftingGridNameHeight && name.fontSizeMin >= 10f,
                 "Grid uses one localized noninteractive line with a readable minimum size");
             Check(cell.Amount!.text == "×10" && cell.Amount.alignment == TextAlignmentOptions.TopLeft &&
@@ -183,9 +237,10 @@ public static class CellHost
             Check(iconBottom >= CraftingGridNameHeight - .001f && pin.anchoredPosition.y >= CraftingGridNameHeight, "Icon and pin clear caption");
             float pinWithName = pin.anchoredPosition.y;
             float iconWithName = icon.sizeDelta.y;
+            name.overflowMode = TextOverflowModes.Ellipsis; // List must reset the overflow mode on a reused label.
             LayoutCaption(cell, pair, cellSize / 2f, true, false);
             Check(cell.Name == name && name.text == "loc-snowball x10" && name.enableAutoSizing &&
-                name.maxVisibleLines == 2 && name.fontSizeMin == 10f && name.fontSizeMax == 14f &&
+                name.maxVisibleLines == 2 && name.overflowMode == TextOverflowModes.Truncate && name.fontSizeMin == 10f && name.fontSizeMax == 14f &&
                 name.textWrappingMode == TextWrappingModes.Normal && name.alignment == TextAlignmentOptions.MidlineLeft,
                 "Switching to List restores two-line auto-sizing and one output count");
             Grid(cell);
@@ -309,7 +364,7 @@ public record struct Color(float r,float g,float b,float a=1f)
 public record struct Color32(byte r,byte g,byte b,byte a);
 public enum TextAlignmentOptions { MidlineLeft, Bottom, BottomRight, TopLeft, TopRight }
 public enum TextWrappingModes { Normal, NoWrap }
-public enum TextOverflowModes { Ellipsis }
+public enum TextOverflowModes { Overflow, Ellipsis, Truncate }
 public class TMP_Text(RectTransform rect)
 {
     public RectTransform rectTransform = rect;
@@ -328,6 +383,7 @@ public class TMP_Text(RectTransform rect)
 }
 public class Image(RectTransform rect)
 {
+    public enum Type { Simple, Sliced }
     public RectTransform rectTransform = rect;
     public GameObject gameObject => rect.gameObject;
     public object? sprite;
@@ -339,7 +395,11 @@ public class ItemData { public int m_quality = 2, m_stack = 1; public Shared m_s
 public class Shared { public string m_name = ""; public int m_maxStackSize = 1; }
 public class ItemDrop { public ItemData m_itemData = new(); }
 public class Recipe { public ItemDrop? m_item = new(); public int m_amount = 1; }
-public record struct CraftingTabAdapterState(bool IsRecycleNReclaim, bool IsPathOfValheimanSalvage);
+public enum CraftingTabAdapterKind { Vanilla, External }
+public record struct CraftingTabAdapterState(bool IsRecycleNReclaim, bool IsPathOfValheimanSalvage)
+{
+    public CraftingTabAdapterKind Kind => IsRecycleNReclaim || IsPathOfValheimanSalvage ? CraftingTabAdapterKind.External : CraftingTabAdapterKind.Vanilla;
+}
 public class Localization { public static Localization instance = new(); public string Localize(string value) => "loc-" + value; }
 public class InventoryGui
 {
@@ -349,7 +409,10 @@ public class InventoryGui
 }
 public class CraftingRecipeGridCell
 {
+    /* DISPLAY STATE */
+    internal DisplayState? Display;
     public RectTransform Rect = new("cell", null);
+    public GameObject Go => Rect.gameObject;
     public Image? Icon, Food;
     public TMP_Text? Amount, Quality, Name;
     public CraftingRecipeGridCell()

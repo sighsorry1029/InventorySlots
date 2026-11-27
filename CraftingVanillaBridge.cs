@@ -77,6 +77,11 @@ public sealed partial class InventorySlotsPlugin
             return false;
         }
 
+        return HasForeignCraftingUiAncestor(gui, transform);
+    }
+
+    private static bool HasForeignCraftingUiAncestor(InventoryGui gui, Transform transform)
+    {
         if (IsVneiUiTransform(transform, gui.m_crafting))
         {
             return true;
@@ -170,27 +175,11 @@ public sealed partial class InventorySlotsPlugin
             return true;
         }
 
-        foreach (RectTransform? root in new[]
-                 {
-                     _craftingRecipeGrid,
-                     CraftingUi.TooltipRecipeOverlay,
-                      _craftingRecipeScrollbar,
-                      _craftingGroupRail,
-                      _craftingCountInputRect,
-                      CraftingUi.SearchInputRect,
-                      _craftingSortModeButtonGroup,
-                      _craftingViewButton,
-                      _craftingListDetails.Root,
-                      _craftingControlsBackground
-                  })
-        {
-            if (root != null && !IsUnityNull(root) && transform.IsChildOf(root))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        bool Under(RectTransform? root) => root != null && !IsUnityNull(root) && transform.IsChildOf(root);
+        return Under(_craftingRecipeGrid) || Under(CraftingUi.TooltipRecipeOverlay) ||
+               Under(_craftingRecipeScrollbar) || Under(_craftingGroupRail) || Under(_craftingCountInputRect) ||
+               Under(CraftingUi.SearchInputRect) || Under(_craftingSortModeButtonGroup) || Under(_craftingViewButton) ||
+               Under(_craftingListDetails.Root) || Under(_craftingControlsBackground);
     }
 
     private static bool IsVneiCraftingTransform(Transform? transform)
@@ -403,26 +392,9 @@ public sealed partial class InventorySlotsPlugin
             yield break;
         }
 
-        HashSet<Image> yielded = new();
-        foreach (Image image in FindCraftingPanelNamedBackgroundImages(gui))
-        {
-            if (yielded.Add(image))
-            {
-                yield return image;
-            }
-        }
-
-        foreach (Image image in FindCraftingPanelFieldBackgroundImages(gui))
-        {
-            if (yielded.Add(image))
-            {
-                yield return image;
-            }
-        }
-    }
-
-    private static IEnumerable<Image> FindCraftingPanelNamedBackgroundImages(InventoryGui gui)
-    {
+        var yielded = new HashSet<Image>();
+        var scanRoots = new HashSet<Transform>();
+        var fieldSubtrees = new List<Transform>(4);
         foreach (string panelName in new[] { "RecipeList", "Decription", "Description" })
         {
             Transform? panel = gui.m_crafting.Find(panelName);
@@ -431,24 +403,14 @@ public sealed partial class InventorySlotsPlugin
                 continue;
             }
 
+            scanRoots.Add(panel);
             Image? panelImage = panel.GetComponent<Image>();
-            if (panelImage != null && ShouldHideCraftingPanelBackgroundImage(gui, panelImage))
+            if (panelImage != null && ShouldHideCraftingPanelBackgroundImage(gui, panelImage) && yielded.Add(panelImage))
             {
                 yield return panelImage;
             }
-
-            foreach (Image image in panel.GetComponentsInChildren<Image>(includeInactive: true))
-            {
-                if (image != panelImage && ShouldHideCraftingPanelBackgroundImage(gui, image) && IsCraftingBackgroundLikeImage(image.transform))
-                {
-                    yield return image;
-                }
-            }
         }
-    }
 
-    private static IEnumerable<Image> FindCraftingPanelFieldBackgroundImages(InventoryGui gui)
-    {
         foreach (Transform? anchor in new[]
                  {
                      gui.m_recipeListRoot,
@@ -457,30 +419,47 @@ public sealed partial class InventorySlotsPlugin
                      gui.m_minStationLevelText != null ? gui.m_minStationLevelText.transform : null
                  })
         {
-            Transform? cursor = anchor;
-            while (cursor != null && cursor != gui.m_crafting)
+            Transform? outermostParent = null;
+            for (Transform? cursor = anchor; cursor != null && cursor != gui.m_crafting; cursor = cursor.parent)
             {
+                // The images on the anchor and its ancestors qualify regardless of name.
                 foreach (Image image in cursor.GetComponents<Image>())
                 {
-                    if (ShouldHideCraftingPanelBackgroundImage(gui, image))
-                    {
+                    if (ShouldHideCraftingPanelBackgroundImage(gui, image) && yielded.Add(image))
                         yield return image;
-                    }
                 }
-
                 Transform? parent = cursor.parent;
                 if (parent != null && parent != gui.m_crafting)
-                {
-                    foreach (Image siblingImage in parent.GetComponentsInChildren<Image>(includeInactive: true))
-                    {
-                        if (ShouldHideCraftingPanelBackgroundImage(gui, siblingImage) && IsNearCraftingFieldBackground(anchor, siblingImage.transform))
-                        {
-                            yield return siblingImage;
-                        }
-                    }
-                }
+                    outermostParent = parent;
+            }
 
-                cursor = cursor.parent;
+            // Every parent scan for this field was contained in the outermost one.
+            // A direct child of the crafting panel only contributes its own Images.
+            if (outermostParent == null) continue;
+            if (outermostParent.IsChildOf(gui.m_crafting)) scanRoots.Add(outermostParent);
+            else if (gui.m_crafting.IsChildOf(outermostParent)) scanRoots.Add(gui.m_crafting);
+            else continue;
+            fieldSubtrees.Add(anchor!);
+        }
+
+        bool UnderField(Transform candidate)
+        {
+            foreach (Transform field in fieldSubtrees)
+                if (field != null && candidate.IsChildOf(field)) return true;
+            return false;
+        }
+
+        // Named panels and fields often select the same branch containing every recipe row.
+        foreach (Transform root in scanRoots)
+        {
+            if (root == null || (root != gui.m_crafting && scanRoots.Contains(gui.m_crafting))) continue;
+            foreach (Image image in root.GetComponentsInChildren<Image>(includeInactive: true))
+            {
+                if (image == null || yielded.Contains(image)) continue;
+                Transform candidate = image.transform;
+                if ((UnderField(candidate) || IsCraftingBackgroundLikeImage(candidate)) &&
+                    ShouldHideCraftingPanelBackgroundImage(gui, image) && yielded.Add(image))
+                    yield return image;
             }
         }
     }
@@ -493,8 +472,7 @@ public sealed partial class InventorySlotsPlugin
         }
 
         Transform transform = image.transform;
-        if (transform == gui.m_crafting ||
-            IsOwnedCraftingUiTransform(transform))
+        if (transform == gui.m_crafting || !transform.IsChildOf(gui.m_crafting))
         {
             return false;
         }
@@ -504,7 +482,7 @@ public sealed partial class InventorySlotsPlugin
             return false;
         }
 
-        return transform.IsChildOf(gui.m_crafting);
+        return !IsOwnedCraftingUiTransform(transform);
     }
 
     private static bool IsCraftingBackgroundLikeImage(Transform imageTransform)
@@ -517,24 +495,4 @@ public sealed partial class InventorySlotsPlugin
                lowerName.Contains("panel");
     }
 
-    private static bool IsNearCraftingFieldBackground(Transform? anchor, Transform imageTransform)
-    {
-        if (anchor == null)
-        {
-            return false;
-        }
-
-        if (imageTransform == anchor || imageTransform.IsChildOf(anchor) || anchor.IsChildOf(imageTransform))
-        {
-            return true;
-        }
-
-        if (IsCraftingBackgroundLikeImage(imageTransform))
-        {
-            return true;
-        }
-
-        return false;
-    }
 }
-

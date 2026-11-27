@@ -83,7 +83,6 @@ public sealed partial class InventorySlotsPlugin
         private readonly CraftingRecipeGroupFilter[] _groups = new CraftingRecipeGroupFilter[Groups.Length];
         private AppearanceBrowseFilter _selected;
         private int _language = -1;
-        private string _clearShortcut = "";
         private AppearanceBrowseFilter _equippedGroups;
         private bool _focused;
         private CraftingRecipeSortMode _sort;
@@ -128,9 +127,10 @@ public sealed partial class InventorySlotsPlugin
             _queryOrSortChanged();
         }
 
+        internal void Blur() => _search.DeactivateInputField();
+
         internal void ResetSearch()
         {
-            _search.DeactivateInputField();
             _search.SetTextWithoutNotify("");
             Query = "";
         }
@@ -148,7 +148,6 @@ public sealed partial class InventorySlotsPlugin
         internal void Refresh(AppearanceBrowseFilter selected, AppearanceBrowseFilter equippedGroups)
         {
             var mode = GetCraftingRecipeSortMode();
-            string clearShortcut = GetCraftingClearFavoritesKeyDisplayText();
             if (_language != _uiLocalizationVersion || _focused != _search.isFocused)
             {
                 _focused = _search.isFocused;
@@ -156,12 +155,11 @@ public sealed partial class InventorySlotsPlugin
                 ((TMP_Text)_search.placeholder).text = GetCraftingSearchPlaceholderText();
             }
             if (_selected == selected && _language == _uiLocalizationVersion && _equippedGroups == equippedGroups &&
-                _sort == mode && _clearShortcut == clearShortcut) return;
+                _sort == mode) return;
             _selected = selected;
             _sort = mode;
             _equippedGroups = equippedGroups;
             _language = _uiLocalizationVersion;
-            _clearShortcut = clearShortcut;
             _sortLabel.text = GetCraftingSortModeButtonLabel(mode);
             ConfigureSimpleTooltip(_sortRect.gameObject, GetCraftingSortModeButtonTopic(mode), GetCraftingSortModeButtonText(mode), enabled: true);
             int position = 0;
@@ -169,15 +167,15 @@ public sealed partial class InventorySlotsPlugin
             {
                 var button = _buttons[i];
                 var group = _groups[i];
-                if (Groups[i].Filter != AppearanceBrowseFilter.Favorites && (equippedGroups & Groups[i].Filter) == 0)
+                bool isFavorite = Groups[i].Filter == AppearanceBrowseFilter.Favorites;
+                if (!isFavorite && (equippedGroups & Groups[i].Filter) == 0)
                 {
                     button.Go.SetActive(false);
                     continue;
                 }
                 SetGroupButtonAppearance(button, group, position++, CraftingGroupIconBlockFixedSize, CraftingGroupIconBlockFixedSize,
                     selected == Groups[i].Filter, true, GetCraftingGroupIcon(_gui, group));
-                string hint = Groups[i].Filter == AppearanceBrowseFilter.Favorites ? GetCraftingClearFavoritesTooltipText() : "";
-                ConfigureSimpleTooltip(button.Go, GetCraftingGroupTooltip(group), hint, enabled: true);
+                ConfigureSimpleTooltip(button.Go, GetCraftingGroupTooltip(group), "", enabled: true, favoriteHint: isFavorite);
             }
         }
     }
