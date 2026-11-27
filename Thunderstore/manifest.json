@@ -1,6 +1,6 @@
 {
   "name": "InventorySlots",
-  "version_number": "2.0.0",
+  "version_number": "2.0.1",
   "website_url": "https://discord.gg/jkcJCq2sK5",
   "description": "Give gear and quick-use items their own slots as your backpack grows. Queue crafts, find drops and recipes in the Codex, change equipment looks with transmog, check character stats, and quick stack or restock supplies at nearby chests.",
   "dependencies": [

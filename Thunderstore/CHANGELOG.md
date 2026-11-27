@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.1
+
+- The store package now includes recent release notes and a link to the full changelog on GitHub. This brings the 2.0.0 Codex, Appearance, and Stats update to Thunderstore and Ymir.
+
 ## 2.0.0
 
 - Added a **Codex** tab for items, building pieces, creatures and world objects. Press **F7** over an item to see where it comes from and what uses it. Follow recipes, upgrades, drops and trader offers, filter by source mod, or go back to your previous entry. Servers can limit browsing to each character's discoveries. The Codex works alongside VNEI and can show harvest and drop data from Groundwork and DropNSpawn.

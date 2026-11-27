@@ -207,7 +207,7 @@
         <MakeDir Directories="$(PackageDir)"/>
         <Copy SourceFiles="$(TargetPath)" DestinationFiles="$(PackageDir)\$(AssemblyName).dll"/>
         <Copy SourceFiles="$(ProjectDir)\README.md" DestinationFiles="$(PackageDir)\README.md"/>
-        <Copy SourceFiles="$(ProjectDir)\Thunderstore\CHANGELOG.md" DestinationFiles="$(PackageDir)\CHANGELOG.md"/>
+        <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(ProjectDir)\build\Write-PackageChangelog.ps1&quot; -Source &quot;$(ProjectDir)\Thunderstore\CHANGELOG.md&quot; -Destination &quot;$(PackageDir)\CHANGELOG.md&quot; -Version &quot;$(PackageVersion)&quot;"/>
         <Copy SourceFiles="$(ProjectDir)\Thunderstore\manifest.json" DestinationFiles="$(PackageDir)\manifest.json"/>
         <Copy SourceFiles="$(ProjectDir)\Thunderstore\icon.png" DestinationFiles="$(PackageDir)\icon.png"/>
         <Copy SourceFiles="$(ProjectDir)\translations\English.yml" DestinationFiles="$(PackageDir)\$(AssemblyName).English.yml"/>
