@@ -1,6 +1,7 @@
 using System.Reflection;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 internal static class PlayerCellLayoutTests
 {
@@ -11,10 +12,13 @@ internal static class PlayerCellLayoutTests
             root = root.Parent;
         if (root == null) throw new DirectoryNotFoundException("InventorySlots checkout");
         string code = File.ReadAllText(Path.Combine(root.FullName, "PlayerGridCellLayout.cs"));
+        var controller = CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(root.FullName, "InventoryUiController.cs")));
+        var update = controller.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+            .Single(method => method.Identifier.ValueText == "UpdateInventoryGridUi");
         var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
             .Select(path => MetadataReference.CreateFromFile(path));
         var compilation = CSharpCompilation.Create("PlayerCellsContract",
-            new[] { CSharpSyntaxTree.ParseText(code), CSharpSyntaxTree.ParseText(Host) }, refs,
+            new[] { CSharpSyntaxTree.ParseText(code), CSharpSyntaxTree.ParseText(Host.Replace("/* GRID CONTROLLER */", update.ToFullString())) }, refs,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         using var dll = new MemoryStream();
         var result = compilation.Emit(dll);
@@ -32,6 +36,7 @@ using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
 using UnityEngine;
+using ItemData = Item;
 namespace HarmonyLib {
     public static class AccessTools {
         public delegate ref F FieldRef<T,F>(T obj);
@@ -52,20 +57,30 @@ namespace UnityEngine {
         public static Vector3 operator *(Vector3 a,float b)=>new(a.x*b,a.y*b,a.z*b);
     }
     public record struct Quaternion(int value) { public static Quaternion identity=>default; }
+    public record struct Rect(float height);
+    public static class Mathf { public static bool Approximately(float a,float b)=>Math.Abs(a-b)<.001f; }
     public class RectTransform {
+        public enum Axis { Vertical }
         public RectTransform? parent;
+        public GameObject gameObject=new(); public Rect rect;
+        public void SetSizeWithCurrentAnchors(Axis axis,float size)=>rect=new(size);
         public Vector3 localPosition, localScale=Vector3.one; public Quaternion localRotation;
-        public int rect=>0; public void SetParent(RectTransform? p,bool world)=>parent=p;
+        public void SetParent(RectTransform? p,bool world)=>parent=p;
     }
 }
 public record struct Vector2i(int x,int y);
-public class Player { }
+public class Humanoid { public Inventory Inventory=new(); public Inventory GetInventory()=>Inventory; }
+public class Player : Humanoid { }
 public class Item { public Vector2i m_gridPos; }
 public class Inventory {
     public readonly List<Item> Items=new(); public List<Item> GetAllItems()=>Items;
-    public int GetHeight()=>4;
+    public int GetHeight()=>4; public int GetWidth()=>4;
 }
 public class GameObject { public bool activeSelf=true; }
+public class InventoryGui {
+    public static InventoryGui instance=new(); public static bool IsVisible()=>true;
+    public InventoryGrid? m_playerGrid,m_containerGrid;
+}
 public class InventoryGrid {
     public RectTransform m_gridRoot=new(); public List<InventoryElement> m_elements=new(); public float m_elementSpace=64;
 }
@@ -99,7 +114,7 @@ public sealed partial class InventorySlotsPlugin {
     static void SetLocalPositionIfChanged(RectTransform r,Vector3 pos) { GeometryWrites++; r.localPosition=pos; }
     static void SetInventoryCellActive(GameObject go,bool active)=>go.activeSelf=active;
     static void HidePlayerGridCell(InventoryElement e,bool clearBinding=false) { e.gameObject.activeSelf=false;e.m_used=true;e.Mark=false;e.Pin=false; }
-    static Vector3 GetSmallEquipmentPanelPosition(int index,float spacing,int rect)=>new(index*spacing,0,0);
+    static Vector3 GetSmallEquipmentPanelPosition(int index,float spacing,Rect rect)=>new(index*spacing,0,0);
     static Vector3 GetCustomSlotPanelElementPosition(int index,float spacing)=>new(index*spacing,0,0);
     static Vector3 GetPathOfValheimanActionPosition(int index,float spacing)=>new(index*spacing,0,0);
     static Vector3 GetQuickSlotPanelElementPosition(int index,float spacing)=>new(index*spacing,0,0);
@@ -110,6 +125,51 @@ public sealed partial class InventorySlotsPlugin {
     static void UpdateFavoriteBorder(InventoryElement e,Player p,Inventory i,Vector2i pos)=>e.Mark=FavoriteSlots.Contains(pos);
     static void UpdateInventoryPinnedTooltipBorder(InventoryGrid g,InventoryElement e,Vector2i pos,int pins)=>e.Pin=(pins&1)!=0&&PinnedTooltips.Inventory.Positions[0]==pos;
     static void LayoutPathOfValheimanWallet(InventoryGrid g,InventoryElement e,Player p,Inventory i,SlotDefinition s,Vector3 origin,int rows,int pins) { WalletUpdates++;e.Mark=false;e.m_used=true; }
+    /* GRID CONTROLLER */
+    static bool HidePanels, Dragging;
+    static bool AreAppearanceSlotPanelsHidden(InventoryGui gui) => HidePanels && gui == InventoryGui.instance;
+    static bool IsInventoryClosingLayoutPending(InventoryGui gui)=>false;
+    static int GetUsableRegularRows(Player player)=>2;
+    static int GetFixedRegularRows()=>3;
+    static class InventorySlotSafetyCore { internal static int GetRecoveryDisplayRows(int rows,int y)=>Math.Max(rows,y+1); }
+    static int GetInventoryViewportRows(int rows)=>rows;
+    static int UpdatePlayerInventoryScroll(InventoryGrid grid,int viewport,int total)=>viewport;
+    static Vector3 GetGridOrigin(InventoryGrid grid)=>default;
+    static readonly List<SlotDefinition> QuickSlots=new();
+    static List<SlotDefinition> GetQuickPanelSlots(Player player)=>QuickSlots;
+    static class InventoryPanels {
+        internal static readonly RectTransform CustomSlotPanels=new(),QuickSlotPanels=new();
+        internal static Vector3 EquipmentSlotsPanelRuntimeOffset;
+    }
+    const string CustomSlotPanelName="equipment",QuickSlotPanelName="quick";
+    static RectTransform EnsureSlotPanel(InventoryGrid grid,string name,RectTransform root) {
+        root.gameObject.activeSelf=true; return root;
+    }
+    static RectTransform? DisableSlotPanel(InventoryGrid grid,string name,RectTransform root) {
+        root.gameObject.activeSelf=false; return null;
+    }
+    static bool UpdateInventoryPanelDragging()=>Dragging;
+    static bool TryUpdateDraggedInventoryPanelPositionOnly(InventoryGrid grid,Vector3 origin,int width)=>true;
+    static void HideInventorySideHints() { }
+    static void UpdateInventoryPanelSlots(Player player,Inventory inventory,int quickSlots) { }
+    static void UpdateItemRuleUi(InventoryGui gui,Vector3 origin,int rows) { }
+    static void UpdatePlayerInventoryPanelBackground(int rows) { }
+    static void UpdateContainerPanelPosition(int rows,float spacing) { }
+    static void PrepareWalletFrame(InventoryGrid grid) { }
+    static void EnsureFavoritesLoaded(Player player) { }
+    const int _equipmentPanelColumns=1,_equipmentPanelRows=1,_povQuickColumns=1,_povQuickContentRows=1;
+    static Vector3 GetSidePanelBasePosition(Vector3 origin,int width,float spacing)=>default;
+    static Vector3 GetQuickSlotPanelDisplayOffset(float spacing)=>default;
+    static int GetSmallEquipmentPanelRows()=>1;
+    static void UpdateVanillaPanelBackground(RectTransform panel,float width,float height) { }
+    static void UpdatePlayerStatPanels(RectTransform panel,int cols,float spacing) { }
+    static void RestorePlayerStatPanels() { }
+    static void PositionQuickSlotPanel(InventoryGrid grid,RectTransform panel,Vector3 position,float spacing) { }
+    static void UpdateInventorySideHints(InventoryGrid grid,Vector3 origin,float spacing,int rows) { }
+    static void UpdateInventoryActionPanels(InventoryGrid grid,Player player,Vector3 origin,int rows) { }
+    static void EnsureInventoryPinnedTooltipHandlers(InventoryGrid? grid) { }
+    static void UpdateInventoryPinnedTooltipGridBorders(InventoryGrid? grid) { }
+    static void UpdateContainerWeightPanelPosition() { }
     public static void Check() {
         void Expect(bool ok,string message) { if (!ok) throw new Exception(message); }
         var grid=new InventoryGrid(); var player=new Player(); var inventory=new Inventory();
@@ -152,6 +212,27 @@ public sealed partial class InventorySlotsPlugin {
         viewport=1; Tick(); grid.m_elements[6].transform.SetParent(quick,false);
         for (int i=0;i<16;i++) Tick();
         Expect(grid.m_elements[6].transform.parent==grid.m_gridRoot,"inactive viewport cell reparent reconciled without Unity callbacks");
+
+        var quickSlot = new SlotDefinition { Kind = SlotKind.Quick };
+        SlotDefinitions.Add(quickSlot); QuickSlots.Add(quickSlot);
+        player.Inventory=inventory; InventoryGui.instance.m_playerGrid=grid;
+        var equipmentRoot=InventoryPanels.CustomSlotPanels; var quickRoot=InventoryPanels.QuickSlotPanels;
+        UpdateInventoryGridUi(grid,player);
+        var equipmentCell = grid.m_elements[12];
+        var quickCell = grid.m_elements[15];
+        Expect(equipmentCell.transform.parent == equipmentRoot && quickCell.transform.parent == quickRoot,
+            "Equipment and quick cells initially belong to their inventory panels");
+        HidePanels = Dragging = true; FavoriteSlots.Add(new(1,0));
+        UpdateInventoryGridUi(grid,player);
+        Expect(!equipmentRoot.gameObject.activeSelf && !quickRoot.gameObject.activeSelf &&
+            !equipmentCell.gameObject.activeSelf && !quickCell.gameObject.activeSelf &&
+            replacement.gameObject.activeSelf && replacement.Mark && replacement.transform.parent == grid.m_gridRoot,
+            "Hiding both inventory panels during a drag still updates regular inventory cells");
+        HidePanels = Dragging = false; UpdateInventoryGridUi(grid,player);
+        Expect(equipmentCell.gameObject.activeSelf && quickCell.gameObject.activeSelf &&
+            equipmentRoot.gameObject.activeSelf && quickRoot.gameObject.activeSelf &&
+            equipmentCell.transform.parent == equipmentRoot && quickCell.transform.parent == quickRoot,
+            "Restoring both panel roots rebinds their cells on the next update");
     }
 }
 }

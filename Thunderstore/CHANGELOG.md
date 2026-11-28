@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.2
+
+- The **Appearance** tab now hides the equipment and quick slot panels by default to give your character more room on screen. Both panels return when you switch tabs. To keep them visible, turn off **Hide Slot Panels in Appearance** under **11 - Appearance** in your client settings.
+- When those panels are hidden, gamepad focus returns to the backpack if a hidden slot was selected.
+
 ## 2.0.1
 
 - The store package now includes recent release notes and a link to the full changelog on GitHub. This brings the 2.0.0 Codex, Appearance, and Stats update to Thunderstore and Ymir.

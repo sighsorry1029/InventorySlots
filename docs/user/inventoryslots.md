@@ -299,6 +299,8 @@ Existing files are preserved during updates. Merge needed entries into your exis
 
 ## Appearance and Stats
 
+The **Appearance** tab hides the equipment and quick slot panels to give you more room to see your character. To keep both panels visible, turn off **Hide Slot Panels in Appearance** under **11 - Appearance** in your client settings.
+
 Open the inventory and select **Appearance** beside **Crafting** and **Stats**. With the Path of Valheiman integration active, **Skills** opens its gem page directly, and **Stats** also offers PoV Stats. The gallery shows looks for your worn equipment and drawn or sheathed weapons. Melee includes shields, pickaxes and compatible one- and two-handed weapons. Warfare warpikes, ordinary spears, battleaxes, dual axes, dual swords, dual knives and dual clubs each remember their own appearance. Crafting sorts the paired weapons beside their respective weapon families and warpikes beside spears. Your equipped weapon determines mining, attacks, ammunition and spells.
 
 Throwing a spear carries its look into flight. In Action mode you can throw it with a temporary look and see that look yourself. Other players see your registered look or the original spear according to their **Other players’ originals** setting. The equipped spear supplies the damage, trail and item you pick up after it lands.

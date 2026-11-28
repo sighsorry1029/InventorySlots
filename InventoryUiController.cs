@@ -125,7 +125,8 @@ public sealed partial class InventorySlotsPlugin
         float displayHeight = viewportRows * playerGrid.m_elementSpace;
         if (!Mathf.Approximately(playerGrid.m_gridRoot.rect.height, displayHeight))
             playerGrid.m_gridRoot.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, displayHeight);
-        if (UpdateInventoryPanelDragging() && TryUpdateDraggedInventoryPanelPositionOnly(playerGrid, origin, width))
+        bool hideSlotPanels = AreAppearanceSlotPanelsHidden(InventoryGui.instance);
+        if (!hideSlotPanels && UpdateInventoryPanelDragging() && TryUpdateDraggedInventoryPanelPositionOnly(playerGrid, origin, width))
         {
             UpdateItemRuleUi(InventoryGui.instance, origin, viewportRows);
             return;
@@ -133,9 +134,9 @@ public sealed partial class InventorySlotsPlugin
 
         UpdatePlayerInventoryPanelBackground(viewportRows);
         UpdateContainerPanelPosition(viewportRows, playerGrid.m_elementSpace);
-        bool hasEquipmentPanel = customPanelSlots.Count + SmallEquipmentPanelSlots.Count > 0;
+        bool hasEquipmentPanel = !hideSlotPanels && customPanelSlots.Count + SmallEquipmentPanelSlots.Count > 0;
         RectTransform? customPanel = hasEquipmentPanel ? EnsureSlotPanel(playerGrid, CustomSlotPanelName, InventoryPanels.CustomSlotPanels) : DisableSlotPanel(playerGrid, CustomSlotPanelName, InventoryPanels.CustomSlotPanels);
-        bool hasQuickPanel = quickPanelSlots.Count + PovVisibleActions.Count > 0;
+        bool hasQuickPanel = !hideSlotPanels && quickPanelSlots.Count + PovVisibleActions.Count > 0;
         RectTransform? quickPanel = hasQuickPanel ? EnsureSlotPanel(playerGrid, QuickSlotPanelName, InventoryPanels.QuickSlotPanels) : DisableSlotPanel(playerGrid, QuickSlotPanelName, InventoryPanels.QuickSlotPanels);
         PrepareWalletFrame(playerGrid);
         EnsureFavoritesLoaded(player);

@@ -47,6 +47,7 @@ public sealed partial class InventorySlotsPlugin
     private static ConfigEntry<Toggle> _showOtherPlayersOriginalEquipment = null!;
     private static ConfigEntry<SortDividerMode> _showAppearanceSortDividers = null!;
     private static ConfigEntry<CraftingScrollMode> _appearanceGridScrollMode = null!;
+    private static ConfigEntry<Toggle> _hideSlotPanelsInAppearance = null!;
     private static ConfigEntry<string> _nativeTierPrices = null!;
     private static ConfigEntry<int> _nativeUnclassifiedPrice = null!;
     private static ConfigEntry<NativeTransmogCostMode> _nativeTransmogCostMode = null!;
@@ -76,6 +77,7 @@ public sealed partial class InventorySlotsPlugin
             NativeTransmogPricing.DefaultRequiresDiscovery(key, DefaultAppearanceRequiresDiscovery);
     internal static bool DiscoverAppearancesFromOpenContainers => _discoverAppearancesFromOpenContainers?.Value == Toggle.On;
     internal static bool AllowCrossFamilyWeaponLooks => _allowCrossFamilyWeaponLooks?.Value == Toggle.On;
+    internal static bool HideSlotPanelsInAppearance => _hideSlotPanelsInAppearance?.Value == Toggle.On;
     internal static bool ShowOtherPlayersOriginalEquipment
     {
         get => _showOtherPlayersOriginalEquipment?.Value == Toggle.On;
@@ -104,6 +106,8 @@ public sealed partial class InventorySlotsPlugin
         _showAppearanceSortDividers.SettingChanged += (_, _) => RequestCharacterPageRefresh(AppearanceTab);
         _appearanceGridScrollMode = OrderedConfigEntry(TransmogConfigSection, "Appearance Grid Scroll Mode", CraftingScrollMode.Page,
             "Scroll the Appearance grid by one row or one visible page per wheel step. Applies immediately on this client.", order: 968, synchronizedSetting: false);
+        _hideSlotPanelsInAppearance = OrderedConfigEntry(TransmogConfigSection, "Hide Slot Panels in Appearance", Toggle.On,
+            "Hide the equipment and quick slot panels in the inventory while the Appearance tab is open. Client setting.", order: 967, synchronizedSetting: false);
         _nativeTierPrices = OrderedConfigEntry(TransmogConfigSection, "Coins per Tier", DefaultTierPrices,
             "Coin prices for applying acquired looks, in ResourceMap.yml tier order. Restoring the original look, hiding armor or accessories, and re-equipping registered gear are free. Synced with server.", 990);
         _nativeUnclassifiedPrice = OrderedConfigEntry(TransmogConfigSection, "Unclassified Coins", 50,

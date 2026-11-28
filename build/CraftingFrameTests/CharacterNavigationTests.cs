@@ -14,7 +14,7 @@ internal static class CharacterNavigationTests
             .GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == name);
         string members = string.Concat(new[] { "SetPathOfValheimanCharacter", "SuspendPathOfValheimanCharacterUi",
             "ClosePathOfValheimanCharacterUi", "ClearPathOfValheimanCharacterUi", "FailPathOfValheimanCharacterTab",
-            "IsPathOfValheimanCharacterActive", "RetainCharacterCraftingMask", "CaptureCharacterCraftingMask", "RestoreCharacterCraftingMask",
+            "IsPathOfValheimanCharacterActive", "AreAppearanceSlotPanelsHidden", "RetainCharacterCraftingMask", "CaptureCharacterCraftingMask", "RestoreCharacterCraftingMask",
             "AvailableCharacterTabs", "SetEncyclopediaAvailable", "CanUseCharacterTab", "FirstCharacterTab", "DisablePovCharacterNavigation",
             "StatsNavigationTarget", "SelectCharacterNavigation", "UpdateCharacterNavigation", "LayoutPathOfValheimanCharacter",
             "SyncCharacterPanelRect", "CopyPovCharacterRect", "CaptureAppearancePanelBaseline", "RememberAppearancePanelBaseline", "GetAppearancePanelHeightDelta",
@@ -107,6 +107,7 @@ public static class Host
         }
     }
     private static bool IsDedicatedServer, Available = true, Preview;
+    private static bool HideSlotPanelsInAppearance = true;
     private static bool Anvil;
     private static bool IsPathOfValheimanAnvilActive(InventoryGui gui) => Anvil;
     private static int Checks, LookRefreshes;
@@ -499,6 +500,26 @@ public static class Host
         _showCodex.Value = Toggle.Off;
     }
 
+    private static void CheckAppearanceSlotPanels()
+    {
+        var view = Fresh();
+        SelectCharacterNavigation(view, AppearanceTab);
+        Expect(AreAppearanceSlotPanelsHidden(view.Gui), "The Appearance tab hides its inventory slot panels");
+        Expect(!AreAppearanceSlotPanelsHidden(new InventoryGui()), "An active Appearance tab cannot hide another inventory's panels");
+        HideSlotPanelsInAppearance = false;
+        Expect(!AreAppearanceSlotPanelsHidden(view.Gui), "Turning off the client setting restores panels on the open Appearance tab");
+        HideSlotPanelsInAppearance = true;
+        foreach (var otherTab in new[] { StatsTab, EncyclopediaTab, CraftingTab })
+        {
+            SelectCharacterNavigation(view, otherTab);
+            Expect(!AreAppearanceSlotPanelsHidden(view.Gui), "Leaving Appearance restores the panels on tab " + otherTab);
+            SelectCharacterNavigation(view, AppearanceTab);
+            Expect(AreAppearanceSlotPanelsHidden(view.Gui), "Returning to Appearance reapplies the current setting");
+        }
+        Hide(true);
+        Expect(!AreAppearanceSlotPanelsHidden(view.Gui), "A remembered Appearance tab releases the panels while closed");
+    }
+
     private static void CheckCraftingMask()
     {
         foreach (int tab in new[] { AppearanceTab, EncyclopediaTab })
@@ -609,6 +630,7 @@ public static class Host
     public static void Check()
     {
         _showCodex.Value = Toggle.On;
+        CheckAppearanceSlotPanels();
         CheckChestPreviewWhileClosing();
         CheckCraftingMask();
         foreach (int tab in new[] { AppearanceTab, EncyclopediaTab })

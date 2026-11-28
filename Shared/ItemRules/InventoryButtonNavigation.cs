@@ -220,6 +220,14 @@ public sealed partial class InventoryActionsPlugin
         int width = gui.m_playerGrid.GetInventory().GetWidth();
         int column = fromPlayer ? cell.x : cell.x + Mathf.CeilToInt((width - grid.GetInventory().GetWidth()) * 0.5f);
         InventorySlideButton? target = FindControllerButton(column, width);
+#if INVENTORY_SLOTS
+        if (!target.HasValue && fromPlayer && AreAppearanceSlotPanelsHidden(gui) && HasControllerContainer(gui))
+        {
+            FocusControllerInventoryGrid(gui, cell, toContainer: true);
+            _controllerButtonFrame = _controllerReservedFrame = Time.frameCount;
+            return true;
+        }
+#endif
         if (!target.HasValue) return false;
         _controllerButtonOwner = gui;
         _controllerButtonReturnCell = new Vector2i(Mathf.Clamp(column, 0, width - 1), rows - 1);

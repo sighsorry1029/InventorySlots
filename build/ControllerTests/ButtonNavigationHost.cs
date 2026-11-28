@@ -29,6 +29,9 @@ public sealed partial class InventoryActionsPlugin
 
     private static void TestResetButtonAdapter()
     {
+#if INVENTORY_SLOTS
+        TestAppearancePanelsHidden = false;
+#endif
         TestVisibleButtons = TestInteractableButtons = TestButtonMask.All;
         TestButtonRows = TestButtonRowFocuses = TestGridFocuses = TestCellRestores = 0;
         TestContainerOpen = TestLastGridWasContainer = TestPinRulesOnOpen = false;
@@ -52,6 +55,15 @@ public sealed partial class InventoryActionsPlugin
         IsControllerInventoryButtonVisible(kind) && (TestInteractableButtons & ButtonMask(kind)) != 0;
     private static int GetControllerInventoryButtonRows(InventoryGui gui) => TestButtonRows;
 #if INVENTORY_SLOTS
+    public static bool TestAppearancePanelsHidden;
+    private static UnityEngine.Component? _walletFrame = new();
+    private static bool AreAppearanceSlotPanelsHidden(InventoryGui gui) => TestAppearancePanelsHidden;
+    private static int GetFixedRegularRows() => 12;
+    private static bool TryGetWalletPosition(Inventory inventory, out Vector2i wallet)
+    {
+        wallet = new Vector2i(0, 13);
+        return true;
+    }
     private static bool NavigateWallet(InventoryGui gui, InventoryGrid grid, Vector2i cell, int rows,
         bool up, bool down, bool left, bool right) => false;
 #endif
@@ -67,7 +79,7 @@ public sealed partial class InventoryActionsPlugin
     private static void RestoreControllerPlayerCell(InventoryGui gui, Vector2i cell)
     {
         TestCellRestores++;
-        gui.m_playerGrid.m_selected = cell;
+        gui.m_playerGrid.m_selected = new Vector2i(cell.x, Math.Clamp(cell.y, 0, Math.Max(0, TestButtonRows - 1)));
     }
     private static void FocusControllerInventoryGrid(InventoryGui gui, Vector2i cell, bool toContainer)
     {

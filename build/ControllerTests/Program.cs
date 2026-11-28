@@ -18,6 +18,8 @@ internal static partial class Program
     }
     private static bool Prefix(string type, params object[] args)
     {
+        if (type == "InventoryControllerGridInputPatch" && args.Length == 0)
+            args = new object[] { InventoryGui.instance.m_playerGrid };
         MethodInfo method = typeof(Plugin).Assembly.GetType(typeof(Plugin).Namespace + "." + type)!
             .GetMethod("Prefix", BindingFlags.Static | BindingFlags.NonPublic)!;
         return method.ReturnType == typeof(bool) ? (bool)method.Invoke(null, args)! : InvokeVoid(method, args);
@@ -254,6 +256,7 @@ internal static partial class Program
         CheckControllerFeatureGuide();
         CheckFeatureGuideHotkey();
 #if INVENTORY_SLOTS
+        CheckAppearancePanelNavigation();
         CheckInventoryDialogLayering();
         CheckCraftingNavigation();
 #else

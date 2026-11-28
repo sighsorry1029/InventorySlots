@@ -135,10 +135,42 @@ public sealed partial class InventoryActionsPlugin
         if (InventoryGui.instance != null) UpdateInventoryControllerInput(InventoryGui.instance);
     }
 
+#if INVENTORY_SLOTS
+    private static bool IsAppearanceControllerGrid(InventoryGui gui, InventoryGrid grid) =>
+        gui != null && grid == gui.m_playerGrid && AreAppearanceSlotPanelsHidden(gui) &&
+        IsInventoryControllerActive() && IsControllerGridActive(grid);
+
+    internal static bool WouldMoveIntoHiddenAppearanceSlot(InventoryGui gui, InventoryGrid grid)
+    {
+        if (!IsAppearanceControllerGrid(gui, grid)) return false;
+        int row = InventoryControllerAccess.Selection(grid).y;
+        int rows = GetFixedRegularRows();
+        // Native UpdateGamepad moves the selection and dispatches A/X in one call,
+        // even for inactive cells. The wallet and visible button row handle their
+        // own navigation first, before the original method can run.
+        return row >= rows - 1 && ControllerDirectionDown("Down") ||
+            row >= rows && (ControllerDirectionDown("Up") || ControllerDirectionDown("Left") || ControllerDirectionDown("Right"));
+    }
+#endif
+
     // Gui.Update closes on B/Y before it updates grids. UIGamePad components
     // also run independently, so all three entry points share one dispatch.
     internal static void UpdateInventoryControllerInput(InventoryGui gui)
     {
+#if INVENTORY_SLOTS
+        if (gui != null && IsAppearanceControllerGrid(gui, gui.m_playerGrid))
+        {
+            Vector2i selected = InventoryControllerAccess.Selection(gui.m_playerGrid);
+            if (selected.y >= GetFixedRegularRows() &&
+                !(_walletFrame != null && _walletFrame.gameObject.activeInHierarchy &&
+                  TryGetWalletPosition(gui.m_playerGrid.GetInventory(), out var wallet) && selected == wallet))
+            {
+                RestoreControllerPlayerCell(gui, selected);
+                _controllerReservedFrame = _controllerDispatchFrame = Time.frameCount;
+                return;
+            }
+        }
+#endif
         UpdateItemRuleControllerInput();
         if (gui != null && UpdateControllerFeatureGuide(gui)) return;
         if (gui != null && UpdateControllerItemMenu(gui)) return;
@@ -264,9 +296,16 @@ internal static class InventoryControllerGuiInputPatch
 internal static class InventoryControllerGridInputPatch
 {
     [HarmonyPriority(Priority.First)]
-    private static bool Prefix()
+    private static bool Prefix(InventoryGrid __instance)
     {
-        if (InventoryGui.instance != null) ControllerPlugin.UpdateInventoryControllerInput(InventoryGui.instance);
+        InventoryGui gui = InventoryGui.instance;
+        if (gui != null)
+        {
+            ControllerPlugin.UpdateInventoryControllerInput(gui);
+#if INVENTORY_SLOTS
+            if (ControllerPlugin.WouldMoveIntoHiddenAppearanceSlot(gui, __instance)) return false;
+#endif
+        }
         return !ControllerPlugin.IsInventoryControllerInputReserved();
     }
 }

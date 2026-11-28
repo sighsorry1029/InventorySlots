@@ -163,6 +163,9 @@ public sealed partial class InventorySlotsPlugin
     internal static bool IsPathOfValheimanCharacterActive(InventoryGui? gui) =>
         _povCharacterView is { Active: true } view && view.Gui == gui;
 
+    internal static bool AreAppearanceSlotPanelsHidden(InventoryGui gui) =>
+        _povCharacterView is { Active: true, Tab: AppearanceTab } view && view.Gui == gui && HideSlotPanelsInAppearance;
+
     private static void UpdatePathOfValheimanCharacterUi()
     {
         InventoryGui gui = InventoryGui.instance;

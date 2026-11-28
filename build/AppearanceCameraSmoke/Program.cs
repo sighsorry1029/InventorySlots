@@ -252,6 +252,14 @@ internal static class Checks
             config[new ConfigDefinition("11 - Appearance", "Appearance Grid Scroll Mode")].BoxedValue.ToString() != "Page" ||
             config[new ConfigDefinition("12 - Stats", "Show Stats Tab")].BoxedValue.ToString() != "On")
             throw new Exception("The character tabs must bind their defaults in their own sections.");
+        var hidePanels = config[new ConfigDefinition("11 - Appearance", "Hide Slot Panels in Appearance")];
+        var hidePanelsEnabled = AccessTools.PropertyGetter(plugin, "HideSlotPanelsInAppearance");
+        if (hidePanels.DefaultValue.ToString() != "On" || IsSynced(hidePanels) || !(bool)hidePanelsEnabled.Invoke(null, null))
+            throw new Exception("Appearance slot panel hiding must default to On for each client.");
+        hidePanels.BoxedValue = Enum.Parse(hidePanels.SettingType, "Off");
+        if ((bool)hidePanelsEnabled.Invoke(null, null))
+            throw new Exception("Changing the Appearance panel preference must take effect while the mod is loaded.");
+        hidePanels.BoxedValue = hidePanels.DefaultValue;
         config.Save();
         string savedCodex = File.ReadAllText(configPath);
         foreach (string retired in new[] { "Codex Known Only", "Item Cheat Mouse Button", "Selected Item Background Color" })

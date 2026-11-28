@@ -732,6 +732,8 @@ inventoryslots_cfg_name_showappearancesortdividers: "Show Appearance Sort Divide
 inventoryslots_cfg_desc_showappearancesortdividers: "Off hides the green lines. With Group sorting, Groups separates swords from axes. On also separates variants such as one-handed swords and greatswords. Both enabled modes show tier changes with Tier sorting. Applies to the Appearance gallery."
 inventoryslots_cfg_name_appearancegridscrollmode: "Appearance Grid Scroll Mode"
 inventoryslots_cfg_desc_appearancegridscrollmode: "Scroll the Appearance grid by one row or one visible page per wheel step. Applies immediately on this client."
+inventoryslots_cfg_name_hideslotpanelsinappearance: "Hide Slot Panels in Appearance"
+inventoryslots_cfg_desc_hideslotpanelsinappearance: "Hide the equipment and quick slot panels in the inventory while the Appearance tab is open. Client setting."
 inventoryslots_cfg_name_coinspertier: "Coins per Tier"
 inventoryslots_cfg_desc_coinspertier: "Coin prices for applying acquired looks, in ResourceMap.yml tier order. Restoring the original look, hiding armor or accessories, and re-equipping registered gear are free."
 inventoryslots_cfg_name_unclassifiedcoins: "Unclassified Coins"

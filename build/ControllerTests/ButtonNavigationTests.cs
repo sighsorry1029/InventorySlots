@@ -43,6 +43,46 @@ internal static partial class Program
             Check(Plugin.TestButtonIsFocused(kind) == (kind == expected), reason + ": " + kind);
     }
 
+#if INVENTORY_SLOTS
+    private static void CheckAppearancePanelNavigation()
+    {
+        InventoryGui gui = PrepareButtonRow();
+        Plugin.TestAppearancePanelsHidden = true;
+        Plugin.TestVisibleButtons = Plugin.TestButtonMask.None;
+        gui.m_playerGrid.m_selected = new Vector2i(3, 12);
+        ButtonFrame("JoyRStick", "JoyButtonA");
+        Check(gui.m_playerGrid.m_selected == new Vector2i(3, 3) && NoActions &&
+            !Prefix("InventoryControllerGridInputPatch"), "Appearance relocates a hidden selection before submitting an action");
+        gui.m_playerGrid.m_selected = new Vector2i(3, 7);
+        ButtonFrame("JoyLStickDown");
+        Check(Prefix("InventoryControllerGridInputPatch") && gui.m_playerGrid.m_selected == new Vector2i(3, 7),
+            "An ordinary backpack coordinate keeps native navigation independent of the displayed panel height");
+        gui.m_playerGrid.m_selected = new Vector2i(3, 11);
+        ButtonFrame("JoyLStickDown", "JoyButtonX");
+        Check(!Prefix("InventoryControllerGridInputPatch") && Prefix("InventoryControllerGridInputPatch", gui.ContainerGrid),
+            "Appearance blocks a move and use into hidden slots only on the player grid");
+        gui.m_playerGrid.m_selected = new Vector2i(0, 13);
+        ButtonFrame("JoyButtonA");
+        Check(Prefix("InventoryControllerGridInputPatch") && gui.m_playerGrid.m_selected == new Vector2i(0, 13),
+            "Appearance keeps the separately visible wallet actionable");
+        Plugin.TestVisibleButtons = Plugin.TestButtonMask.All;
+        gui.m_playerGrid.m_selected = new Vector2i(3, 3);
+        ButtonFrame("JoyDPadDown");
+        Check(Plugin.IsInventoryButtonNavigationActive(), "Appearance keeps inventory button row navigation");
+        gui = PrepareButtonRow();
+        Plugin.TestAppearancePanelsHidden = true;
+        Plugin.TestVisibleButtons = Plugin.TestButtonMask.None;
+        Plugin.TestContainerOpen = true;
+        ButtonFrame("JoyDPadDown");
+        Check(Plugin.TestLastGridWasContainer && gui.ContainerGrid.m_selected == new Vector2i(6, 0),
+            "Appearance keeps the open container reachable when every inventory button is hidden");
+        gui = PrepareButtonRow();
+        Plugin.TestVisibleButtons = Plugin.TestButtonMask.None;
+        ButtonFrame("JoyDPadDown");
+        Check(Prefix("InventoryControllerGridInputPatch"), "With panels shown native grid navigation resumes");
+    }
+#endif
+
     private static void CheckButtonNavigation()
     {
         for (int column = 0; column < 8; column++)
