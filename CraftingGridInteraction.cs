@@ -366,6 +366,8 @@ public sealed partial class InventorySlotsPlugin
         }
 
         EnsureCraftingRecipeCells(gui, grid);
+        var textScale = grid.GetComponent<CraftingCellTextScale>() ?? grid.gameObject.AddComponent<CraftingCellTextScale>();
+        textScale.CellsChanged = true;
 
         bool showNames = !_craftingListViewActive;
         CraftingRecipeSortMode sortMode = _craftingRecipeSortMode?.Value ?? CraftingRecipeSortMode.TierThenGroup;

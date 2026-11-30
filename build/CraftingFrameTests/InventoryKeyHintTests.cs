@@ -15,6 +15,9 @@ internal static class InventoryKeyHintTests
             .Single(c => c.Identifier.ValueText == "InventorySlotsPlugin").Members;
         var production = string.Join("\n", members.TakeWhile(m => m is not MethodDeclarationSyntax method ||
             method.Identifier.ValueText != "RemoveMisplacedInventorySlotsKeyHints"));
+        var hudSource = CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(root.FullName, "InventoryHints.cs")));
+        production += "\n" + hudSource.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+            .Single(m => m.Identifier.ValueText == "GetHotbarSwitchHintCaption");
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
             .Select(path => MetadataReference.CreateFromFile(path));
         var compilation = CSharpCompilation.Create("KeyHintRegression",
@@ -57,7 +60,23 @@ public static class HintHost
     private static GameObject EnsureInventorySlotsKeyHint(Transform parent, string name, GameObject? cached) =>
         cached?.transform.parent == parent ? cached : new GameObject(parent);
     private static void UpdateKeyHintObject(GameObject target, string label, string keys) { writes++; target.Label = label; target.Keys = keys; }
-    private static class TooltipUi { public static Material DefaultFontMaterial = new(); }
+    private static class TooltipUi
+    {
+        public static Material DefaultFontMaterial = new();
+        public static int HotbarSwitchSettings = -1, HotbarSwitchLanguage = -1;
+        public static string HotbarSwitchKeyboard = "", HotbarSwitchController = "", HotbarSwitchCaption = "";
+    }
+    private readonly record struct Shortcut(string Keys)
+    {
+        public string GetCompactDisplayText() { shortcutReads++; return Keys; }
+    }
+    private static readonly Setting<Shortcut> _hotbarSwitchKey = new() { Value = new("F1") };
+    private static readonly Setting<ControllerHotkeyAction> _controllerHotbarSwitchButton = new();
+    private static int shortcutReads;
+    private static string gameBinding = "";
+    private static string GetControllerHotkeyDisplayText(Setting<ControllerHotkeyAction> entry) => gameBinding;
+    private static string JoinShortcutDisplayTexts(string first, string second) =>
+        first.Length == 0 ? second : second.Length == 0 ? first : first + "/" + second;
     private static class InventoryPanels
     {
         internal static readonly InventoryKeyHintGroupState InventoryKeyHints = new(), ContainerKeyHints = new();
@@ -135,6 +154,18 @@ public static class HintHost
         Rebind(() => direction.DisplayNameOverride = "Custom", "LT+Custom");
         Rebind(() => ZInput.instance.Buttons.Remove("DPad"), "Missing");
         Rebind(InvalidateInventoryKeyHintBindings, "New layout");
+        void SwitchShows(string keys) => Expect(GetHotbarSwitchHintCaption() ==
+            (keys.Length == 0 ? "" : $"Switch [{keys}]{_uiLocalizationVersion}"), "Hotbar binding " + keys);
+        SwitchShows("F1");
+        int steadyLabels = labels, steadyKeys = shortcutReads;
+        for (int i = 0; i < 90; i++) SwitchShows("F1");
+        Expect(labels == steadyLabels && shortcutReads == steadyKeys, "Steady hotbar avoids formatting and localization");
+        _hotbarSwitchKey.Value = new("Shift+F1"); Changed(_hotbarSwitchKey); SwitchShows("Shift+F1");
+        gameBinding = "RT"; SwitchShows("Shift+F1/RT");
+        gameBinding = "R2"; SwitchShows("Shift+F1/R2");
+        _uiLocalizationVersion++; SwitchShows("Shift+F1/R2");
+        _hotbarSwitchKey.Value = new(""); Changed(_hotbarSwitchKey); SwitchShows("R2");
+        gameBinding = ""; SwitchShows("");
         Console.WriteLine("Inventory bottom key hints: stationary frames, config and game rebinding, localization, font, hierarchy and both groups passed.");
     }
 }

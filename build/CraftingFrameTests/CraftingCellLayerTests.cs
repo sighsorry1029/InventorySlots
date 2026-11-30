@@ -16,6 +16,7 @@ internal static class CraftingCellLayerTests
             .Where(m => m.Identifier.ValueText is "ConfigureCraftingListRow" or "MeasureCraftingListDetailHeader")
             .Select(m => m.ToFullString()));
         members += Methods("CraftingTabAdapter.cs").Single(m => m.Identifier.ValueText == "GetCraftingRecipeDisplayName").ToFullString();
+        members += Methods("CraftingRecipeGridAvailability.cs").Single().ToFullString();
         foreach (string name in new[] { "RestoreCraftingRecipeCellIconLayer", "ConfigureCraftingRecipeCellAmountText",
             "ConfigureCraftingRecipeCellQualityText", "ConfigureCraftingRecipeCellText", "ConfigureCraftingRecipeGridName",
             "EnsureCraftingRecipeCellName", "ConfigureCraftingRecipeCellIcon", "UpdateCraftingRecipeIconImage", "ConfigureCraftingRecipePinnedTooltipMarker" })
@@ -82,7 +83,17 @@ public static class CellHost
     private static readonly Color CraftingRecipeSelectedBackgroundColor = new(0,0,1), CraftingRecipeUnavailableBackgroundColor = Color.black;
     private static Color GetCraftingRecipeCraftableBackgroundColor() => Color.white;
     private static int GetCraftingRecipeGridDimension() => 8;
-    private static bool IsCraftingRecipeActionAvailable(InventoryGui.RecipeDataPair pair, int index, CraftingTabAdapterState adapter) => pair.CanCraft;
+    private static class CraftingRecipes { internal static readonly List<CraftingRecipeViewEntry> View = new(); }
+    private record CraftingRecipeViewEntry(int OriginalIndex, InventoryGui.RecipeDataPair Pair);
+    private static int GetCraftingRecipeGridCapacity() => 64;
+    private static bool MaskingApi;
+    private static int ActionReads, IntegrationReads;
+    private static bool TryGetVeiledRecipesApi(out object? api) { IntegrationReads++; api = null; return MaskingApi; }
+    private static bool IsCraftingRecipeActionAvailable(InventoryGui.RecipeDataPair pair, int index, CraftingTabAdapterState adapter)
+    {
+        ActionReads++;
+        return pair.CanCraft && !pair.Masked;
+    }
     private static string GetCraftingRecipeCellAmountText(InventoryGui gui, InventoryGui.RecipeDataPair pair) => pair.Recipe!.m_amount.ToString();
     private static string GetCraftingRecipeVneiItemToken(InventoryGui.RecipeDataPair pair) => pair.Recipe!.m_item!.m_itemData.m_shared.m_name;
     private static string GetCraftingRecipeVneiDisplayText(InventoryGui.RecipeDataPair pair, string topic) => topic;
@@ -116,6 +127,29 @@ public static class CellHost
         _uiLocalizationVersion++;
         Check(Draw() == 64, "Language changes invalidate the full visible grid");
     }
+    private static void CheckAvailability()
+    {
+        for (int i = 0; i < 66; i++)
+            CraftingRecipes.View.Add(new(i, new() { CanCraft = true }));
+        int Page(int start, CraftingTabAdapterState adapter = default) => GetCraftingRecipeGridAvailabilityHash(InventoryGui.instance, start, adapter);
+        int initial = Page(0);
+        Check(IntegrationReads == 1 && ActionReads == 0, "Ordinary 64-cell page checks for the masking API only once");
+        var last = CraftingRecipes.View[63].Pair;
+        last.Recipe!.m_enabled = false;
+        Check(Page(0) != initial, "Changes to the final visible recipe are observed immediately");
+        last.Recipe.m_enabled = true;
+        last.CanCraft = false;
+        Check(Page(0) != initial, "Craftability changes are observed without an action override");
+        MaskingApi = true;
+        int tail = Page(64);
+        CraftingRecipes.View[65].Pair.Masked = true;
+        Check(tail != Page(64) && ActionReads == 4, "Veiled masking is read for each occupied slot on a partial page");
+        MaskingApi = false;
+        Page(64, new(true, false));
+        int reads = IntegrationReads;
+        Page(66);
+        Check(ActionReads == 6 && IntegrationReads == reads, "External actions stay live and empty pages need no availability checks");
+    }
     private static void Check(bool value, string name) { if (!value) throw new Exception(name); Checks++; }
     private static void Grid(CraftingRecipeGridCell cell)
     {
@@ -137,6 +171,7 @@ public static class CellHost
         cell.Icon.rectTransform.GetSiblingIndex() < cell.Quality!.rectTransform.GetSiblingIndex(), label);
     public static void Run()
     {
+        CheckAvailability();
         CheckWarmGrid();
         CheckNames();
         CheckGridLabelLayout();
@@ -394,7 +429,7 @@ public class CraftingPinnedTooltipMarkerState { public string LayoutSignature = 
 public class ItemData { public int m_quality = 2, m_stack = 1; public Shared m_shared = new(); }
 public class Shared { public string m_name = ""; public int m_maxStackSize = 1; }
 public class ItemDrop { public ItemData m_itemData = new(); }
-public class Recipe { public ItemDrop? m_item = new(); public int m_amount = 1; }
+public class Recipe { public ItemDrop? m_item = new(); public int m_amount = 1; public bool m_enabled = true; }
 public enum CraftingTabAdapterKind { Vanilla, External }
 public record struct CraftingTabAdapterState(bool IsRecycleNReclaim, bool IsPathOfValheimanSalvage)
 {

@@ -115,18 +115,7 @@ internal static class UITooltipInventoryContainerBackgroundAlphaPatch
         return InventorySlotsPlugin.ShouldAllowTooltipLateUpdate(__instance);
     }
 
-    private static void Postfix(UITooltip __instance)
-    {
-        if (UITooltip.m_current == __instance && !InventorySlotsPlugin.ShouldUpdateInventorySlotsOwnedHoverTooltip(__instance))
-        {
-            InventorySlotsPlugin.UpdateInventoryContainerHoverTooltipScroll(__instance);
-        }
-
-        if (InventorySlotsPlugin.ShouldUpdateInventorySlotsOwnedHoverTooltip(__instance))
-        {
-            InventorySlotsPlugin.UpdateInventorySlotsOwnedHoverTooltip(__instance, resetScroll: false, handleWheel: true);
-        }
-    }
+    private static void Postfix(UITooltip __instance) => InventorySlotsPlugin.OnTooltipLateUpdate(__instance);
 
     private static Exception? Finalizer(UITooltip __instance, Exception __exception)
     {

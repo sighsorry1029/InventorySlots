@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.3
+
+- Reduced per-frame work while the crafting grid is open. Recipe cells share one text-scale check, and the grid skips redundant checks for whether ordinary recipes can be crafted.
+- Reduced repeated updates for inventory hover tooltips, the hotbar switch hint and the on-screen guide when their contents stay the same.
+- With **Path of Valheiman** installed, inventory slots skip lookups for unused rarity effects and avoid moving equipped markers that are already in place.
+
 ## 2.0.2
 
 - The **Appearance** tab now hides the equipment and quick slot panels by default to give your character more room on screen. Both panels return when you switch tabs. To keep them visible, turn off **Hide Slot Panels in Appearance** under **11 - Appearance** in your client settings.

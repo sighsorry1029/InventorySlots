@@ -117,11 +117,6 @@ public sealed partial class InventorySlotsPlugin
         InventoryHoverTooltipItems.Set(tooltip, new InventoryHoverTooltipItemSource(grid, item));
     }
 
-    internal static void UpdateInventoryContainerHoverTooltipScroll(UITooltip tooltip)
-    {
-        UpdateInventoryContainerHoverTooltip(tooltip, resetScroll: false, handleWheel: true);
-    }
-
     internal static void BeginInventoryContainerHoverTooltipOwnership(UITooltip tooltip)
     {
         if (tooltip == null || IsUnityNull(tooltip) || !IsInventoryContainerTooltipSource(tooltip))
@@ -193,7 +188,7 @@ public sealed partial class InventorySlotsPlugin
     internal static bool ShouldAllowTooltipLateUpdate(UITooltip tooltip)
     {
         UITooltip? owned = _inventorySlotsOwnedHoverTooltipSource;
-        bool hasOwnedSource = owned != null && owned == tooltip;
+        bool hasOwnedSource = owned is not null && owned == tooltip;
         if (!hasOwnedSource && (UITooltip.m_current is null || UITooltip.m_current != tooltip))
         {
             return true;
@@ -206,6 +201,31 @@ public sealed partial class InventorySlotsPlugin
 
         UpdateInventorySlotsOwnedHoverTooltip(tooltip, resetScroll: !hasOwnedSource, handleWheel: true);
         return false;
+    }
+
+    internal static void OnTooltipLateUpdate(UITooltip tooltip)
+    {
+        // Vanilla and other hooks may have changed the source during LateUpdate
+        // (e.g. gamepad focus). Read it again here. Most cells have no work.
+        var owned = _inventorySlotsOwnedHoverTooltipSource;
+        if (owned is not null && owned == tooltip)
+        {
+            if (tooltip != null)
+                UpdateInventorySlotsOwnedHoverTooltip(tooltip, resetScroll: false, handleWheel: true);
+            return;
+        }
+
+        var current = UITooltip.m_current;
+        if (current is null || current != tooltip || tooltip == null) return;
+
+        // An owned-style tooltip only scrolls once it has actually been claimed.
+        if (ShouldUseInventorySlotsOwnedHoverTooltip(tooltip)) return;
+        UpdateInventoryContainerHoverTooltip(tooltip, resetScroll: false, handleWheel: true);
+
+        // Showing or hiding the container overlay can synchronously transfer ownership.
+        owned = _inventorySlotsOwnedHoverTooltipSource;
+        if (owned is not null && owned == tooltip)
+            UpdateInventorySlotsOwnedHoverTooltip(tooltip, resetScroll: false, handleWheel: true);
     }
 
     internal static void BeginInventorySlotsOwnedHoverTooltip(UITooltip tooltip)

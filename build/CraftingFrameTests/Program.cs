@@ -16,6 +16,7 @@ RecipeMetadataWorkTests.Run();
 RecipeRowReuseTests.Run();
 CraftingTabLayoutTests.Run();
 CraftingCellLayerTests.Run();
+CraftingCellTextScaleTests.Run();
 PinnedTooltipLayerTests.Run();
 PinnedTooltipHeaderTests.Run();
 HoverTooltipLateUpdateTests.Run();
@@ -40,7 +41,8 @@ namespace InventorySlots
         private static int _craftingRecipePage, _craftingRecipeVariantVersion;
         private static bool ScrollInput, NoCost;
         private static int Availability, Selection, WheelCalls, DynamicCalls, Repairs, Checks;
-        private static string View = "view", Pins = "";
+        private static string View = "view";
+        private static CraftingPinnedTooltipGridStamp Pins = new(3, -1, -1, -1);
         private static readonly List<string> Calls = new();
         private static class CraftingController
         {
@@ -63,12 +65,13 @@ namespace InventorySlots
         private static bool IsUnityNull(object? value) => value == null;
         private static bool HasUnconsumedUiScrollInput() => ScrollInput;
         private static int GetSelectedCraftingRecipeIndexSafe(InventoryGui gui) => Selection;
-        private static string GetCraftingRecipeViewSignature(InventoryGui gui, CraftingTabAdapterState adapter) => View;
+        private static CraftingRecipeViewStamp GetCraftingRecipeViewSignature(InventoryGui gui, CraftingTabAdapterState adapter) =>
+            default(CraftingRecipeViewStamp) with { Search = View };
         private static int GetCraftingRecipeGridDimension() => 4;
         private static int GetCraftingRecipePageStart() => _craftingRecipePage * 4;
         private static int GetCraftingRecipeGridAvailabilityHash(InventoryGui gui, int start, CraftingTabAdapterState adapter) => Availability;
         private static bool HasNoCraftCost() => NoCost;
-        private static string GetCraftingPinnedTooltipGridSignature() => Pins;
+        private static CraftingPinnedTooltipGridStamp GetCraftingPinnedTooltipGridSignature() => Pins;
         private static bool HandleCraftingCountWheel() { WheelCalls++; return ScrollInput; }
         private static bool HandleCraftingRecipeWheelInput(InventoryGui gui, RectTransform grid) { WheelCalls++; return ScrollInput; }
         private static void HandleCraftingGroupFavoriteClearShortcut() { }
@@ -126,7 +129,7 @@ namespace InventorySlots
                 () => CraftingUi.SearchInput!.isFocused = !CraftingUi.SearchInput.isFocused,
                 () => _craftingRecipePage++, () => _craftingRecipeVariantVersion++,
                 () => CraftingRequirements.AvailabilityVersion++, () => CraftingController.HoveredRecipeIndex++,
-                () => View += "changed", () => Pins += "pin", () => NoCost = !NoCost, () => Screen.width++
+                () => View += "changed", () => Pins = Pins with { First = 1 }, () => NoCost = !NoCost, () => Screen.width++
             })
             {
                 StoreCraftingFrameFastPathSignature(gui, vanilla);

@@ -1,3 +1,5 @@
+using System;
+
 namespace InventorySlots;
 
 public sealed partial class InventorySlotsPlugin
@@ -6,24 +8,23 @@ public sealed partial class InventorySlotsPlugin
     {
         unchecked
         {
+            var view = CraftingRecipes.View;
+            int end = Math.Min(view.Count, pageStart + GetCraftingRecipeGridCapacity());
+            int start = Math.Max(0, pageStart);
             int hash = 17;
-            int capacity = GetCraftingRecipeGridCapacity();
-            for (int slotIndex = 0; slotIndex < capacity; slotIndex++)
+            if (start >= end) return hash;
+            // Ordinary recipes use CanCraft directly. Only masking and custom
+            // tab actions can give a different answer for the same pair.
+            bool hasActionOverride = adapter.Kind != CraftingTabAdapterKind.Vanilla || TryGetVeiledRecipesApi(out _);
+            for (int index = start; index < end; index++)
             {
-                int viewIndex = pageStart + slotIndex;
-                if (viewIndex < 0 || viewIndex >= CraftingRecipes.View.Count)
-                {
-                    hash = hash * 31 - 1;
-                    continue;
-                }
-
-                InventoryGui.RecipeDataPair pair = CraftingRecipes.View[viewIndex].Pair;
-                int originalIndex = CraftingRecipes.View[viewIndex].OriginalIndex;
-                hash = hash * 31 + originalIndex;
-                hash = hash * 31 + (pair.Recipe != null && pair.Recipe.m_enabled ? 1 : 0);
-                hash = hash * 31 + (pair.CanCraft ? 1 : 0);
-                bool actionAvailable = IsCraftingRecipeActionAvailable(pair, originalIndex, adapter);
-                hash = hash * 31 + (actionAvailable ? 1 : 0);
+                CraftingRecipeViewEntry entry = view[index];
+                InventoryGui.RecipeDataPair pair = entry.Pair;
+                int flags = pair.Recipe != null && pair.Recipe.m_enabled ? 1 : 0;
+                if (pair.CanCraft) flags |= 2;
+                if (hasActionOverride && IsCraftingRecipeActionAvailable(pair, entry.OriginalIndex, adapter)) flags |= 4;
+                hash = hash * 31 + entry.OriginalIndex;
+                hash = hash * 31 + flags;
             }
 
             return hash;

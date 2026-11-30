@@ -19,7 +19,7 @@ public sealed partial class InventorySlotsPlugin
     private static void HandleInventoryKeyHintConfigChanged(object? sender, SettingChangedEventArgs args)
     {
         var entry = args.ChangedSetting;
-        if (entry == _favoriteModifierKey || entry == _pinnedTooltipKey ||
+        if (entry == _hotbarSwitchKey || entry == _favoriteModifierKey || entry == _pinnedTooltipKey ||
             entry == _controllerFavoriteModifierButton || entry == _controllerPinnedTooltipButton ||
             entry == _controllerDPadHotkeyMode || entry == _controllerDPadModifierButton)
             InvalidateInventoryKeyHintBindings();

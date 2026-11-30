@@ -15,6 +15,16 @@ internal readonly record struct CraftingBottomControlsStamp(
     int CountInput = 0, int UpgradeProgression = 0, int StationIcon = 0,
     int StationLevel = 0, int VisibleRequirements = 0);
 
+internal readonly record struct CraftingPinnedTooltipGridStamp(int SlotCount, int First, int Second, int Third);
+
+internal readonly record struct CraftingRecipeListContext(
+    object? RecipeList, int Count, bool CraftSelected, bool UpgradeSelected,
+    CraftingTabAdapterKind Adapter, bool IsUpgradeTab, string? ReclaimContext, string? ReclaimList);
+
+internal readonly record struct CraftingRecipeViewStamp(
+    CraftingRecipeListContext Context, string? Group, string? Search, CraftingRecipeSortMode? Sort,
+    int FavoritesVersion, string? FavoritesPlayer, bool GroupVeiled);
+
 internal readonly struct CraftingFrameFastPathStamp : IEquatable<CraftingFrameFastPathStamp>
 {
     public CraftingFrameFastPathStamp(
@@ -23,12 +33,12 @@ internal readonly struct CraftingFrameFastPathStamp : IEquatable<CraftingFrameFa
         int gridId,
         CraftingTabAdapterKind adapterKind,
         int selectedRecipeIndex,
-        string recipeViewSignature,
+        CraftingRecipeViewStamp recipeViewSignature,
         int recipePage,
         int gridDimension,
         int availabilityVersion,
         bool hasNoCraftCost,
-        string pinnedTooltipGridSignature,
+        CraftingPinnedTooltipGridStamp pinnedTooltipGridSignature,
         int recipeVariantVersion,
         int hoveredRecipeIndex,
         int screenWidth,
@@ -43,12 +53,12 @@ internal readonly struct CraftingFrameFastPathStamp : IEquatable<CraftingFrameFa
         GridId = gridId;
         AdapterKind = adapterKind;
         SelectedRecipeIndex = selectedRecipeIndex;
-        RecipeViewSignature = recipeViewSignature ?? "";
+        RecipeViewSignature = recipeViewSignature;
         RecipePage = recipePage;
         GridDimension = gridDimension;
         AvailabilityVersion = availabilityVersion;
         HasNoCraftCost = hasNoCraftCost;
-        PinnedTooltipGridSignature = pinnedTooltipGridSignature ?? "";
+        PinnedTooltipGridSignature = pinnedTooltipGridSignature;
         RecipeVariantVersion = recipeVariantVersion;
         HoveredRecipeIndex = hoveredRecipeIndex;
         ScreenWidth = screenWidth;
@@ -64,12 +74,12 @@ internal readonly struct CraftingFrameFastPathStamp : IEquatable<CraftingFrameFa
     private int GridId { get; }
     private CraftingTabAdapterKind AdapterKind { get; }
     private int SelectedRecipeIndex { get; }
-    private string RecipeViewSignature { get; }
+    private CraftingRecipeViewStamp RecipeViewSignature { get; }
     private int RecipePage { get; }
     private int GridDimension { get; }
     private int AvailabilityVersion { get; }
     private bool HasNoCraftCost { get; }
-    private string PinnedTooltipGridSignature { get; }
+    private CraftingPinnedTooltipGridStamp PinnedTooltipGridSignature { get; }
     private int RecipeVariantVersion { get; }
     private int HoveredRecipeIndex { get; }
     private int ScreenWidth { get; }
@@ -85,12 +95,12 @@ internal readonly struct CraftingFrameFastPathStamp : IEquatable<CraftingFrameFa
         GridId == other.GridId &&
         AdapterKind == other.AdapterKind &&
         SelectedRecipeIndex == other.SelectedRecipeIndex &&
-        string.Equals(RecipeViewSignature, other.RecipeViewSignature, StringComparison.Ordinal) &&
+        RecipeViewSignature == other.RecipeViewSignature &&
         RecipePage == other.RecipePage &&
         GridDimension == other.GridDimension &&
         AvailabilityVersion == other.AvailabilityVersion &&
         HasNoCraftCost == other.HasNoCraftCost &&
-        string.Equals(PinnedTooltipGridSignature, other.PinnedTooltipGridSignature, StringComparison.Ordinal) &&
+        PinnedTooltipGridSignature == other.PinnedTooltipGridSignature &&
         RecipeVariantVersion == other.RecipeVariantVersion &&
         HoveredRecipeIndex == other.HoveredRecipeIndex &&
         ScreenWidth == other.ScreenWidth &&
@@ -112,12 +122,12 @@ internal readonly struct CraftingFrameFastPathStamp : IEquatable<CraftingFrameFa
             hash = hash * 397 ^ GridId;
             hash = hash * 397 ^ (int)AdapterKind;
             hash = hash * 397 ^ SelectedRecipeIndex;
-            hash = hash * 397 ^ StringComparer.Ordinal.GetHashCode(RecipeViewSignature ?? "");
+            hash = hash * 397 ^ RecipeViewSignature.GetHashCode();
             hash = hash * 397 ^ RecipePage;
             hash = hash * 397 ^ GridDimension;
             hash = hash * 397 ^ AvailabilityVersion;
             hash = hash * 397 ^ HasNoCraftCost.GetHashCode();
-            hash = hash * 397 ^ StringComparer.Ordinal.GetHashCode(PinnedTooltipGridSignature ?? "");
+            hash = hash * 397 ^ PinnedTooltipGridSignature.GetHashCode();
             hash = hash * 397 ^ RecipeVariantVersion;
             hash = hash * 397 ^ HoveredRecipeIndex;
             hash = hash * 397 ^ ScreenWidth;
@@ -137,7 +147,7 @@ internal readonly struct CraftingRecipeGridStamp : IEquatable<CraftingRecipeGrid
         int pageStart,
         int selectedIndex,
         int availabilityHash,
-        string pinnedTooltipGridSignature,
+        CraftingPinnedTooltipGridStamp pinnedTooltipGridSignature,
         int viewCount,
         int recipeVariantVersion)
     {
@@ -146,7 +156,7 @@ internal readonly struct CraftingRecipeGridStamp : IEquatable<CraftingRecipeGrid
         PageStart = pageStart;
         SelectedIndex = selectedIndex;
         AvailabilityHash = availabilityHash;
-        PinnedTooltipGridSignature = pinnedTooltipGridSignature ?? "";
+        PinnedTooltipGridSignature = pinnedTooltipGridSignature;
         ViewCount = viewCount;
         RecipeVariantVersion = recipeVariantVersion;
     }
@@ -156,7 +166,7 @@ internal readonly struct CraftingRecipeGridStamp : IEquatable<CraftingRecipeGrid
     private int PageStart { get; }
     private int SelectedIndex { get; }
     private int AvailabilityHash { get; }
-    private string PinnedTooltipGridSignature { get; }
+    private CraftingPinnedTooltipGridStamp PinnedTooltipGridSignature { get; }
     private int ViewCount { get; }
     private int RecipeVariantVersion { get; }
 
@@ -166,7 +176,7 @@ internal readonly struct CraftingRecipeGridStamp : IEquatable<CraftingRecipeGrid
         PageStart == other.PageStart &&
         SelectedIndex == other.SelectedIndex &&
         AvailabilityHash == other.AvailabilityHash &&
-        string.Equals(PinnedTooltipGridSignature, other.PinnedTooltipGridSignature, StringComparison.Ordinal) &&
+        PinnedTooltipGridSignature == other.PinnedTooltipGridSignature &&
         ViewCount == other.ViewCount &&
         RecipeVariantVersion == other.RecipeVariantVersion;
 
@@ -182,7 +192,7 @@ internal readonly struct CraftingRecipeGridStamp : IEquatable<CraftingRecipeGrid
             hash = hash * 397 ^ PageStart;
             hash = hash * 397 ^ SelectedIndex;
             hash = hash * 397 ^ AvailabilityHash;
-            hash = hash * 397 ^ StringComparer.Ordinal.GetHashCode(PinnedTooltipGridSignature ?? "");
+            hash = hash * 397 ^ PinnedTooltipGridSignature.GetHashCode();
             hash = hash * 397 ^ ViewCount;
             hash = hash * 397 ^ RecipeVariantVersion;
             return hash;

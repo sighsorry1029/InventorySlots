@@ -825,16 +825,33 @@ internal static class Tests
         Assert.True(baseline.Equals(same), "same fast-path state should reuse the frame stamp");
         Assert.False(baseline.Equals(differentAdapter), "adapter changes must invalidate the frame stamp");
         Assert.False(baseline.Equals(differentSelection), "selection changes must invalidate the frame stamp");
+
+        var recipes = new List<int> { 1, 2 };
+        var context = new CraftingRecipeListContext(recipes, recipes.Count, true, false,
+            CraftingTabAdapterKind.Vanilla, false, null, null);
+        var view = new CraftingRecipeViewStamp(context, "wood", "fine|bow",
+            CraftingRecipeSortMode.GroupThenTier, 1, "player", false);
+        Assert.True(view == (view with { Context = context with { RecipeList = recipes } }), "same recipe list can be reused");
+        Assert.False(view == (view with { Context = context with { RecipeList = new List<int>(recipes) } }), "a replacement list invalidates the view even at the same count");
+        Assert.False(view == (view with { Group = "wood|fine", Search = "bow" }), "search and group compare independently");
+        Assert.False(view == (view with { GroupVeiled = true }), "changing preview grouping invalidates the view");
     }
 
     public static void CraftingGridStampTracksPinnedTooltipChanges()
     {
-        CraftingRecipeGridStamp baseline = new(4, 0, 2, 42, "pin=1", 12, 3);
-        CraftingRecipeGridStamp same = new(4, 0, 2, 42, "pin=1", 12, 3);
-        CraftingRecipeGridStamp changedPinnedTooltip = new(4, 0, 2, 42, "pin=2", 12, 3);
+        CraftingPinnedTooltipGridStamp pins = new(3, -1, 1, 5);
+        CraftingRecipeGridStamp baseline = new(4, 0, 2, 42, pins, 12, 3);
+        CraftingRecipeGridStamp same = new(4, 0, 2, 42, pins, 12, 3);
+        CraftingRecipeGridStamp changedPinnedTooltip = new(4, 0, 2, 42, pins with { Second = 5, Third = 1 }, 12, 3);
+        CraftingRecipeGridStamp fewerSlots = new(4, 0, 2, 42, pins with { SlotCount = 2 }, 12, 3);
+        CraftingRecipeGridStamp newlyPinned = new(4, 0, 2, 42, pins with { First = 0 }, 12, 3);
+        CraftingRecipeGridStamp lastHidden = new(4, 0, 2, 42, pins with { Third = -1 }, 12, 3);
 
         Assert.True(baseline.Equals(same), "same grid state should reuse the grid stamp");
         Assert.False(baseline.Equals(changedPinnedTooltip), "pinned tooltip changes must invalidate the grid stamp");
+        Assert.False(baseline.Equals(fewerSlots), "changing the active slot count must invalidate the grid stamp");
+        Assert.False(baseline.Equals(newlyPinned), "pinning recipe zero in an empty slot must invalidate the grid stamp");
+        Assert.False(baseline.Equals(lastHidden), "hiding one pin while another stays visible must invalidate the grid stamp");
     }
 
     public static void CraftingScrollbarStampIgnoresSubPixelJitter()
@@ -5390,12 +5407,12 @@ internal static class Tests
             gridId: 3,
             adapterKind: adapterKind,
             selectedRecipeIndex: selectedRecipeIndex,
-            recipeViewSignature: "view",
+            recipeViewSignature: default,
             recipePage: 1,
             gridDimension: 4,
             availabilityVersion: 7,
             hasNoCraftCost: false,
-            pinnedTooltipGridSignature: "pin",
+            pinnedTooltipGridSignature: new(3, 1, -1, -1),
             recipeVariantVersion: 8,
             hoveredRecipeIndex: 2,
             screenWidth: 1920,

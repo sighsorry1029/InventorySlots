@@ -40,19 +40,18 @@ public sealed partial class InventorySlotsPlugin
             Height = Mathf.Max(1f, topY - bottomY);
         }
     }
-    private static string GetCraftingPinnedTooltipGridSignature()
+    private static CraftingPinnedTooltipGridStamp GetCraftingPinnedTooltipGridSignature()
     {
-        string signature = GetActivePinnedTooltipSlotCount().ToString();
-        for (int i = 0; i < PinnedTooltips.Crafting.RecipeIndices.Length; i++)
-        {
-            RectTransform? panel = PinnedTooltips.Crafting.Panels[i];
-            int index = panel != null && !IsUnityNull(panel) && panel.gameObject.activeSelf
-                ? PinnedTooltips.Crafting.RecipeIndices[i]
-                : -1;
-            signature = string.Concat(signature, "|", index.ToString());
-        }
+        // The three physical slots retain their positions when fewer pins are enabled.
+        return new(GetActivePinnedTooltipSlotCount(), RecipeAt(0), RecipeAt(1), RecipeAt(2));
 
-        return signature;
+        static int RecipeAt(int slot)
+        {
+            RectTransform? panel = PinnedTooltips.Crafting.Panels[slot];
+            return panel != null && !IsUnityNull(panel) && panel.gameObject.activeSelf
+                ? PinnedTooltips.Crafting.RecipeIndices[slot]
+                : -1;
+        }
     }
 
     private static Vector2 GetPinnedTooltipPosition(RectTransform? parent, int slot, Vector2 size, Vector2 groupOffset)

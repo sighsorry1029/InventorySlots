@@ -171,6 +171,7 @@ public sealed partial class InventorySlotsPlugin
         InitializePathOfValheimanStatBarScaling(assembly);
         InitializePathOfValheimanCrafting(assembly);
         InstallPathOfValheimanCapability("overlay-idle", InstallPathOfValheimanOverlayLayers);
+        InstallPathOfValheimanCapability("slot-decorators", harmony => InstallPathOfValheimanSlotDecorators(harmony, assembly));
         InitializePathOfValheimanCharacter(assembly);
         InstallPathOfValheimanCapability("quiver-swap", InstallPathOfValheimanQuiverSwap);
         InstallPathOfValheimanCapability("tooltip", _ => BindPathOfValheimanTooltip(assembly));
@@ -390,6 +391,7 @@ public sealed partial class InventorySlotsPlugin
         _povHasDeathKeepStat = null;
         _povDeathKeepWarning = false;
         ResetPathOfValheimanStatBarScaling();
+        _povSlotFrameSeen = _povLegendaryFxSeen = true;
         foreach (Harmony harmony in PathOfValheimanPatches) harmony.UnpatchSelf();
         PathOfValheimanPatches.Clear();
         _povOverlayShapeWarned = false;

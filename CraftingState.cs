@@ -161,7 +161,7 @@ public sealed partial class InventorySlotsPlugin
     private sealed class CraftingRefreshRuntimeState
     {
         public bool RecipeViewDirty = true;
-        public string RecipeViewSignature = "";
+        public CraftingRecipeViewStamp RecipeViewSignature;
         public bool GroupRailDirty = true;
         public CraftingGroupRailStamp GroupRailStamp;
         public bool BottomControlsDirty = true;
@@ -195,7 +195,7 @@ public sealed partial class InventorySlotsPlugin
         public static void MarkRecipeViewDirty()
         {
             CraftingRefresh.RecipeViewDirty = true;
-            CraftingRefresh.RecipeViewSignature = "";
+            CraftingRefresh.RecipeViewSignature = default;
         }
 
         public static void MarkRecipeGridDirty()
@@ -228,11 +228,11 @@ public sealed partial class InventorySlotsPlugin
             CraftingUi.SearchInputStamp = default;
         }
 
-        public static bool CanReuseRecipeView(string signature) =>
+        public static bool CanReuseRecipeView(CraftingRecipeViewStamp signature) =>
             !CraftingRefresh.RecipeViewDirty &&
-            string.Equals(CraftingRefresh.RecipeViewSignature, signature, StringComparison.Ordinal);
+            CraftingRefresh.RecipeViewSignature == signature;
 
-        public static void StoreRecipeViewSignature(string signature)
+        public static void StoreRecipeViewSignature(CraftingRecipeViewStamp signature)
         {
             CraftingRefresh.RecipeViewSignature = signature;
             CraftingRefresh.RecipeViewDirty = false;
@@ -428,7 +428,7 @@ public sealed partial class InventorySlotsPlugin
     private static string _selectedCraftingGroupId = "";
     private static string _craftingSearchQuery = "";
     private static string _craftingGroupAvailabilitySignature = "";
-    private static string _craftingGroupAvailabilityContextSignature = "";
+    private static CraftingRecipeListContext _craftingGroupAvailabilityContextSignature;
     private static string _craftingSelectableGroupFilterIdsSignature = "";
     private static string _craftingPanelExtensionSignature = "";
     private static string _pendingUpgradeFavoriteItemId = "";
@@ -444,6 +444,4 @@ public sealed partial class InventorySlotsPlugin
     private static bool _visibleRecycleNReclaimTabValue;
 
     private static Recipe? _lastCraftingSelectedRecipe;
-    private static object? _craftingGroupAvailabilityRecipeListRef;
-    private static int _craftingGroupAvailabilityRecipeCount = -1;
 }

@@ -181,13 +181,13 @@ public sealed partial class InventorySlotsPlugin
         {
             CraftingRecipes.View.Clear();
             CraftingRecipes.ViewIndexByOriginal.Clear();
-            CraftingController.StoreRecipeViewSignature("");
+            CraftingController.StoreRecipeViewSignature(default);
             CraftingController.MarkRecipeGridLayoutDirty();
             return true;
         }
 
         CraftingTabAdapterState adapter = GetCraftingTabAdapterState(gui);
-        string signature = GetCraftingRecipeViewSignature(gui, adapter);
+        var signature = GetCraftingRecipeViewSignature(gui, adapter);
         if (CraftingController.CanReuseRecipeView(signature))
         {
             return false;
@@ -243,24 +243,19 @@ public sealed partial class InventorySlotsPlugin
         }
     }
 
-    private static string GetCraftingRecipeViewSignature(InventoryGui gui, CraftingTabAdapterState? adapter = null)
+    private static CraftingRecipeViewStamp GetCraftingRecipeViewSignature(InventoryGui gui, CraftingTabAdapterState adapter)
     {
-        CraftingTabAdapterState currentAdapter = adapter ?? GetCraftingTabAdapterState(gui);
-        string sortMode = _craftingRecipeSortMode?.Value.ToString() ?? "";
-        return $"{GetCraftingRecipeListContextSignature(gui, currentAdapter)}|{_selectedCraftingGroupId}|{_craftingSearchQuery}|{sortMode}|{_craftingFavoritesVersion}|{_loadedCraftingFavoritesPlayerId}|{GetVeiledRecipeGroupingSignature()}";
+        return new(GetCraftingRecipeListContextSignature(gui, adapter), _selectedCraftingGroupId,
+            _craftingSearchQuery, _craftingRecipeSortMode?.Value, _craftingFavoritesVersion,
+            _loadedCraftingFavoritesPlayerId, ShouldGroupVeiledRecipePreviewsBelowKnownRecipes());
     }
 
-    private static string GetCraftingRecipeListContextSignature(InventoryGui gui, CraftingTabAdapterState? adapter = null)
+    private static CraftingRecipeListContext GetCraftingRecipeListContextSignature(InventoryGui gui, CraftingTabAdapterState adapter)
     {
-        int listId = gui.m_availableRecipes != null
-            ? System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(gui.m_availableRecipes)
-            : 0;
-        int count = gui.m_availableRecipes?.Count ?? -1;
-        CraftingTabAdapterState currentAdapter = adapter ?? GetCraftingTabAdapterState(gui);
-        string recycleNReclaimSignature = currentAdapter.IsRecycleNReclaim
-            ? $"{GetRecycleNReclaimContextSignature()}|{GetRecycleNReclaimRecipeListSignature(gui)}"
-            : "";
-        return $"list={listId}|count={count}|craft={IsCraftingCraftTabSelected(gui)}|upgrade={IsCraftingUpgradeTabSelected(gui)}|adapter={currentAdapter.Kind}|vanillaUpgrade={currentAdapter.IsUpgradeTab}|rnr={recycleNReclaimSignature}";
+        return new(gui.m_availableRecipes, gui.m_availableRecipes?.Count ?? -1,
+            IsCraftingCraftTabSelected(gui), IsCraftingUpgradeTabSelected(gui), adapter.Kind, adapter.IsUpgradeTab,
+            adapter.IsRecycleNReclaim ? GetRecycleNReclaimContextSignature() : null,
+            adapter.IsRecycleNReclaim ? GetRecycleNReclaimRecipeListSignature(gui) : null);
     }
 
     private static int GetSelectedCraftingRecipeIndexSafe(InventoryGui gui, bool acceptOneLevelHigher = true)

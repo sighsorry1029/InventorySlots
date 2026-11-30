@@ -47,6 +47,37 @@ public sealed partial class InventorySlotsPlugin
     private static readonly Vector3[] HotbarElementWorldCorners = new Vector3[4];
     private static readonly Vector3[] InventoryWheelHintWorldCorners = new Vector3[4];
 
+    // Other HUDs can move or replace our nodes. A binding only needs to be
+    // rediscovered when the hierarchy changes; names alone have no Unity event.
+    private sealed class HudHintHierarchy : MonoBehaviour
+    {
+        internal static int Revision;
+        private void OnTransformChildrenChanged() => Revision++;
+        internal static void Watch(RectTransform parent)
+        {
+            if (!parent.TryGetComponent<HudHintHierarchy>(out _))
+                parent.gameObject.AddComponent<HudHintHierarchy>();
+        }
+    }
+
+    private static bool ShouldInspectHudHintHierarchy(RectTransform parent)
+    {
+        bool newHud = TooltipUi.HudHintParent != parent;
+        if (newHud)
+        {
+            TooltipUi.HudHintParent = parent;
+            HudHintHierarchy.Watch(parent);
+        }
+        if (!newHud && HudHintHierarchy.Revision == TooltipUi.HudHintHierarchyRevision &&
+            TooltipUi.HudHintLanguage == _uiLocalizationVersion &&
+            Time.unscaledTime < TooltipUi.NextHudHintAudit) return false;
+
+        TooltipUi.HudHintHierarchyRevision = HudHintHierarchy.Revision;
+        TooltipUi.HudHintLanguage = _uiLocalizationVersion;
+        TooltipUi.NextHudHintAudit = Time.unscaledTime + 1f;
+        return true;
+    }
+
     private static void UpdateInventorySideHints(InventoryGrid playerGrid, Vector3 origin, float elementSpace, int totalRegularRows)
     {
         if (playerGrid?.m_gridRoot == null || !InventoryGui.IsVisible())
@@ -69,8 +100,7 @@ public sealed partial class InventorySlotsPlugin
             return;
         }
 
-        Transform? hotKeyBarTransform = hudRoot!.transform.Find("HotKeyBar");
-        RectTransform parent = hudRoot.GetComponent<RectTransform>();
+        RectTransform? parent = hudRoot.transform as RectTransform;
         if (parent == null)
         {
             SetHintActive(TooltipUi.HotbarSwitchHudHint, false);
@@ -79,37 +109,29 @@ public sealed partial class InventorySlotsPlugin
             return;
         }
 
-        float elementSpace = hotKeyBarTransform != null ? GetHudElementSpace() : 70f;
-        Vector3 hotbarOrigin = hotKeyBarTransform != null ? hotKeyBarTransform.localPosition : Vector3.zero;
-        string keyText = GetHotbarSwitchKeyDisplayText();
-        bool switchVisible = _showHotbarSwitchHint != null && _showHotbarSwitchHint.Value.IsOn() &&
-                             !string.IsNullOrWhiteSpace(keyText);
-        Vector3 switchPosition = ResolveHotbarSwitchHintPosition(
-            parent,
-            hotKeyBarTransform,
-            hotbarOrigin,
-            elementSpace);
-        if (switchVisible)
+        bool inspect = ShouldInspectHudHintHierarchy(parent);
+        string caption = _showHotbarSwitchHint?.Value == Toggle.On ? GetHotbarSwitchHintCaption() : "";
+        if (caption.Length != 0)
         {
-            TooltipUi.HotbarSwitchHudHint = EnsureHotbarSwitchHud(parent);
-            if (TooltipUi.HotbarSwitchHudHint != null && TooltipUi.HotbarSwitchHudHintText != null)
+            RectTransform? root = TooltipUi.HotbarSwitchHudHint;
+            TMP_Text? text = TooltipUi.HotbarSwitchHudHintText;
+            if (inspect || root == null || !root.gameObject.activeSelf || text == null || !text.gameObject.activeSelf || text.font == null)
             {
-                SetHintActive(TooltipUi.HotbarSwitchHudHint, true);
-                string hintText = LocalizeUi("$inventoryslots_hotbar_switch_hint", "Switch [{key}]")
-                    .Replace("{key}", keyText);
-                LayoutHotbarSwitchHint(
-                    TooltipUi.HotbarSwitchHudHint,
-                    TooltipUi.HotbarSwitchHudHintText,
-                    hintText);
-                SetLocalPositionIfChanged(TooltipUi.HotbarSwitchHudHint, switchPosition);
+                root = EnsureHotbarSwitchHud(parent);
+                text = TooltipUi.HotbarSwitchHudHintText;
+                HudHintHierarchy.Watch(root);
+                SetHintActive(root, true);
             }
+            Transform? hotKeyBarTransform = parent.Find("HotKeyBar");
+            LayoutHotbarSwitchHint(root, text!, caption, inspect);
+            SetLocalPositionIfChanged(root, ResolveHotbarSwitchHintPosition(parent, hotKeyBarTransform));
         }
         else
         {
             SetHintActive(TooltipUi.HotbarSwitchHudHint, false);
         }
 
-        UpdateFeatureGuideHud(parent);
+        UpdateFeatureGuideHud(parent, inspect);
     }
 
     private static RectTransform EnsureHotbarSwitchHud(RectTransform parent)
@@ -217,14 +239,13 @@ public sealed partial class InventorySlotsPlugin
 
     private static Vector3 ResolveHotbarSwitchHintPosition(
         RectTransform parent,
-        Transform? hotKeyBarTransform,
-        Vector3 hotbarOrigin,
-        float elementSpace)
+        Transform? hotKeyBarTransform)
     {
-        float hotbarRight = hotbarOrigin.x + InventoryWidth * elementSpace;
+        Vector3 hotbarOrigin = hotKeyBarTransform != null ? hotKeyBarTransform.localPosition : Vector3.zero;
         HotkeyBar? hotbar = hotKeyBarTransform != null
             ? hotKeyBarTransform.GetComponent<HotkeyBar>()
             : null;
+        float hotbarRight = hotbarOrigin.x + InventoryWidth * (hotbar != null ? hotbar.m_elementSpace : 70f);
         if (hotbar?.m_elements != null && hotbar.m_elements.Count >= InventoryWidth)
         {
             HotkeyBar.ElementData? lastElement = hotbar.m_elements[InventoryWidth - 1];
@@ -271,10 +292,11 @@ public sealed partial class InventorySlotsPlugin
     private static void LayoutHotbarSwitchHint(
         RectTransform root,
         TMP_Text text,
-        string value)
+        string value,
+        bool inspect)
     {
         Vector2 baseSize = GetHotbarSwitchHintBaseSize();
-        Image icon = EnsureHotbarSwitchHintIcon(root, out bool iconChanged);
+        Image icon = EnsureHotbarSwitchHintIcon(root, inspect, out bool iconChanged);
         int fontId = text.font != null && !IsUnityNull(text.font)
             ? text.font.GetInstanceID()
             : 0;
@@ -377,11 +399,12 @@ public sealed partial class InventorySlotsPlugin
     private static Vector2 GetHotbarSwitchHintBaseSize() =>
         new(HotbarSwitchHintMinimumWidth, HotbarSwitchHintHeight);
 
-    private static Image EnsureHotbarSwitchHintIcon(RectTransform root, out bool changed)
+    private static Image EnsureHotbarSwitchHintIcon(RectTransform root, bool inspect, out bool changed)
     {
         changed = false;
-        Image? icon = null;
-        for (int i = root.childCount - 1; i >= 0; i--)
+        Image? cached = TooltipUi.HotbarSwitchHudIcon;
+        Image? icon = !inspect && cached != null && cached.transform.parent == root ? cached : null;
+        for (int i = icon == null ? root.childCount - 1 : -1; i >= 0; i--)
         {
             Transform child = root.GetChild(i);
             if (!string.Equals(child.name, HotbarSwitchHintIconName, StringComparison.Ordinal))
@@ -408,6 +431,8 @@ public sealed partial class InventorySlotsPlugin
             icon = iconObject.GetComponent<Image>();
             changed = true;
         }
+        changed |= icon != cached;
+        TooltipUi.HotbarSwitchHudIcon = icon;
 
         if (!icon.gameObject.activeSelf)
         {
@@ -437,7 +462,7 @@ public sealed partial class InventorySlotsPlugin
         return icon;
     }
 
-    private static void UpdateFeatureGuideHud(RectTransform parent)
+    private static void UpdateFeatureGuideHud(RectTransform parent, bool inspect)
     {
         bool visible = IsFeatureGuideVisible();
         if (!visible)
@@ -447,7 +472,16 @@ public sealed partial class InventorySlotsPlugin
             return;
         }
 
-        EnsureFeatureGuideHud(parent);
+        if (inspect || TooltipUi.FeatureGuideHudHint == null || !TooltipUi.FeatureGuideHudHint.gameObject.activeSelf ||
+            TooltipUi.FeatureGuideHudTitleText == null || TooltipUi.FeatureGuideHudHintText == null ||
+            TooltipUi.FeatureGuideToggle == null || TooltipUi.FeatureGuideToggleChord == null ||
+            TooltipUi.FeatureGuideToggleIcon == null || TooltipUi.FeatureGuideToggleCanvas == null ||
+            TooltipUi.FeatureGuideToggleRaycaster == null)
+        {
+            EnsureFeatureGuideHud(parent);
+            HudHintHierarchy.Watch(TooltipUi.FeatureGuideHudHint!);
+            HudHintHierarchy.Watch(TooltipUi.FeatureGuideToggle!);
+        }
         if (TooltipUi.FeatureGuideHudHint == null ||
             TooltipUi.FeatureGuideHudTitleText == null ||
             TooltipUi.FeatureGuideHudHintText == null)
@@ -781,7 +815,7 @@ public sealed partial class InventorySlotsPlugin
         toggle.sizeDelta = new Vector2(toggleWidth, FeatureGuideToggleSize);
         toggle.localScale = Vector3.one;
         toggle.localRotation = Quaternion.identity;
-        toggle.SetAsLastSibling();
+        if (toggle.GetSiblingIndex() != toggle.parent.childCount - 1) toggle.SetAsLastSibling();
 
         Image icon = TooltipUi.FeatureGuideToggleIcon;
         bool controller = ShowControllerFeatureGuideToggle();
@@ -1371,10 +1405,27 @@ public sealed partial class InventorySlotsPlugin
         }
     }
 
-    private static string GetHotbarSwitchKeyDisplayText() =>
-        JoinShortcutDisplayTexts(
-            _hotbarSwitchKey != null ? _hotbarSwitchKey.Value.GetCompactDisplayText() : "",
-            GetControllerHotkeyDisplayText(_controllerHotbarSwitchButton));
+    private static string GetHotbarSwitchHintCaption()
+    {
+        int settings = _inventoryHintSettingsVersion;
+        bool changed = TooltipUi.HotbarSwitchSettings != settings;
+        if (changed)
+        {
+            TooltipUi.HotbarSwitchSettings = settings;
+            TooltipUi.HotbarSwitchKeyboard = _hotbarSwitchKey?.Value.GetCompactDisplayText() ?? "";
+        }
+        // The game can rebind the controller independently of the mod config.
+        string controller = GetControllerHotkeyDisplayText(_controllerHotbarSwitchButton);
+        if (changed || controller != TooltipUi.HotbarSwitchController || TooltipUi.HotbarSwitchLanguage != _uiLocalizationVersion)
+        {
+            TooltipUi.HotbarSwitchLanguage = _uiLocalizationVersion;
+            TooltipUi.HotbarSwitchController = controller;
+            string keys = JoinShortcutDisplayTexts(TooltipUi.HotbarSwitchKeyboard, controller);
+            TooltipUi.HotbarSwitchCaption = string.IsNullOrWhiteSpace(keys) ? "" :
+                LocalizeUi("$inventoryslots_hotbar_switch_hint", "Switch [{key}]").Replace("{key}", keys);
+        }
+        return TooltipUi.HotbarSwitchCaption;
+    }
 
     private static Transform? FindKeyboardHintParent(Transform groupRoot)
     {

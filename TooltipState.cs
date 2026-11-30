@@ -44,8 +44,15 @@ public sealed partial class InventorySlotsPlugin
 
     private sealed class TooltipUiRuntimeState
     {
+        public RectTransform? HudHintParent;
+        public int HudHintHierarchyRevision;
+        public int HudHintLanguage;
+        public float NextHudHintAudit;
         public RectTransform? HotbarSwitchHudHint;
         public TMP_Text? HotbarSwitchHudHintText;
+        public Image? HotbarSwitchHudIcon;
+        public int HotbarSwitchSettings = -1, HotbarSwitchLanguage = -1;
+        public string HotbarSwitchKeyboard = "", HotbarSwitchController = "", HotbarSwitchCaption = "";
         public string HotbarSwitchHudLayoutText = "";
         public int HotbarSwitchHudLayoutFontId;
         public int HotbarSwitchHudLayoutRootId;

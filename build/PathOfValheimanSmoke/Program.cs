@@ -321,6 +321,8 @@ internal static partial class Program
             Type t = info.GetType(); string id = (string)t.GetProperty("Id")!.GetValue(info)!;
             if (id.StartsWith("purse.")) Check((bool)t.GetProperty("Worn")!.GetValue(info)!, id + " cached Worn unchanged after unpatch");
         }
+        // This fixture supplies a Unity native lookup for the lifetime of the embedded Mono process.
+        SlotDecoratorChecks.Run(plugin, pov, Check);
         System.Console.WriteLine("PASS " + checks + " original Mono managed bridge checks; no Unity/world/game execution; cache mode=" + args[4]);
         return 0;
     }

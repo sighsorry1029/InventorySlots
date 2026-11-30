@@ -526,14 +526,10 @@ public sealed partial class InventorySlotsPlugin
 
     private static void EnsureCraftingGroupAvailabilityCache(InventoryGui gui)
     {
-        object? recipeListRef = gui.m_availableRecipes;
-        int recipeCount = gui.m_availableRecipes?.Count ?? -1;
         CraftingTabAdapterState adapter = GetCraftingTabAdapterState(gui);
-        string contextSignature = GetCraftingRecipeListContextSignature(gui, adapter);
+        var contextSignature = GetCraftingRecipeListContextSignature(gui, adapter);
         if (_craftingGroupAvailabilityBuiltVersion == _craftingGroupAvailabilityVersion &&
-            ReferenceEquals(_craftingGroupAvailabilityRecipeListRef, recipeListRef) &&
-            _craftingGroupAvailabilityRecipeCount == recipeCount &&
-            string.Equals(_craftingGroupAvailabilityContextSignature, contextSignature, StringComparison.Ordinal))
+            _craftingGroupAvailabilityContextSignature == contextSignature)
         {
             return;
         }
@@ -554,7 +550,7 @@ public sealed partial class InventorySlotsPlugin
                 }
             }
 
-            StoreCraftingGroupAvailabilityCacheStamp(recipeListRef, recipeCount, contextSignature);
+            StoreCraftingGroupAvailabilityCacheStamp(contextSignature);
             return;
         }
 
@@ -571,16 +567,14 @@ public sealed partial class InventorySlotsPlugin
             }
         }
 
-        StoreCraftingGroupAvailabilityCacheStamp(recipeListRef, recipeCount, contextSignature);
+        StoreCraftingGroupAvailabilityCacheStamp(contextSignature);
     }
 
-    private static void StoreCraftingGroupAvailabilityCacheStamp(object? recipeListRef, int recipeCount, string contextSignature)
+    private static void StoreCraftingGroupAvailabilityCacheStamp(CraftingRecipeListContext contextSignature)
     {
-        _craftingGroupAvailabilityRecipeListRef = recipeListRef;
-        _craftingGroupAvailabilityRecipeCount = recipeCount;
         _craftingGroupAvailabilityContextSignature = contextSignature;
         _craftingGroupAvailabilityBuiltVersion = _craftingGroupAvailabilityVersion;
-        _craftingGroupAvailabilitySignature = $"{_craftingGroupAvailabilityBuiltVersion}|{recipeCount}|{CraftingRecipeGroupFilters.Count}|{PredefinedGroupDefinitions.Count}|{ResourceTierByToken.Count}|{CraftingRecipes.SelectableGroupFilterCache.Count}";
+        _craftingGroupAvailabilitySignature = $"{_craftingGroupAvailabilityBuiltVersion}|{contextSignature.Count}|{CraftingRecipeGroupFilters.Count}|{PredefinedGroupDefinitions.Count}|{ResourceTierByToken.Count}|{CraftingRecipes.SelectableGroupFilterCache.Count}";
         _craftingSelectableGroupFilterIdsSignature = string.Join(",", CraftingRecipes.SelectableGroupFilterCache.Select(filter => filter.Id));
     }
 
@@ -592,10 +586,8 @@ public sealed partial class InventorySlotsPlugin
         }
 
         _craftingGroupAvailabilityBuiltVersion = -1;
-        _craftingGroupAvailabilityRecipeListRef = null;
-        _craftingGroupAvailabilityRecipeCount = -1;
         _craftingGroupAvailabilitySignature = "";
-        _craftingGroupAvailabilityContextSignature = "";
+        _craftingGroupAvailabilityContextSignature = default;
         _craftingSelectableGroupFilterIdsSignature = "";
         CraftingRecipes.SelectableGroupFilterCache.Clear();
         CraftingRecipes.GroupHasRecipesCache.Clear();

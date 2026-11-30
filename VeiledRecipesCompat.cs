@@ -60,11 +60,6 @@ public sealed partial class InventorySlotsPlugin
                api.GroupUnknownRecipePreviewsBelowKnownRecipes;
     }
 
-    private static string GetVeiledRecipeGroupingSignature()
-    {
-        return ShouldGroupVeiledRecipePreviewsBelowKnownRecipes() ? "veiledgroup:1" : "veiledgroup:0";
-    }
-
     private static bool IsVeiledRecipeRequirementKnown(Requirement requirement)
     {
         Player? player = Player.m_localPlayer;

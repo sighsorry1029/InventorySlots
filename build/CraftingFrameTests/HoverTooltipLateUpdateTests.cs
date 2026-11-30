@@ -11,12 +11,13 @@ internal static class HoverTooltipLateUpdateTests
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root != null && !File.Exists(Path.Combine(root.FullName, file))) root = root.Parent;
         if (root == null) throw new DirectoryNotFoundException("InventorySlots checkout");
-        var method = CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(root.FullName, file))).GetRoot()
-            .DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == "ShouldAllowTooltipLateUpdate");
+        var methods = CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(root.FullName, file))).GetRoot()
+            .DescendantNodes().OfType<MethodDeclarationSyntax>()
+            .Where(m => m.Identifier.ValueText is "ShouldAllowTooltipLateUpdate" or "OnTooltipLateUpdate");
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
             .Select(path => MetadataReference.CreateFromFile(path));
         var compilation = CSharpCompilation.Create("HoverTooltipLateUpdateRegression",
-            [CSharpSyntaxTree.ParseText(Host.Replace("/* PRODUCTION */", method.ToFullString()))], references,
+            [CSharpSyntaxTree.ParseText(Host.Replace("/* PRODUCTION */", string.Join("\n", methods)))], references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         using var stream = new MemoryStream();
         var result = compilation.Emit(stream);
@@ -33,14 +34,26 @@ public static class Host
     {
         internal static UITooltip m_current;
         internal bool Destroyed, Suppress;
-        public static bool operator ==(UITooltip a, UITooltip b) =>
-            ReferenceEquals(a, b) || (a is null && b.Destroyed) || (b is null && a.Destroyed);
+        internal static int equalityChecks;
+        public static bool operator ==(UITooltip a, UITooltip b)
+        {
+            equalityChecks++;
+            return ReferenceEquals(a, b) || (a is null && b.Destroyed) || (b is null && a.Destroyed);
+        }
         public static bool operator !=(UITooltip a, UITooltip b) => !(a == b);
     }
     static UITooltip _inventorySlotsOwnedHoverTooltipSource;
-    static int classifications;
+    static int classifications, containerUpdates;
+    static bool claimFromContainer;
     static bool? observedReset;
     static bool ShouldSuppressVanillaLateUpdate(UITooltip tip) { classifications++; return tip.Suppress; }
+    static bool ShouldUseInventorySlotsOwnedHoverTooltip(UITooltip tip) { classifications++; return tip.Suppress; }
+    static void UpdateInventoryContainerHoverTooltip(UITooltip tip, bool resetScroll, bool handleWheel)
+    {
+        if (!handleWheel || resetScroll) throw new Exception("Unexpected container scroll");
+        containerUpdates++;
+        if (claimFromContainer) { tip.Suppress = true; _inventorySlotsOwnedHoverTooltipSource = tip; }
+    }
     static bool IsUnityNull(UITooltip tip) => tip == null;
     static void UpdateInventorySlotsOwnedHoverTooltip(UITooltip tip, bool resetScroll, bool handleWheel)
     {
@@ -57,7 +70,11 @@ public static class Host
     }
     public static void Run()
     {
-        Expect(new UITooltip { Suppress = true }, true, 0, null);
+        var idle = new UITooltip { Suppress = true };
+        Expect(idle, true, 0, null);
+        OnTooltipLateUpdate(idle);
+        if (UITooltip.equalityChecks != 0 || classifications != 0 || containerUpdates != 0 || observedReset != null)
+            throw new Exception("Idle tooltips should not probe Unity or render");
         var owned = _inventorySlotsOwnedHoverTooltipSource = new UITooltip { Suppress = true };
         var current = UITooltip.m_current = new UITooltip { Suppress = true };
         for (int i = 0; i < 148; i++) Expect(new UITooltip { Suppress = true }, true, 0, null);
@@ -72,6 +89,32 @@ public static class Host
         Expect(null, true, 0, null);
         UITooltip.m_current = current;
         Expect(current, false, 1, true);
+        // Native controller input or a foreign postfix may change the current source after our prefix.
+        _inventorySlotsOwnedHoverTooltipSource = null;
+        UITooltip.m_current = idle;
+        idle.Suppress = false;
+        classifications = 0;
+        observedReset = null;
+        OnTooltipLateUpdate(current);
+        OnTooltipLateUpdate(idle);
+        if (classifications != 1 || containerUpdates != 1 || observedReset != null)
+            throw new Exception("Current source after native update should receive the container scroll");
+        claimFromContainer = true;
+        OnTooltipLateUpdate(idle);
+        if (containerUpdates != 2 || observedReset != false || _inventorySlotsOwnedHoverTooltipSource != idle)
+            throw new Exception("Synchronous ownership transfer should scroll the new owned tooltip");
+        _inventorySlotsOwnedHoverTooltipSource = null;
+        observedReset = null;
+        OnTooltipLateUpdate(idle);
+        if (containerUpdates != 2 || observedReset != null)
+            throw new Exception("An unclaimed owned-style tooltip should not render");
+        _inventorySlotsOwnedHoverTooltipSource = current;
+        OnTooltipLateUpdate(current);
+        if (observedReset != false) throw new Exception("An owned source can remain active independently of the current source");
+        observedReset = null;
+        current.Destroyed = true;
+        OnTooltipLateUpdate(current);
+        if (observedReset != null) throw new Exception("Destroyed tooltips cannot update");
         Console.WriteLine("Hover tooltip LateUpdate routing passed (148 idle tooltips, hover changes and destroyed objects).");
     }
 }

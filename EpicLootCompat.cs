@@ -479,23 +479,6 @@ public sealed partial class InventorySlotsPlugin
             new[] { typeof(Player) });
     }
 
-    internal static bool ShouldUpdateInventorySlotsOwnedHoverTooltip(UITooltip tooltip)
-    {
-        if (tooltip == null || IsUnityNull(tooltip))
-        {
-            return false;
-        }
-
-        if (_inventorySlotsOwnedHoverTooltipSource != null &&
-            !IsUnityNull(_inventorySlotsOwnedHoverTooltipSource) &&
-            _inventorySlotsOwnedHoverTooltipSource == tooltip)
-        {
-            return true;
-        }
-
-        return UITooltip.m_current == tooltip && ShouldUseInventorySlotsOwnedHoverTooltip(tooltip);
-    }
-
     internal static bool ShouldSuppressEpicLootTooltipLayoutPatch(GameObject? hovered)
     {
         if (!IsEpicLootLoaded())
