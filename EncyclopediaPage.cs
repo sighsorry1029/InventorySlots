@@ -116,7 +116,7 @@ public sealed partial class InventorySlotsPlugin
             _sourcePicker.Close();
             if (SearchFocused) _search.DeactivateInputField();
             _returningToRows = true;
-            if (_knownOnly || HasPlugin(VeiledRecipesGuid)) _visibilityChecked = false;
+            if (_knownOnly) _visibilityChecked = false;
             _detail.FoldUpgradesForReturn();
         }
 
@@ -287,7 +287,7 @@ public sealed partial class InventorySlotsPlugin
             int start = Mathf.Clamp(_topRow, 0, LastRow) * Columns;
             int count = Math.Min(Capacity, _results.Count - start);
             bool knownOnly = EncyclopediaKnownOnly;
-            if (knownOnly || HasPlugin(VeiledRecipesGuid))
+            if (knownOnly)
             {
                 // A scrolled-in/past history result may have been revoked while it
                 // was off-screen. Requery before exposing its name or prefab ID.

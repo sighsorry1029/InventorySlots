@@ -528,14 +528,10 @@ public sealed partial class InventorySlotsPlugin
         internal static bool CanShowItem(Player player, EncyclopediaItem item, bool knownOnly)
         {
             if (player == null) return false;
-            if (item.Kind != EncyclopediaKind.Item) return !knownOnly || KnowsWorldPrefab(player, item);
+            if (!knownOnly) return true;
+            if (item.Kind != EncyclopediaKind.Item) return KnowsWorldPrefab(player, item);
             string name = item.NameToken;
-            if (player.IsKnownMaterial(name) || player.IsRecipeKnown(name)) return true;
-            if (knownOnly) return false;
-            if (item.Recipes.Count == 0 || !HasPlugin(VeiledRecipesGuid)) return true;
-            foreach (var recipe in item.Recipes)
-                if (!IsMasked(player, recipe)) return true;
-            return false;
+            return player.IsKnownMaterial(name) || player.IsRecipeKnown(name);
         }
 
         internal static bool HasVisibleRoute(Player player, EncyclopediaItem item, bool knownOnly)

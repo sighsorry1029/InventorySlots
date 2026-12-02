@@ -21,7 +21,7 @@ public sealed partial class InventorySlotsPlugin
             internal string? DisplayedOwner, ChoiceOwner, CachedOwner;
             internal bool InSourceChoices, CheckedCache;
             internal int SourceQueueIndex = -1;
-            internal bool Known, Learned, Favorite;
+            internal bool Known, Favorite;
 
             internal static RowInputs ReadInputs(EncyclopediaItem item)
             {
@@ -95,7 +95,6 @@ public sealed partial class InventorySlotsPlugin
         private Dictionary<string, AssetBundle>? _sourceBundles;
         private CraftingRecipeSortMode ListGroupOrTier => _listSort == CodexListSort.Tier && !ListByMod
             ? CraftingRecipeSortMode.TierThenGroup : CraftingRecipeSortMode.GroupThenTier;
-        private float _checkProviderAt;
         private SortDividerMode _gridDividerMode;
         private bool _gridDirty = true;
 
@@ -335,30 +334,13 @@ public sealed partial class InventorySlotsPlugin
             _catalog.Refresh();
             RefreshRows(!ReferenceEquals(_rowsFromCatalog, _catalog.Items));
             _rowsFromCatalog = _catalog.Items;
-            bool knownOnly = EncyclopediaKnownOnly, veiled = HasPlugin(VeiledRecipesGuid);
-            // The third-party masking API has no change event. Recheck visible entries
-            // on the active page tick and rescan the off-screen entries at a lower rate.
-            bool checkAll = !_visibilityChecked || _knownOnly != knownOnly ||
-                veiled && !knownOnly && Time.unscaledTime >= _checkProviderAt;
-            if (!checkAll && veiled && !knownOnly && _current == null)
-            {
-                int first = _topRow * Columns, end = Math.Min(first + Capacity, _results.Count);
-                for (int i = first; i < end && !checkAll; i++)
-                    checkAll = !Visible(_results[i].Item, knownOnly);
-            }
-            if (checkAll || knownOnly || veiled)
+            bool knownOnly = EncyclopediaKnownOnly;
+            if (!_visibilityChecked || _knownOnly != knownOnly || knownOnly)
             {
                 _knownOnly = knownOnly;
-                if (checkAll) _checkProviderAt = Time.unscaledTime + 8f;
                 foreach (var row in _rows.Values)
                 {
-                    // Public player knowledge lookups are inexpensive and also catch
-                    // revocations/replacements at equal counts. Only consult the mod's
-                    // recipe-level policy on invalidation or a changed item.
-                    bool learned = (knownOnly || veiled) && Visible(row.Item, true);
-                    if (!checkAll && learned == row.Learned) continue;
-                    row.Learned = learned;
-                    bool known = knownOnly ? learned : !veiled || learned || Visible(row.Item, false);
+                    bool known = Visible(row.Item, knownOnly);
                     _resultsDirty |= row.Known != known;
                     row.Known = known;
                 }

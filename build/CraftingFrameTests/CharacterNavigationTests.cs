@@ -456,7 +456,7 @@ public static class Host
         Expect(!book._sourcePicker.IsOpen, "Leaving the Codex dismisses the open source menu");
         Expect(book._visibilityChecked, "Unrestricted catalog visibility survives closing");
         VeiledInstalled = true; book.Blur(); VeiledInstalled = false;
-        Expect(!book._visibilityChecked, "A masking provider is queried again after closing");
+        Expect(book._visibilityChecked, "Recipe masking leaves unrestricted catalog entries visible on return");
         book._visibilityChecked = book._knownOnly = true; book.Blur(); book._knownOnly = false;
         Expect(!book._visibilityChecked, "Known-only browsing rechecks discovery on return");
         book.IsDetail = true;

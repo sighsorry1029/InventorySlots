@@ -119,19 +119,31 @@ namespace InventorySlots
 
             TestVeiledLoaded = true;
             TestCatalogMask.Masked.UnionWith(new[] { recipe, alternative });
-            Check(!EncyclopediaCatalog.CanShowItem(player, sheet, false) &&
-                !EncyclopediaCatalog.CanShowRelation(player, cook, false) &&
-                !EncyclopediaCatalog.CanShowRelation(player, ferment, false),
-                "The masked item must also disappear from other items' source and use links");
+            Check(EncyclopediaCatalog.CanShowItem(player, sheet, false) &&
+                !EncyclopediaCatalog.CanShowItem(player, sheet, true),
+                "Known-only controls whether an undiscovered item with only masked recipes can be found");
+            var forgeRoute = sheet.Sources.Single(route => route.Recipe == recipe);
+            Check(catalog.Items["Metal"].Uses.Contains(forgeRoute) && catalog.Items["Ore"].Uses.Contains(fishYield) &&
+                sheet.Sources.All(route => !EncyclopediaCatalog.CanShowRelation(player, route, false)),
+                "Masked recipes must remain hidden from both the result's sources and its ingredients' uses");
+            Check(EncyclopediaCatalog.CanShowRelation(player, cook, false) &&
+                EncyclopediaCatalog.CanShowRelation(player, ferment, false) &&
+                EncyclopediaCatalog.HasVisibleRoute(player, sheet, false),
+                "Independent cooking and fermenting routes remain visible when their ingredient's crafting recipes are masked");
+            TestCatalogMask.Masked.Remove(alternative);
+            Check(EncyclopediaCatalog.CanShowRelation(player, fishYield, false) &&
+                !EncyclopediaCatalog.CanShowRelation(player, forgeRoute, false),
+                "Revealing an alternative recipe leaves the masked recipe for the same output hidden");
             Check(EncyclopediaCatalog.CanShowItem(player, catalog.Items["NoRecipe"], false),
                 "An item with no recipe must remain visible with Veiled active and known-only off");
             Check(!EncyclopediaCatalog.HasVisibleRoute(player, catalog.Items["NoRecipe"], false) &&
                 EncyclopediaCatalog.HasVisibleRoute(player, catalog.Items["Coal"], false),
                 "A catalog-only item has no detail, while a fuel with only visible uses can be opened.");
             player.KnownMaterials.Add("$Uncooked");
-            Check(EncyclopediaCatalog.CanShowItem(player, sheet, false) &&
-                !EncyclopediaCatalog.CanShowRelation(player, sheet.Sources[0], false),
-                "An acquired item may be named, but must never disclose a masked recipe");
+            Check(EncyclopediaCatalog.CanShowItem(player, sheet, true) &&
+                !EncyclopediaCatalog.CanShowRelation(player, forgeRoute, false),
+                "Picking up the item reveals it in known-only mode while the masked recipe stays hidden");
+            TestCatalogMask.Masked.Clear();
             TestVeiledLoaded = false;
             player.KnownMaterials.UnionWith(new[] { "$Armor", "$Metal" });
             Check(!EncyclopediaCatalog.CanShowRelation(player, cook, true), "Known-only must gate a conversion at an unknown piece");

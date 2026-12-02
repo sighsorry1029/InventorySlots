@@ -371,6 +371,24 @@ public sealed partial class InventorySlotsPlugin
             view.SelectRoute(player, AllCrafting, equipment);
             view.SelectRoute(player, AllCrafting, 0);
             Check(Rows().Contains(craftA) && Rows().Contains(armorUpgrade), "Clearing the filter restores the current route.");
+
+            TestVeiledLoaded = true;
+            TestCatalogMask.Masked.Add(recipeA);
+            view.RefreshRelations(player, false);
+            Check(!Rows().Contains(craftA) && !Rows().Contains(upgradeA) && Rows().Contains(craftB),
+                "Combined ingredient uses hide a masked recipe and its upgrade while keeping the alternative for the same item.");
+            view.SelectRoute(player, craftA.UseKey, 0);
+            Check(!Rows().Contains(craftA) && !Rows().Contains(upgradeA) && Rows().Contains(smelt),
+                "The forge detail hides the masked recipe and still shows its independent smelting route.");
+            sword.Sources.AddRange(new[] { craftA, craftB, upgradeA, upgradeB });
+            view._item = sword;
+            view.SelectedUse = null;
+            view.RefreshRelations(player, true);
+            Check(view.HeaderButtonCount == 1 && view.SelectedUse == craftB.UseKey && Rows().Contains(craftB) &&
+                !Rows().Contains(craftA) && !Rows().Contains(upgradeA),
+                "The undiscovered sword's detail exposes only its unmasked station and recipe.");
+            TestCatalogMask.Masked.Clear();
+            TestVeiledLoaded = false;
         }
 
         private static void CheckAllCraftingPosition()

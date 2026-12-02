@@ -257,7 +257,7 @@ public sealed partial class InventorySlotsPlugin
             "Show the Codex tab in the inventory. Applies immediately on this client.",
             order: 910, synchronizedSetting: false);
         _forceCodexKnownOnly = OrderedConfigEntry(CodexConfigSection, "Force Show Only Known", false,
-            "Limit Codex browsing and lookup to each character's discoveries. The host and server admins can view undiscovered entries while debugmode is on.",
+            "Limit the Codex to each character's discoveries. When off, searches include undiscovered items. The host and server admins can bypass this limit in debug mode. The Codex always respects VeiledRecipes masking for recipe details.",
             order: 900, synchronizedSetting: true);
         _forceCodexKnownOnly.SettingChanged += (_, _) => RequestCharacterPageRefresh(EncyclopediaTab);
         _enableCodexCheating = OrderedConfigEntry(CodexConfigSection, "Enable Cheating", false,

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.4
+
+- With **Force Show Only Known** off, you can now find undiscovered items in the Codex by name or prefab ID even when **VeiledRecipes** hides their crafting recipes. Hidden recipes stay out of both the item's acquisition routes and its ingredients' uses. Other public ways to obtain the item still appear.
+
 ## 2.0.3
 
 - Reduced per-frame work while the crafting grid is open. Recipe cells share one text-scale check, and the grid skips redundant checks for whether ordinary recipes can be crafted.
