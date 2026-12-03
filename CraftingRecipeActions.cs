@@ -247,7 +247,7 @@ public sealed partial class InventorySlotsPlugin
 
     internal static bool CanStartCraftingAction(InventoryGui gui)
     {
-        if (IsInventoryClosingLayoutPending(gui) || IsPathOfValheimanAnvilActive(gui)) return false;
+        if (IsInventoryClosingLayoutPending(gui) || IsPathOfValheimanCraftingWindowActive(gui)) return false;
         if (!IsJewelcraftingSocketTabActive(gui))
         {
             return GetCraftingTabAdapterState(gui).MatchesVanillaRecipeKind(gui.m_selectedRecipe.ItemData != null);

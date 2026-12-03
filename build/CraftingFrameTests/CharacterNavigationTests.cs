@@ -109,7 +109,7 @@ public static class Host
     private static bool IsDedicatedServer, Available = true, Preview;
     private static bool HideSlotPanelsInAppearance = true;
     private static bool Anvil;
-    private static bool IsPathOfValheimanAnvilActive(InventoryGui gui) => Anvil;
+    private static bool IsPathOfValheimanCraftingWindowActive(InventoryGui gui) => Anvil;
     private static int Checks, LookRefreshes;
     private static int _uiLocalizationVersion, BookRefreshes;
     private static class Time { internal static float unscaledTime; }
@@ -673,6 +673,15 @@ public static class Host
             view.RefreshAt = 0f;
             UpdatePathOfValheimanCharacterUiCore();
             Expect(Count() == before + 4, "Explicit page invalidation still refreshes ahead of its deadline");
+            Anvil = true;
+            UpdatePathOfValheimanCharacterUiCore();
+            FlushVisibleCraftingRefresh();
+            Expect(!view.Active && HasPendingCharacterCraftingRefresh(view.Gui) && CharacterCraftingSetup.Calls == refreshes,
+                "An exclusive PoV window retains deferred work while the remembered page yields its crafting mask");
+            Anvil = false;
+            UpdatePathOfValheimanCharacterUiCore();
+            Expect(view.Active && view.Tab == tab && HasPendingCharacterCraftingRefresh(view.Gui),
+                "Leaving the PoV window restores the page with its deferred crafting work intact");
             SelectCharacterNavigation(view, CraftingTab);
             FlushVisibleCraftingRefresh();
             Expect(CharacterCraftingSetup.Calls == refreshes + 1, "Entering crafting consumes the pending refresh exactly once");

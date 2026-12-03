@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.5
+
+- Fixed the crafting interface overlapping the Book of the Halls and shops in **Path of Valheiman**. You can now open either window from Crafting, Codex or Appearance and return to your previous tab the next time you open your inventory.
+
 ## 2.0.4
 
 - With **Force Show Only Known** off, you can now find undiscovered items in the Codex by name or prefab ID even when **VeiledRecipes** hides their crafting recipes. Hidden recipes stay out of both the item's acquisition routes and its ingredients' uses. Other public ways to obtain the item still appear.

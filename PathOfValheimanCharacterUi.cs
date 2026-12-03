@@ -189,7 +189,7 @@ public sealed partial class InventorySlotsPlugin
         Player player = Player.m_localPlayer;
         if (_povCharacterView != null && (_povCharacterView.Gui != gui || _povCharacterView.Player != player))
             ClearPathOfValheimanCharacterUi();
-        if (IsPathOfValheimanAnvilActive(gui))
+        if (IsPathOfValheimanCraftingWindowActive(gui))
         {
             ClosePathOfValheimanCharacterUi();
             return;
@@ -633,7 +633,7 @@ public sealed partial class InventorySlotsPlugin
 
     private static void SetPathOfValheimanCharacter(PovCharacterView view, bool active, int tab)
     {
-        if (IsPathOfValheimanAnvilActive(view.Gui)) return;
+        if (IsPathOfValheimanCraftingWindowActive(view.Gui)) return;
         if (view.Closing || !CanShowPathOfValheimanCharacter(view.Player) || PovCharacterCraftTimer(view.Gui) >= 0f || PovCharacterDragItem(view.Gui) != null) return;
         if (!active)
         {

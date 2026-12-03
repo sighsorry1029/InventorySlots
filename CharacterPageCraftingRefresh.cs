@@ -106,7 +106,7 @@ public sealed partial class InventorySlotsPlugin
             CanUseCharacterTab(view, view.Tab) && (view.Tab == AppearanceTab ? NativeTransmogEnabled : ShowEncyclopedia) &&
             CanShowPathOfValheimanCharacter(view.Player) && view.Player.GetCurrentCraftingStation() == null &&
             !gui.IsContainerOpen() && PovCharacterCraftTimer(gui) < 0f && PovCharacterDragItem(gui) == null &&
-            !IsPathOfValheimanAnvilActive(gui) && IsCraftingCraftTabSelected(gui) &&
+            !IsPathOfValheimanCraftingWindowActive(gui) && IsCraftingCraftTabSelected(gui) &&
             IsNativeCraftingRecipeTab(gui) && CharacterCraftingSetup.CanDelayHooks() && PovHiddenCraftingRows.CanKeepSelection();
     }
 
@@ -141,6 +141,7 @@ public sealed partial class InventorySlotsPlugin
             _pendingCraftingRefresh = null;
             return;
         }
+        if (IsPathOfValheimanCraftingWindowActive(gui)) return;
         _pendingCraftingRefresh = null;
         CharacterCraftingSetup.Refresh(gui, true);
     }

@@ -18,7 +18,7 @@ internal static class InventoryGuiCraftingViewDestroyPatch
         InventorySlotsPlugin.ForgetCharacterCraftingRefresh(__instance);
         CraftingRecipeRowReuse.Clear(__instance);
         InventorySlotsPlugin.ClearSuppressedCraftingScrollbars(__instance);
-        InventorySlotsPlugin.ClearPathOfValheimanAnvilUi(__instance);
+        InventorySlotsPlugin.ClearPathOfValheimanCraftingWindowUi(__instance);
         InventorySlotsPlugin.ClearPathOfValheimanCharacterUi();
         InventorySlotsPlugin.CancelInventoryClosingLayout(__instance);
         InventorySlotsPlugin.RestoreCraftingStationLevelLayout(__instance);

@@ -77,7 +77,7 @@ public static class InventorySlotsPlugin
     /* PRODUCTION */
     static bool IsDedicatedServer, Primary = true, Salvage, Jewel, Reclaim, Foreign, Preserve;
     static bool Anvil;
-    static bool IsPathOfValheimanAnvilActive(InventoryGui gui) => Anvil;
+    static bool IsPathOfValheimanCraftingWindowActive(InventoryGui gui) => Anvil;
     static bool _craftingVanillaRecipeElementsHidden, _craftingVanillaDetailHidden,
         _craftingVanillaRecipeScrollbarsHidden, _craftingVanillaPanelBackgroundsHidden, _craftingRedesignApplied;
     static List<int> CraftingVanillaPanelBackgroundStates = new();

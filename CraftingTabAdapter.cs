@@ -12,8 +12,8 @@ public sealed partial class InventorySlotsPlugin
 
     private static CraftingTabAdapterState GetCraftingTabAdapterState(InventoryGui? gui)
     {
-        // Anvil owns the whole panel without selecting an ordinary tab button.
-        if (IsPathOfValheimanAnvilActive(gui))
+        // PoV's anvil, Hall book and shops claim the panel without selecting a crafting tab.
+        if (IsPathOfValheimanCraftingWindowActive(gui))
             return new CraftingTabAdapterState(CraftingTabAdapterKind.Foreign);
         if (gui == null ||
             IsUnityNull(gui) ||

@@ -45,7 +45,7 @@ public static class EntryHost
     private static bool PendingClose;
     private static bool CharacterActive;
     private static bool AnvilActive;
-    private static bool TryYieldCraftingToPathOfValheimanAnvil(InventoryGui gui) => AnvilActive;
+    private static bool TryYieldCraftingToPathOfValheimanWindow(InventoryGui gui) => AnvilActive;
     private static bool IsPathOfValheimanCharacterActive(InventoryGui gui) => CharacterActive;
     private static bool IsInventoryClosingLayoutPending(InventoryGui gui) => PendingClose;
     /* ENTRY */

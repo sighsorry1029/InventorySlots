@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.Emit;
 using System.Text;
 using System.Threading;
 using HarmonyLib;
@@ -56,7 +57,27 @@ public sealed partial class InventorySlotsPlugin
     {
         InstallPathOfValheimanCapability("station-salvage", harmony => InstallPathOfValheimanStationSalvage(assembly, harmony));
         if (!IsDedicatedServer)
+        {
             InstallPathOfValheimanCapability("runic-anvil-ui", harmony => InstallPathOfValheimanAnvilUi(harmony, assembly));
+            const string hallMaps = "PassiveTree.Encounters.HallMaps.";
+            InstallPathOfValheimanCapability("hall-book-ui", harmony =>
+            {
+                Type book = assembly.GetType(hallMaps + "HallMapWindow", true)!;
+                var claimed = (Func<bool>)Delegate.CreateDelegate(typeof(Func<bool>),
+                    RequirePathOfValheimanMethod(book, "get_Claimed", typeof(bool)));
+                InstallPathOfValheimanHallWindow(harmony, book);
+                _povBookClaimed = claimed;
+            });
+            InstallPathOfValheimanCapability("hall-shop-ui", harmony =>
+            {
+                Type shop = assembly.GetType(hallMaps + "HallMapShopWindow", true)!;
+                Type source = assembly.GetType(hallMaps + "ShopSource", true)!;
+                var current = (Func<object>)Delegate.CreateDelegate(typeof(Func<object>),
+                    RequirePathOfValheimanMethod(shop, "get_Source", source));
+                InstallPathOfValheimanHallWindow(harmony, shop);
+                _povShopSource = current;
+            });
+        }
         InstallPathOfValheimanCapability("crafting-tabs", harmony =>
         {
             MethodInfo inUse = RequirePathOfValheimanMethod(assembly.GetType("PassiveTree.CraftSalvage", true)!,
@@ -77,6 +98,19 @@ public sealed partial class InventorySlotsPlugin
         InstallPathOfValheimanCapability("crafting-chests", _ => BindPathOfValheimanCraftingChests(assembly));
         if (!IsDedicatedServer)
             InstallPathOfValheimanCapability("hidden-crafting-rows", harmony => PovHiddenCraftingRows.Install(assembly, harmony));
+    }
+
+    private static void InstallPathOfValheimanHallWindow(Harmony harmony, Type window)
+    {
+        MethodInfo refresh = RequirePathOfValheimanMethod(window, "Refresh", typeof(void), typeof(InventoryGui));
+        MethodInfo restore = RequirePathOfValheimanMethod(window, "Restore", typeof(void));
+        Type anvil = window.Assembly.GetType("PassiveTree.UI.RunicAnvilWindow", true)!;
+        bool Calls(MethodInfo method, string name) => PatchProcessor.GetOriginalInstructions(method).Any(i =>
+            i.opcode == OpCodes.Call && i.operand is MethodInfo target && target.DeclaringType == anvil && target.Name == name);
+        if (!Calls(refresh, "Cover") || !Calls(restore, "Uncover"))
+            throw new NotSupportedException("PoV window no longer covers and restores the crafting controls: " + window.Name);
+        harmony.Patch(refresh, prefix: new HarmonyMethod(typeof(InventorySlotsPlugin), nameof(BeforePathOfValheimanHallRefresh)));
+        harmony.Patch(restore, postfix: new HarmonyMethod(typeof(InventorySlotsPlugin), nameof(AfterPathOfValheimanHallRestore)));
     }
 
     private static void BindPathOfValheimanCraftingChests(Assembly assembly)

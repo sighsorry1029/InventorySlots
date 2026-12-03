@@ -64,8 +64,8 @@ using System;
 public static class InventorySlotsPlugin
 {
     /* PRODUCTION */
-    private static bool IsPathOfValheimanAnvilActive(InventoryGui gui) => false;
-    internal static void ClearPathOfValheimanAnvilUi(InventoryGui gui) { }
+    private static bool IsPathOfValheimanCraftingWindowActive(InventoryGui gui) => false;
+    internal static void ClearPathOfValheimanCraftingWindowUi(InventoryGui gui) { }
     internal static void ClearSuppressedCraftingScrollbars(InventoryGui gui) { }
     internal static void ClearPathOfValheimanCraftingUi(InventoryGui gui) { }
     internal static void ClearPathOfValheimanCharacterUi() { }

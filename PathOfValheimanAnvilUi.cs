@@ -7,7 +7,9 @@ namespace InventorySlots;
 public sealed partial class InventorySlotsPlugin
 {
     private static Func<Container, bool>? _povIsAnvil, _povIsAnvilCache, _povViewingAnvil;
-    private static InventoryGui? _povAnvilGui, _povAnvilOpeningGui;
+    private static Func<bool>? _povBookClaimed;
+    private static Func<object>? _povShopSource;
+    private static InventoryGui? _povCraftingWindowGui, _povAnvilOpeningGui;
 
     private readonly struct PovAnvilShowState
     {
@@ -37,7 +39,7 @@ public sealed partial class InventorySlotsPlugin
 
     private static void BeginPathOfValheimanAnvilShow(InventoryGui __instance, Container __0, out PovAnvilShowState __state)
     {
-        __state = new PovAnvilShowState(_povAnvilOpeningGui, _povAnvilGui);
+        __state = new PovAnvilShowState(_povAnvilOpeningGui, _povCraftingWindowGui);
         // Show builds recipes before assigning m_currentContainer. This scope only
         // routes our UI; native Show and all access/ownership checks still run.
         _povAnvilOpeningGui = null;
@@ -49,7 +51,7 @@ public sealed partial class InventorySlotsPlugin
     private static Exception? EndPathOfValheimanAnvilShow(InventoryGui __instance, PovAnvilShowState __state, Exception? __exception)
     {
         _povAnvilOpeningGui = __state.Opening;
-        if (__exception != null && _povAnvilGui == __instance) _povAnvilGui = __state.Owner;
+        if (__exception != null && _povCraftingWindowGui == __instance) _povCraftingWindowGui = __state.Owner;
         return __exception;
     }
 
@@ -60,16 +62,22 @@ public sealed partial class InventorySlotsPlugin
         catch (Exception error) { WarnPathOfValheimanCrafting(error); return false; }
     }
 
-    private static bool IsPathOfValheimanAnvilActive(InventoryGui? gui) =>
-        gui != null && (_povAnvilOpeningGui == gui || _povAnvilGui == gui || IsViewingPathOfValheimanAnvil(gui));
+    // Both Hall windows claim the panel before Show(null), and before their canvas exists.
+    // A travelling merchant has a shop source even when there is no Hall gate.
+    private static bool HasPathOfValheimanHallWindow() =>
+        _povBookClaimed?.Invoke() == true || _povShopSource?.Invoke() != null;
 
-    private static bool TryYieldCraftingToPathOfValheimanAnvil(InventoryGui gui)
+    private static bool IsPathOfValheimanCraftingWindowActive(InventoryGui? gui) =>
+        gui != null && gui == InventoryGui.instance && !IsDedicatedServer &&
+        (_povCraftingWindowGui == gui || _povAnvilOpeningGui == gui || HasPathOfValheimanHallWindow() || IsViewingPathOfValheimanAnvil(gui));
+
+    private static bool TryYieldCraftingToPathOfValheimanWindow(InventoryGui gui)
     {
-        if (!IsPathOfValheimanAnvilActive(gui)) return false;
+        if (!IsPathOfValheimanCraftingWindowActive(gui)) return false;
         ClosePathOfValheimanCharacterUi(); // Restores alpha/raycasts, retains CharacterSelected and Tab.
-        if (_povAnvilGui != gui)
+        if (_povCraftingWindowGui != gui)
         {
-            _povAnvilGui = gui;
+            _povCraftingWindowGui = gui;
             // Restore geometry BEFORE native Refresh builds its controls and takes
             // visibility snapshots. The native window owns its own Restore/Hide.
             HideCraftingPanelRedesign();
@@ -83,22 +91,38 @@ public sealed partial class InventorySlotsPlugin
 
     private static void BeforePathOfValheimanAnvilRefresh(InventoryGui __0)
     {
-        if (IsViewingPathOfValheimanAnvil(__0)) TryYieldCraftingToPathOfValheimanAnvil(__0);
+        if (IsViewingPathOfValheimanAnvil(__0)) TryYieldCraftingToPathOfValheimanWindow(__0);
     }
 
     private static void AfterPathOfValheimanAnvilRefresh(InventoryGui __0)
     {
-        if (_povAnvilGui != __0 || IsViewingPathOfValheimanAnvil(__0)) return;
+        if (_povCraftingWindowGui != __0 || _povAnvilOpeningGui == __0 || HasPathOfValheimanHallWindow() || IsViewingPathOfValheimanAnvil(__0)) return;
         // Native Refresh has now restored its snapshots. Rebuild only after that
         // handoff, so it cannot overwrite the ordinary crafting view's visibility.
-        _povAnvilGui = null;
+        _povCraftingWindowGui = null;
         if (InventoryGui.IsVisible() && !IsInventoryPanelClosing(__0))
             UpdateCraftingPanelRedesign(__0, CraftingPanelUpdateReason.StateChanged);
     }
 
-    internal static void ClearPathOfValheimanAnvilUi(InventoryGui? gui = null)
+    private static void BeforePathOfValheimanHallRefresh(InventoryGui __0)
     {
-        if (gui == null || _povAnvilGui == gui) _povAnvilGui = null;
+        if (_povCraftingWindowGui != __0 && HasPathOfValheimanHallWindow())
+            TryYieldCraftingToPathOfValheimanWindow(__0);
+    }
+
+    private static void AfterPathOfValheimanHallRestore()
+    {
+        InventoryGui gui = InventoryGui.instance;
+        if (gui == null || _povCraftingWindowGui != gui || _povAnvilOpeningGui == gui ||
+            HasPathOfValheimanHallWindow() || IsViewingPathOfValheimanAnvil(gui)) return;
+        // Detach can hand directly from book to shop. The next ordinary refresh or
+        // inventory open will restore the selected view once the new owner is known.
+        _povCraftingWindowGui = null;
+    }
+
+    internal static void ClearPathOfValheimanCraftingWindowUi(InventoryGui? gui = null)
+    {
+        if (gui == null || _povCraftingWindowGui == gui) _povCraftingWindowGui = null;
         if (gui == null || _povAnvilOpeningGui == gui) _povAnvilOpeningGui = null;
     }
 }

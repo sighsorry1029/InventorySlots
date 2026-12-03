@@ -396,8 +396,10 @@ public sealed partial class InventorySlotsPlugin
         PathOfValheimanPatches.Clear();
         _povOverlayShapeWarned = false;
         ShutdownPathOfValheimanCrafting();
-        ClearPathOfValheimanAnvilUi();
+        ClearPathOfValheimanCraftingWindowUi();
         _povIsAnvil = _povIsAnvilCache = _povViewingAnvil = null;
+        _povBookClaimed = null;
+        _povShopSource = null;
         ClearPathOfValheimanCharacterUi();
         _povNativeQuiver = null; _povNativeQuiverItem = null; _povQuiverPrefab = null; _povExternalQuivers = null;
         _povQuiverSwapFailed = false;

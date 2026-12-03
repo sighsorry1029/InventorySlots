@@ -11,7 +11,7 @@ public sealed partial class InventorySlotsPlugin
     internal static bool CanReuseNativeCraftingRows(InventoryGui gui) =>
         !IsDedicatedServer && gui != null && gui == InventoryGui.instance && Player.m_localPlayer != null &&
         gui.m_recipeListRoot != null && gui.m_recipeElementPrefab != null &&
-        !IsPathOfValheimanAnvilActive(gui) && IsNativeCraftingRecipeTab(gui);
+        !IsPathOfValheimanCraftingWindowActive(gui) && IsNativeCraftingRecipeTab(gui);
 
     // Show rebuilds before the inventory hierarchy becomes active, so both
     // native row paths must use local tab selection rather than visibility.
@@ -24,7 +24,7 @@ public sealed partial class InventorySlotsPlugin
     {
         if (IsDedicatedServer || gui == null || gui != InventoryGui.instance || Player.m_localPlayer == null ||
             gui.m_recipeListRoot == null) return null;
-        if (IsPathOfValheimanAnvilActive(gui)) return null;
+        if (IsPathOfValheimanCraftingWindowActive(gui)) return null;
 
         if (!IsNativeCraftingRecipeTab(gui))
         {
