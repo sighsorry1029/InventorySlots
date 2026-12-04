@@ -139,7 +139,7 @@ public sealed partial class InventorySlotsPlugin
                 OutputFilter = 0;
                 TopRow = _firstHeaderRow = 0;
             }
-            if (changed || knownOnly || HasPlugin(VeiledRecipesGuid))
+            if (changed || knownOnly)
                 changed = RefreshRelations(player, force: changed);
             if (changed)
             {

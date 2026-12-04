@@ -554,7 +554,6 @@ public sealed partial class InventorySlotsPlugin
             if (relation.StationItem != null && !CanShowItem(player, relation.StationItem, knownOnly)) return false;
             if (relation.Recipe != null)
             {
-                if (IsMasked(player, relation.Recipe)) return false;
                 string name = relation.Output.NameToken;
                 if (knownOnly && !player.IsRecipeKnown(name) &&
                     !(relation.Recipe.m_noCraftOnlyUpgrade && player.IsKnownMaterial(name))) return false;
@@ -569,11 +568,6 @@ public sealed partial class InventorySlotsPlugin
                 if (!CanShowItem(player, input.Item, knownOnly)) return false;
             return true;
         }
-
-        private static bool IsMasked(Player player, Recipe recipe) =>
-            HasPlugin(VeiledRecipesGuid) && (!TryGetVeiledRecipesApi(out var api) || api == null
-                ? recipe.m_item == null || !player.IsRecipeKnown(recipe.m_item.m_itemData.m_shared.m_name)
-                : api.ShouldMaskCatalogRecipe(player, recipe));
 
         private static class StationKnowledge
         {

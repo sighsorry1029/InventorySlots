@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.6
+
+- With **Force Show Only Known** off, the Codex now shows recipes hidden by **VeiledRecipes**. You can look up an unlearned recipe from the item or from any of its ingredients. The Crafting tab and recipe unlocks are unchanged.
+
 ## 2.0.5
 
 - Fixed the crafting interface overlapping the Book of the Halls and shops in **Path of Valheiman**. You can now open either window from Crafting, Codex or Appearance and return to your previous tab the next time you open your inventory.

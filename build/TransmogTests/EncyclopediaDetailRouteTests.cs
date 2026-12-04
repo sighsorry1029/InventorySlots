@@ -372,23 +372,21 @@ public sealed partial class InventorySlotsPlugin
             view.SelectRoute(player, AllCrafting, 0);
             Check(Rows().Contains(craftA) && Rows().Contains(armorUpgrade), "Clearing the filter restores the current route.");
 
-            TestVeiledLoaded = true;
-            TestCatalogMask.Masked.Add(recipeA);
-            view.RefreshRelations(player, false);
-            Check(!Rows().Contains(craftA) && !Rows().Contains(upgradeA) && Rows().Contains(craftB),
-                "Combined ingredient uses hide a masked recipe and its upgrade while keeping the alternative for the same item.");
             view.SelectRoute(player, craftA.UseKey, 0);
-            Check(!Rows().Contains(craftA) && !Rows().Contains(upgradeA) && Rows().Contains(smelt),
-                "The forge detail hides the masked recipe and still shows its independent smelting route.");
+            Check(Rows().Contains(craftA) && Rows().Contains(smelt),
+                "The ingredient's forge detail includes its undiscovered recipe alongside independent smelting routes.");
             sword.Sources.AddRange(new[] { craftA, craftB, upgradeA, upgradeB });
             view._item = sword;
             view.SelectedUse = null;
             view.RefreshRelations(player, true);
-            Check(view.HeaderButtonCount == 1 && view.SelectedUse == craftB.UseKey && Rows().Contains(craftB) &&
-                !Rows().Contains(craftA) && !Rows().Contains(upgradeA),
-                "The undiscovered sword's detail exposes only its unmasked station and recipe.");
-            TestCatalogMask.Masked.Clear();
-            TestVeiledLoaded = false;
+            Check(view.HeaderButtonCount == 2, "An undiscovered sword lists both stations that can craft it.");
+            view.SelectRoute(player, craftA.UseKey, 0);
+            Check(Rows().Contains(craftA), "Selecting the forge shows its undiscovered sword recipe.");
+            view.SelectRoute(player, craftB.UseKey, 0);
+            Check(Rows().Contains(craftB), "Selecting the workbench shows the alternative sword recipe.");
+            view._knownOnly = true;
+            view.RefreshRelations(player, true);
+            Check(!Rows().Any(), "Switching to known-only clears undiscovered recipes from the open detail.");
         }
 
         private static void CheckAllCraftingPosition()
