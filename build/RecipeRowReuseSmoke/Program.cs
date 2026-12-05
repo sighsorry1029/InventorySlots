@@ -239,13 +239,21 @@ internal static class ChecksRunner
             check(!Permit(), "CraftFrom list scope with missing row hook falls back");
             h.CreateClassProcessor(entry).Patch();
             check(Permit(), "installed CraftFrom row and list scope work together");
-            var panelPrefix = scope.GetMethod("Prefix", Static)!;
-            extra.Patch(panelPrefix, transpiler: new HarmonyMethod(typeof(ChecksRunner), nameof(NoOp)));
-            check(Permit(), "unchanged active CraftFrom prefix matches its installed original");
-            extra.Patch(panelPrefix, transpiler: new HarmonyMethod(typeof(ChecksRunner), nameof(ChangedBody)));
-            check(!Permit(), "modified active CraftFrom panel prefix falls back");
-            extra.UnpatchSelf();
-            check(Permit(), "restored CraftFrom panel prefix is accepted");
+            h.UnpatchSelf();
+            h.CreateClassProcessor(entry).Patch();
+            check(!Permit(), "CraftFrom row hook with missing list scope falls back");
+            h.CreateClassProcessor(scope).Patch();
+            check(Permit(), "CraftFrom row and list hooks work in reverse registration order");
+            foreach (var type in new[] { scope, entry })
+            {
+                var prefix = type.GetMethod("Prefix", Static)!;
+                extra.Patch(prefix, transpiler: new HarmonyMethod(typeof(ChecksRunner), nameof(NoOp)));
+                check(Permit(), $"unchanged CraftFrom {type.Name} prefix matches its installed original");
+                extra.Patch(prefix, transpiler: new HarmonyMethod(typeof(ChecksRunner), nameof(ChangedBody)));
+                check(!Permit(), $"modified CraftFrom {type.Name} prefix falls back");
+                extra.UnpatchSelf();
+                check(Permit(), $"restored CraftFrom {type.Name} prefix is accepted");
+            }
             foreach (string name in new[] { "Finalizer", "Prefix" })
             {
                 var method = scope.GetMethod(name, Static)!;

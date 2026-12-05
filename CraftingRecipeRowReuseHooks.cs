@@ -78,10 +78,17 @@ internal static class CraftingRecipeRowReuseHooks
         [LookupType + "::FieldIfPresent"] = "1949444283131D1FBFF0521C54833EBA4FE6AB327117629C71A7A16DD1D8DCEC"
     };
 
-    private static readonly Dictionary<string, string> EarlierShapes = new()
+    // CraftFrom 1.0.0 Release optimizes the Debug prefixes' locals and branches.
+    // Both preserve the panel scope and only adjust canCraft in the row prefix.
+    private static readonly Dictionary<string, string[]> AlternateShapes = new()
     {
-        [CraftFromPanelPrefix] = "5CA7A01F8A180E0D8137AB982802545493E36E5B7E1365F44B7A4BDA2F95B07A",
-        [PovUpgradeRecipe] = DirectRefUpgradeShape
+        [CraftFromPanelPrefix] = new[]
+        {
+            "5CA7A01F8A180E0D8137AB982802545493E36E5B7E1365F44B7A4BDA2F95B07A", // Earlier panel
+            "1B18CBF944A9DAAD38C153F17B0F570223469A77D439A4496275999562F4D47F"  // Release
+        },
+        [CraftFromRow + "::Prefix"] = new[] { "FB81490335C4C09CD07F5BF149B4EDFD97C05796B3950361ACE4C307ADFA6E58" },
+        [PovUpgradeRecipe] = new[] { DirectRefUpgradeShape }
     };
 
     // Follow the registered hook's reviewed row/pairing dependencies, not every
@@ -177,7 +184,8 @@ internal static class CraftingRecipeRowReuseHooks
         {
             string original = InventorySlotsPlugin.RecipeRowHookShape(method);
             contract = new Contract();
-            if (original == expected || (EarlierShapes.TryGetValue(key, out string earlier) && original == earlier))
+            if (original == expected || (AlternateShapes.TryGetValue(key, out string[] alternatives) &&
+                                         Array.IndexOf(alternatives, original) >= 0))
             {
                 contract.ReviewedShape = original;
                 // Earlier PoV reads data.Ref directly and never calls RefNow.

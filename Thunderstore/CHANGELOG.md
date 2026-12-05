@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.7
+
+- Fixed a compatibility check that logged warnings and prevented InventorySlots from reusing recipe rows when the crafting list refreshed with the release build of **CraftFrom 1.0.0**. Crafting and upgrade requirements are unchanged.
+
 ## 2.0.6
 
 - With **Force Show Only Known** off, the Codex now shows recipes hidden by **VeiledRecipes**. You can look up an unlearned recipe from the item or from any of its ingredients. The Crafting tab and recipe unlocks are unchanged.
