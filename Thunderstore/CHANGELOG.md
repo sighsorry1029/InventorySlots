@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.8
+
+- Fixed the **Dvergr circlet** disappearing and losing its light when worn in a custom slot. The light now stays on even when you wear a helmet alongside it. If you use **Homestead**, its circlet light controls take priority.
+
 ## 2.0.7
 
 - Fixed a compatibility check that logged warnings and prevented InventorySlots from reusing recipe rows when the crafting list refreshed with the release build of **CraftFrom 1.0.0**. Crafting and upgrade requirements are unchanged.

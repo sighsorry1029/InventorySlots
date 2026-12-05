@@ -13,6 +13,9 @@ public sealed partial class InventorySlotsPlugin
     private const string CustomEquipmentVisualItemZdoPrefix = "InventorySlots_CustomEquipmentVisual_Item_";
     private const string CustomEquipmentVisualVariantZdoPrefix = "InventorySlots_CustomEquipmentVisual_Variant_";
     private const string CustomEquipmentVisualQualityZdoPrefix = "InventorySlots_CustomEquipmentVisual_Quality_";
+    private const string HomesteadGuid = "sighsorry.Homestead";
+    private static readonly int HomesteadCircletItemKey =
+        StringExtensionMethods.GetStableHashCode(HomesteadGuid + ".dvergr_circlet_item");
 
     private static readonly AccessTools.FieldRef<MaterialMan, MaterialPropertyBlock> MaterialManagerPropertyBlock =
         AccessTools.FieldRefAccess<MaterialMan, MaterialPropertyBlock>("m_propertyBlock");
@@ -117,6 +120,13 @@ public sealed partial class InventorySlotsPlugin
             return;
         }
 
+        // The local inventory owns these attachments. Reading its own network snapshot
+        // back through ObjectDB can discard a live visual when the template lacks m_dropPrefab.
+        if (Player.m_localPlayer && Player.m_localPlayer.m_visEquipment == visEquipment)
+        {
+            return;
+        }
+
         ZDO? zdo = visEquipment.m_nview != null && visEquipment.m_nview.IsValid() ? visEquipment.m_nview.GetZDO() : null;
         if (zdo == null)
         {
@@ -139,8 +149,16 @@ public sealed partial class InventorySlotsPlugin
                 continue;
             }
 
-            ItemDrop itemDrop = itemPrefab.GetComponent<ItemDrop>();
-            if (IsUnityNull(itemDrop) || itemDrop.m_itemData?.m_shared == null || !ShouldAttachCustomEquipmentVisual(itemDrop.m_itemData))
+            bool circlet = string.Equals(itemPrefab.name, CircletExtendedPrefabName, StringComparison.OrdinalIgnoreCase);
+            // Homestead attaches its own remote circlet while this key is published.
+            // Locally it controls the light on our existing root via InventorySlotsApi.
+            if (circlet && HasPlugin(HomesteadGuid) && zdo.GetInt(HomesteadCircletItemKey) == itemHash)
+            {
+                continue;
+            }
+
+            ItemData? item = circlet ? GetNativeAppearancePrefabItem(itemPrefab) : itemPrefab.GetComponent<ItemDrop>()?.m_itemData;
+            if (item?.m_shared == null || !ShouldAttachCustomEquipmentVisual(item))
             {
                 continue;
             }
@@ -153,7 +171,7 @@ public sealed partial class InventorySlotsPlugin
                 variant,
                 quality,
                 itemPrefab.name,
-                itemDrop.m_itemData.m_shared.m_itemType));
+                item.m_shared.m_itemType));
         }
 
         ApplyCustomEquipmentVisualStates(visEquipment, states);
