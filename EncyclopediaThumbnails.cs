@@ -298,17 +298,9 @@ internal sealed class EncyclopediaThumbnails : MonoBehaviour
         try
         {
             var owner = InventorySlotsPlugin.GetBrowserPrefabOwner(item);
-            string path = PrefabIconPng.PathFor(owner, item.Id, item.Kind.ToString());
-            // Both categories use the same framing. A changed build menu can move the same prefab between them.
-            if (item.Kind is InventorySlotsPlugin.EncyclopediaKind.World or InventorySlotsPlugin.EncyclopediaKind.Piece &&
-                !System.IO.File.Exists(path))
-            {
-                var other = item.Kind == InventorySlotsPlugin.EncyclopediaKind.World
-                    ? InventorySlotsPlugin.EncyclopediaKind.Piece : InventorySlotsPlugin.EncyclopediaKind.World;
-                string cached = PrefabIconPng.PathFor(owner, item.Id, other.ToString());
-                if (System.IO.File.Exists(cached)) return cached;
-            }
-            return path;
+            // World and Piece share the same camera, even when a build menu changes category.
+            string framing = item.Kind == InventorySlotsPlugin.EncyclopediaKind.Piece ? "World" : item.Kind.ToString();
+            return PrefabIconPng.PathFor(owner, item.Prefab, item.Id, framing);
         }
         catch (Exception error)
         {

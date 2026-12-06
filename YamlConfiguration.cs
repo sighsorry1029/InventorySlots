@@ -16,50 +16,29 @@ public sealed partial class InventorySlotsPlugin
     {
         _syncedYaml = new CustomSyncedValue<string>(ConfigSync, "InventorySlotsYaml", "");
         _syncedResourceMapYaml = new CustomSyncedValue<string>(ConfigSync, "InventorySlotsResourceMapYaml", "");
-        _syncedYaml.ValueChanged += delegate
-        {
-            ApplyYaml(_syncedYaml.Value, fromSync: true);
-        };
-        _syncedResourceMapYaml.ValueChanged += delegate
-        {
-            ApplyResourceMapYaml(_syncedResourceMapYaml.Value, fromSync: true);
-        };
-
-        bool defaultYamlValid = EnsureBuiltInYamlValid();
+        // AssignLocalValue raises ValueChanged synchronously on the authority.
+        // Subscribe after the initial local apply so we only rebuild each catalog once.
+        bool defaultYamlValid = EnsureBuiltInYamlValid(out YamlRoot defaults);
         string yaml = ReadYamlFileOrDefault();
-        if (ApplyYaml(yaml, fromSync: false))
+        if (!ApplyYaml(yaml, fromSync: false, defaultYamlValid && yaml == DefaultYaml ? defaults : null))
         {
-            _syncedYaml.AssignLocalValue(yaml);
-        }
-        else
-        {
-            if (defaultYamlValid && ApplyYaml(DefaultYaml, fromSync: false))
-            {
-                _syncedYaml.AssignLocalValue(DefaultYaml);
-            }
-            else
-            {
-                _syncedYaml.AssignLocalValue("");
-            }
+            yaml = defaultYamlValid && ApplyYaml(DefaultYaml, fromSync: false) ? DefaultYaml : "";
+            if (yaml.Length == 0 && ConfigSync.IsSourceOfTruth) ApplyYaml("", fromSync: true);
         }
 
-        bool defaultResourceMapValid = EnsureBuiltInResourceMapYamlValid();
-        string resourceMapYaml = ReadResourceMapFileOrDefault();
-        if (ApplyResourceMapYaml(resourceMapYaml, fromSync: false))
+        _syncedYaml.AssignLocalValue(yaml);
+        _syncedYaml.ValueChanged += () => ApplyYaml(_syncedYaml.Value, fromSync: true);
+
+        bool defaultMapValid = EnsureBuiltInResourceMapYamlValid(out Dictionary<string, int> defaultMap);
+        string map = ReadResourceMapFileOrDefault();
+        if (!ApplyResourceMapYaml(map, fromSync: false, defaultMapValid && map == DefaultResourceMapYaml ? defaultMap : null))
         {
-            _syncedResourceMapYaml.AssignLocalValue(resourceMapYaml);
+            map = defaultMapValid && ApplyResourceMapYaml(DefaultResourceMapYaml, fromSync: false) ? DefaultResourceMapYaml : "";
+            if (map.Length == 0 && ConfigSync.IsSourceOfTruth) ApplyResourceMapYaml("", fromSync: true);
         }
-        else
-        {
-            if (defaultResourceMapValid && ApplyResourceMapYaml(DefaultResourceMapYaml, fromSync: false))
-            {
-                _syncedResourceMapYaml.AssignLocalValue(DefaultResourceMapYaml);
-            }
-            else
-            {
-                _syncedResourceMapYaml.AssignLocalValue("");
-            }
-        }
+
+        _syncedResourceMapYaml.AssignLocalValue(map);
+        _syncedResourceMapYaml.ValueChanged += () => ApplyResourceMapYaml(_syncedResourceMapYaml.Value, fromSync: true);
 
         InitializeNativeTransmogYaml();
         if (!IsDedicatedServer)
@@ -70,9 +49,9 @@ public sealed partial class InventorySlotsPlugin
         StartYamlWatcher();
     }
 
-    private static bool EnsureBuiltInYamlValid()
+    private static bool EnsureBuiltInYamlValid(out YamlRoot defaults)
     {
-        if (InventorySlotsConfigCore.TryParseYaml(DefaultYaml, out _, out Exception? error))
+        if (InventorySlotsConfigCore.TryParseYaml(DefaultYaml, out defaults, out Exception? error))
         {
             return true;
         }
@@ -87,9 +66,9 @@ public sealed partial class InventorySlotsPlugin
         return false;
     }
 
-    private static bool EnsureBuiltInResourceMapYamlValid()
+    private static bool EnsureBuiltInResourceMapYamlValid(out Dictionary<string, int> defaults)
     {
-        if (InventorySlotsConfigCore.TryParseResourceMapYaml(DefaultResourceMapYaml, out _, out Exception? error))
+        if (InventorySlotsConfigCore.TryParseResourceMapYaml(DefaultResourceMapYaml, out defaults, out Exception? error))
         {
             return true;
         }
@@ -346,13 +325,13 @@ public sealed partial class InventorySlotsPlugin
         }
     }
 
-    private static bool ApplyYaml(string yaml, bool fromSync)
+    private static bool ApplyYaml(string yaml, bool fromSync, YamlRoot? parsed = null)
     {
         string source = fromSync ? "synced" : "local";
         YamlRoot nextConfig;
         try
         {
-            nextConfig = InventorySlotsConfigCore.ParseYaml(yaml);
+            nextConfig = parsed ?? InventorySlotsConfigCore.ParseYaml(yaml);
         }
         catch (Exception ex)
         {
@@ -418,13 +397,13 @@ public sealed partial class InventorySlotsPlugin
         return true;
     }
 
-    private static bool ApplyResourceMapYaml(string yaml, bool fromSync)
+    private static bool ApplyResourceMapYaml(string yaml, bool fromSync, Dictionary<string, int>? parsed = null)
     {
         string source = fromSync ? "synced" : "local";
         Dictionary<string, int> nextResourceTiers;
         try
         {
-            nextResourceTiers = InventorySlotsConfigCore.ParseResourceMapYaml(yaml);
+            nextResourceTiers = parsed ?? InventorySlotsConfigCore.ParseResourceMapYaml(yaml);
         }
         catch (Exception ex)
         {

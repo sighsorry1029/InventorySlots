@@ -12,6 +12,7 @@ internal static class CodexSourceCacheTests
         var directory = Directory.CreateTempSubdirectory("InventorySlots-CodexCache-");
         try
         {
+            CheckRetention(directory.FullName);
             CheckColdAndWarm(Path.Combine(directory.FullName, "sources.cache"));
             CheckLegacyHints(Path.Combine(directory.FullName, "previous-build.cache"));
             CheckPluginChange(directory.FullName);
@@ -44,6 +45,32 @@ internal static class CodexSourceCacheTests
     {
         bool found = store.TryGetOwner(id, out string owner);
         Check(expected == null ? !found : found && owner == expected, $"unexpected disk source for {id}, expected '{expected ?? "(missing)"}'");
+    }
+
+    private static void CheckRetention(string directory)
+    {
+        string Profile(char c) => Path.Combine(directory, new string(c, 64) + ".bin");
+        string live = Profile('A'), stale = Profile('B'), busy = Profile('C'), recent = Profile('D');
+        string temp = stale + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        string unrelated = Path.Combine(directory, "other.bin");
+        var first = Open(live);
+        first.Record("Wood", "");
+        first.Finish();
+        foreach (var path in new[] { stale, busy, recent, temp, unrelated }) File.Copy(live, path);
+        foreach (var path in new[] { live, stale, busy, temp, unrelated })
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-95));
+        string key = Path.DirectorySeparatorChar == '\\' ? busy.ToUpperInvariant() : busy;
+        using var mutex = new Mutex(true, "InventorySlots-Codex-" + CodexSourceCache.Digest(key));
+        try
+        {
+            var warm = Open(live);
+            warm.Finish();
+            Source(warm, "Wood", "");
+            Check(File.GetLastWriteTimeUtc(live) > DateTime.UtcNow.AddDays(-1), "valid cache touched");
+            Check(!File.Exists(stale) && !File.Exists(temp), "expired cache and temp pruned");
+            Check(File.Exists(busy) && File.Exists(recent) && File.Exists(unrelated), "busy, recent and unrelated files preserved");
+        }
+        finally { mutex.ReleaseMutex(); }
     }
 
     private static void CheckColdAndWarm(string path)

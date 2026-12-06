@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using BepInEx;
@@ -98,8 +99,45 @@ internal sealed class CodexSourceStore
         _path = Path.GetFullPath(path);
         _gameVersion = gameVersion;
         _report = report;
-        _mutexName = "InventorySlots-Codex-" + CodexSourceCache.Digest(Path.DirectorySeparatorChar == '\\' ? _path.ToUpperInvariant() : _path);
+        _mutexName = MutexName(_path);
         _load = Task.Run(Load);
+    }
+
+    private static string MutexName(string path) => "InventorySlots-Codex-" + CodexSourceCache.Digest(Path.DirectorySeparatorChar == '\\' ? path.ToUpperInvariant() : path);
+
+    // Only the hints are profile-specific. Old profiles can leave files in the same
+    // local save folder. Respect the per-profile writer mutex even for orphan temps.
+    private void Prune()
+    {
+        try
+        {
+            string directory = Path.GetDirectoryName(_path)!;
+            if (!Directory.Exists(directory) ||
+                (File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0 ||
+                (File.GetAttributes(Path.GetDirectoryName(directory)!) & FileAttributes.ReparsePoint) != 0) return;
+            var now = DateTime.UtcNow;
+            foreach (string path in Directory.EnumerateFiles(directory))
+            {
+                var match = Regex.Match(Path.GetFileName(path), @"\A([A-Fa-f0-9]{64}\.bin)(\.[A-Fa-f0-9]{32}\.tmp)?\z");
+                if (!match.Success) continue;
+                var cutoff = now.AddDays(match.Groups[2].Success ? -1 : -90);
+                try
+                {
+                    if (File.GetLastWriteTimeUtc(path) >= cutoff) continue;
+                    using var mutex = new Mutex(false, MutexName(Path.Combine(directory, match.Groups[1].Value)));
+                    try { if (!mutex.WaitOne(0)) continue; }
+                    catch (AbandonedMutexException) { }
+                    try
+                    {
+                        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0 &&
+                            File.GetLastWriteTimeUtc(path) < cutoff) File.Delete(path);
+                    }
+                    finally { mutex.ReleaseMutex(); }
+                }
+                catch (Exception error) { Report(error); }
+            }
+        }
+        catch (Exception error) { Report(error); }
     }
 
     internal bool IsReady { get { lock (_gate) return _ready; } }
@@ -136,6 +174,7 @@ internal sealed class CodexSourceStore
             _owners = loaded;
             _ready = true;
         }
+        Prune();
         if (legacy)
         {
             // Publish the preview first. Tag the old file even when live checks find no changes.
@@ -216,6 +255,14 @@ internal sealed class CodexSourceStore
             }
             if (stream.Position != stream.Length) throw new InvalidDataException("Unexpected source cache data.");
             legacy = format == LegacyFormat;
+            try
+            {
+                var now = DateTime.UtcNow;
+                if (File.GetLastWriteTimeUtc(_path) < now.AddDays(-1) &&
+                    (File.GetAttributes(_path) & FileAttributes.ReparsePoint) == 0)
+                    File.SetLastWriteTimeUtc(_path, now);
+            }
+            catch (Exception error) { Report(error); }
         }
         catch (FileNotFoundException) { }
         catch (DirectoryNotFoundException) { }

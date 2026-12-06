@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.9
+
+- Reduced startup work when loading the default inventory and ResourceMap settings by reusing the YAML already parsed during validation.
+- Encyclopedia thumbnails now account for changes to models, materials and installed mods. World and Piece entries share the same framing, so moving a prefab between those categories can reuse its thumbnail.
+- The first visit may rebuild thumbnails in `InventorySlots/CachedIcons/r4`. InventorySlots cleans up recognized thumbnails and profile-specific Codex source files after 90 days without use. Profiles that share a local save folder can reuse matching thumbnails.
+
 ## 2.0.8
 
 - Fixed the **Dvergr circlet** disappearing and losing its light when worn in a custom slot. The light now stays on even when you wear a helmet alongside it. If you use **Homestead**, its circlet light controls take priority.
