@@ -82,7 +82,7 @@ Look at a chest to preview its contents. You can also set restock targets, exclu
 
 Install **InventorySlots** with a mod manager. For a manual install, put `InventorySlots.dll` in `BepInEx/plugins` with **BepInExPack Valheim 5.4.2360** installed. Press **F6** to cycle the in-game guide.
 
-- Hover over an item in your inventory or a chest and press **F7** to open its Codex entry.
+- Hover over an item in your inventory or a chest and press **R** to open its Codex entry.
 - **Left Alt + left-click** marks a favorite slot. On a controller, select a slot with an empty cursor and click the **right stick** for favorite and sort actions.
 
 For custom slots or rules about which items you keep on death, edit `BepInEx/config/InventorySlots/InventorySlots.yml`.

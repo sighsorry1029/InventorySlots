@@ -256,7 +256,7 @@ public sealed partial class InventorySlotsPlugin
         _enableCodexCheating = OrderedConfigEntry(CodexConfigSection, "Enable Cheating", false,
             "Let the local host or a server admin right-click an item to add a full stack to their inventory, or another prefab to spawn it in front of them.",
             order: 890, synchronizedSetting: false);
-        _codexLookupKey = OrderedConfigEntry(CodexConfigSection, "Open Hovered Prefab", new KeyboardShortcut(KeyCode.F7),
+        _codexLookupKey = OrderedConfigEntry(CodexConfigSection, "Open Hovered Prefab", new KeyboardShortcut(KeyCode.R),
             new ConfigDescription("Open the Codex entry for the prefab under the pointer. While the Codex is open, point at a player inventory or container slot. VNEI takes priority if both lookup shortcuts are pressed.", new AcceptableShortcuts()),
             order: 880, synchronizedSetting: false);
         BindCodexInputConfig();

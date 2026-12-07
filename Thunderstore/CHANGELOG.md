@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.12
+
+- Changed the default **Open Hovered Prefab** shortcut from **F7** to **R**. To use the new default in an existing profile, reset the shortcut under **10 - Codex**.
+
 ## 2.0.11
 
 - Fixed a compatibility warning with **WarfareTweaks 1.0.6 and 1.0.7** that disabled recipe row reuse. The crafting list now reuses its rows when refreshed. Split a throwing axe from its stack to see it in the upgrade list.

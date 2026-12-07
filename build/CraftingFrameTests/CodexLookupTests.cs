@@ -109,7 +109,7 @@ public static class LookupHost
         }
         view.LookupCatalog.Items["Ruby"] = (true, false);
         Lookup(pin, null);
-        if (view.Active) throw new Exception("F7 changed tabs for an item with no visible routes");
+        if (view.Active) throw new Exception("Codex lookup changed tabs for an item with no visible routes");
         view.LookupCatalog.Items["Ruby"] = (true, true);
         Lookup(pin, "Ruby"); // opens Codex
         Lookup(inventory, "SwordIron"); // container while Codex stays open
