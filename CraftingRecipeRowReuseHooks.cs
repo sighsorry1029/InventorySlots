@@ -29,6 +29,11 @@ internal static class CraftingRecipeRowReuseHooks
     private const string PovRefNow = "PassiveTree.Loot.ItemAscension::RefNow";
     private const string DirectRefUpgradeShape = "F57334CC4D4A80B59AB80C7C6F44C8151EDB659F40207B0F239EEF831AA50886";
     private const string CraftFromRow = "CraftFrom.CraftingDisplay+UpgradeListEntry";
+    private const string WarfareRowPrefix = "WarfareTweaks.InventoryGuiListWarfareThrowableStackPatch::Prefix";
+    private const string WarfareListPrefix = "WarfareTweaks.InventoryGuiUpdateRecipeListWarfareThrowableUpgradePatch::Prefix";
+    private const string WarfareStackCheck = "WarfareTweaks.WarfareThrowableCompat::IsLegacyStack";
+    private const string WarfareWeaponCheck = "WarfareTweaks.WarfareThrowableCompat::IsWarfareThrowableWeapon";
+    private const string WarfarePrepareList = "WarfareTweaks.WarfareThrowableCompat::PrepareUpgradeRecipeList";
     [Flags]
     private enum CraftFromHooks { None = 0, Enter = 1, Exit = 2, Row = 4, Complete = Enter | Exit | Row }
     private static int _generation;
@@ -44,7 +49,7 @@ internal static class CraftingRecipeRowReuseHooks
     }
 
     // Values identify related method bodies, never a whole DLL/MVID/version.
-    // PoV 6.0.8 and 6.0.15, VeiledRecipes 1.1.7, Server devcommands 1.116, WarfareTweaks 1.0.5.
+    // PoV 6.0.8 and 6.0.15, VeiledRecipes 1.1.7, Server devcommands 1.116, WarfareTweaks 1.0.5–1.0.7.
     // A changed contract disables reuse only; every original hook still runs.
     private static readonly Dictionary<string, string> Shapes = new()
     {
@@ -73,7 +78,11 @@ internal static class CraftingRecipeRowReuseHooks
         ["VeiledRecipes.InventoryGuiUpdateRecipeListPatch::Postfix"] = "CD004CB1122B11E34158662623F254566F86BC26DCBA425D65ABEFCF3184C3B7",
         ["VeiledRecipes.VeiledRecipeAaaCraftingCompat::MaskRecipeList"] = "F2DA6CC8679A29BDE2F641278CA654F62366E568D8AB2D26409A72104A7FE80F",
         ["ServerDevcommands.LimitRecipesToStationPatch::Prefix"] = "1A90DFFAAD237BA347C22DBC570574519BA5707DAA020780CEF1111613628DBF",
-        ["WarfareTweaks.InventoryGuiUpdateRecipeListWarfareThrowableUpgradePatch::Prefix"] = "E20D4FDF0A86AA71530BE8D0EAD3AA47AA2DE2448F039ECCE378C09FDE216B2C",
+        [WarfareListPrefix] = "E20D4FDF0A86AA71530BE8D0EAD3AA47AA2DE2448F039ECCE378C09FDE216B2C",
+        [WarfarePrepareList] = "B5E1FDA3E05CD71C9E77A40D6BFE92B105EB34BAE6DA41533A90B8F15348B80F",
+        [WarfareRowPrefix] = "08EEC2236DA1694208EC161FD569FD8E52B7C374C6ED8C4E29150AAC06FC1684",
+        [WarfareStackCheck] = "288F63AE9AD10EC5E24B28BD3E61545DAE79CD386940AB12694CFD5007C29B3B",
+        [WarfareWeaponCheck] = "10258BC5C4C1D27056D2064082A5D39CFA4F298E1C6DFAAABC90A5F180788D4A",
         [LookupType + "::Resolve"] = "B6AFFC4A9121D702C9F7D5DAFDB878926089C9537D90AE6E1D3DC34ED2C14F44",
         [LookupType + "::FieldIfPresent"] = "1949444283131D1FBFF0521C54833EBA4FE6AB327117629C71A7A16DD1D8DCEC"
     };
@@ -97,6 +106,9 @@ internal static class CraftingRecipeRowReuseHooks
     private static readonly Dictionary<string, string[]> Dependencies = new()
     {
         [CraftFromRow + "::Prefix"] = new[] { "CraftFrom.RecipePlanner::Preview" },
+        [WarfareListPrefix] = new[] { WarfarePrepareList },
+        [WarfareRowPrefix] = new[] { WarfareStackCheck },
+        [WarfareStackCheck] = new[] { WarfareWeaponCheck },
         ["PassiveTree.Loot.ItemAscension+UpgradeRow::Prefix"] = new[] { "PassiveTree.Loot.ItemAscension::Pairs" },
         ["PassiveTree.Loot.ItemAscension+UpgradeList::Prefix"] = new[] { PovUpgradeRecipe },
         [UpgradeCleanup] = new[] { "PassiveTree.Loot.ItemAscension::Pairs" },
@@ -167,7 +179,9 @@ internal static class CraftingRecipeRowReuseHooks
                 "sighsorry.WarfareTweaks" => "WarfareTweaks.",
                 _ => null
             };
-            bool rowHook = type == "PassiveTree.Loot.ItemAscension+UpgradeRow" || type == "VeiledRecipes.InventoryGuiAddRecipeToListPatch";
+            // WarfareTweaks can skip the original row body before it rents a UI object.
+            bool rowHook = type == "PassiveTree.Loot.ItemAscension+UpgradeRow" ||
+                type == "VeiledRecipes.InventoryGuiAddRecipeToListPatch" || key == WarfareRowPrefix;
             if (scope == null || !type.StartsWith(scope, StringComparison.Ordinal) || row != rowHook ||
                 !method.IsStatic || kind != method.Name || !Shapes.ContainsKey(key) ||
                 !CheckContract(method))
@@ -184,8 +198,12 @@ internal static class CraftingRecipeRowReuseHooks
         {
             string original = InventorySlotsPlugin.RecipeRowHookShape(method);
             contract = new Contract();
-            if (original == expected || (AlternateShapes.TryGetValue(key, out string[] alternatives) &&
-                                         Array.IndexOf(alternatives, original) >= 0))
+            // The body fingerprint does not include the signature or Harmony argument binding.
+            bool validRowBinding = key != WarfareRowPrefix || (method.ReturnType == typeof(bool) &&
+                method.GetParameters() is { Length: 1 } args && args[0].ParameterType == typeof(ItemDrop.ItemData) && args[0].Name == "item");
+            bool knownShape = original == expected || (AlternateShapes.TryGetValue(key, out string[] alternatives) &&
+                Array.IndexOf(alternatives, original) >= 0);
+            if (validRowBinding && knownShape)
             {
                 contract.ReviewedShape = original;
                 // Earlier PoV reads data.Ref directly and never calls RefNow.

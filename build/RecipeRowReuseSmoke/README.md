@@ -13,6 +13,8 @@ BepInEx core directory, `test`, then optional PoV / VeiledRecipes /
 ServerDevcommands / WarfareTweaks DLL paths (all four for the combination check),
 then optionally the current InteropFixes DLL to exercise its actual lookup transpiler.
 `shapes` instead of `test` prints the relevant normalized body fingerprints.
+Use `warfare` followed by a single WarfareTweaks DLL to test its recipe hooks
+with InventorySlots in isolation.
 `build/PathOfValheimanSmoke/Run-MonoSmoke.ps1` documents compilation of that same
 native launcher; no additional launcher implementation is required.
 
@@ -37,6 +39,12 @@ Checks:
   rejected. Helper patch/unpatch invalidates eligibility even when caller patches
   have not changed. Unchanged registrations do not repeat IL inspection.
 - NOP differences do not change the normalized body shape; a changed UI write does.
+- The WarfareTweaks check covers the original list hook in 1.0.5 and both the
+  list and row hooks in 1.0.6 and 1.0.7. It registers the mods in both orders,
+  checks which items pass the real row prefix, and executes the patched native
+  row method for a stacked throwing axe. Skipping that row closes the reuse scope
+  without destroying a row. Changing the stack predicate or wrapping list
+  preparation disables reuse until the additional patch is removed.
 
 Validated inputs (2026-11-11): Valheim 1.0.21 Windows client build 26249040,
 PoV 6.0.8, VeiledRecipes 1.1.7, Server devcommands 1.116, WarfareTweaks 1.0.5.

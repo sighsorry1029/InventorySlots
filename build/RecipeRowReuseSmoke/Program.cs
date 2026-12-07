@@ -27,14 +27,19 @@ internal static class Program
 internal static class ChecksRunner
 {
     private const BindingFlags Static = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
+    private const string WarfareRow = "WarfareTweaks.InventoryGuiListWarfareThrowableStackPatch";
+    private const string WarfareList = "WarfareTweaks.InventoryGuiUpdateRecipeListWarfareThrowableUpgradePatch";
     [DllImport("mono-2.0-bdwgc.dll", CallingConvention = CallingConvention.Cdecl)]
     private static extern void mono_add_internal_call(string name, IntPtr function);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int HashCallback(IntPtr value);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int IntCallback();
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate float TimeCallback();
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void DestroyCallback(IntPtr obj, float delay);
     private static readonly HashCallback Hash = _ => 0;
     private static readonly IntCallback Offset = () => 0;
     private static readonly TimeCallback Time = () => 0f;
+    private static int destroyed;
+    private static readonly DestroyCallback Destroy = (_, _) => destroyed++;
     private static void Observer() { }
     private static bool Skip() => false;
     internal static int Run(string[] args)
@@ -77,7 +82,9 @@ internal static class ChecksRunner
                 ["VeiledRecipes.InventoryGuiUpdateRecipeListPatch"] = new[] { "Postfix" },
                 ["VeiledRecipes.VeiledRecipeAaaCraftingCompat"] = new[] { "MaskRecipeList" },
                 ["ServerDevcommands.LimitRecipesToStationPatch"] = new[] { "Prefix" },
-                ["WarfareTweaks.InventoryGuiUpdateRecipeListWarfareThrowableUpgradePatch"] = new[] { "Prefix" },
+                [WarfareList] = new[] { "Prefix" },
+                [WarfareRow] = new[] { "Prefix" },
+                ["WarfareTweaks.WarfareThrowableCompat"] = new[] { "PrepareUpgradeRecipeList", "IsLegacyStack", "IsWarfareThrowableWeapon" },
                 ["InteropFixes.Modules.PathOfValheimanLookup.OptionalTypeLookup"] = new[] { "Resolve", "FieldIfPresent" }
             };
             foreach (var path in args.Skip(4))
@@ -89,7 +96,7 @@ internal static class ChecksRunner
                     foreach (string name in spec.Value)
                     {
                         var method = type.GetMethod(name, Static);
-                        if (method == null && name == "RefNow") continue;
+                        if (method == null && (name == "RefNow" || (name == "IsLegacyStack" && assembly.GetType(WarfareRow) == null))) continue;
                         if (method == null) throw new Exception(spec.Key + "::" + name);
                         string value = (string)shape.Invoke(null, new object[] { method, PatchProcessor.GetOriginalInstructions(method) })!;
                         Console.WriteLine("[\"" + spec.Key + "::" + name + "\"] = \"" + value + "\", // " + method);
@@ -145,6 +152,7 @@ internal static class ChecksRunner
             "original private recipe list retained; reuse never directly accesses it");
         if (args[3] == "pov-open") CheckPovOpen(plugin, gui, Assembly.LoadFrom(args[4]), args.Length > 5 ? Assembly.LoadFrom(args[5]) : null, Check);
         else if (args[3] == "craftfrom") CheckCraftFrom(mod, gui, Assembly.LoadFrom(args[4]), Check);
+        else if (args[3] == "warfare") CheckWarfare(mod, gui, Assembly.LoadFrom(args[4]), Check);
         else if (args.Length > 4) CheckHooks(mod, gui, args.Skip(4).Select(Assembly.LoadFrom).ToArray(), Check);
         Console.WriteLine(checks + " original-IL / game-Mono patch compilation checks passed. No Unity rendering or game session executed.");
         return 0;
@@ -279,6 +287,81 @@ internal static class ChecksRunner
         finally { extra.UnpatchSelf(); h.UnpatchSelf(); }
     }
 
+    private static void CheckWarfare(Assembly mod, Type gui, Assembly warfare, Action<bool, string> check)
+    {
+        var gate = mod.GetType("InventorySlots.CraftingRecipeRowReuseHooks", true)!.GetMethod("Permit", Static)!;
+        bool Permit() => (bool)gate.Invoke(null, null)!;
+        var own = new Harmony("sighsorry.InventorySlots");
+        var external = new Harmony("sighsorry.WarfareTweaks");
+        var changes = new Harmony("smoke.warfare-contract");
+        var list = warfare.GetType(WarfareList, true)!;
+        var row = warfare.GetType(WarfareRow);
+        var predicate = warfare.GetType("WarfareTweaks.WarfareThrowableCompat", true)!;
+        void InstallOwn()
+        {
+            own.CreateClassProcessor(mod.GetType("InventorySlots.InventoryGuiRecipeRowReuseListPatch", true)!).Patch();
+            own.CreateClassProcessor(mod.GetType("InventorySlots.InventoryGuiRecipeRowReuseAddPatch", true)!).Patch();
+        }
+        try
+        {
+            InstallOwn();
+            external.CreateClassProcessor(list).Patch();
+            check(Permit(), "reviewed WarfareTweaks list hook permits reuse");
+            var prepare = predicate.GetMethod("PrepareUpgradeRecipeList", Static)!;
+            changes.Patch(prepare, prefix: new HarmonyMethod(typeof(ChecksRunner), nameof(Observer)));
+            check(!Permit(), "unreviewed wrapper on WarfareTweaks list preparation disables reuse");
+            changes.UnpatchSelf();
+            check(Permit(), "restoring list preparation permits reuse");
+            if (row == null) return;
+            external.CreateClassProcessor(row).Patch();
+            check(Permit(), "installed WarfareTweaks list and row hooks permit reuse");
+            own.UnpatchSelf();
+            external.UnpatchSelf();
+            external.CreateClassProcessor(row).Patch();
+            external.CreateClassProcessor(list).Patch();
+            InstallOwn();
+            check(Permit(), "WarfareTweaks installed before InventorySlots permits reuse");
+
+            var prefix = row.GetMethod("Prefix", Static)!;
+            bool Allows(object? item) => (bool)prefix.Invoke(null, new[] { item })!;
+            check(Allows(null), "ordinary craft recipe passes the WarfareTweaks row filter");
+            var axe = FormatterServices.GetUninitializedObject(prefix.GetParameters()[0].ParameterType);
+            var stack = axe.GetType().GetField("m_stack")!;
+            var sharedField = axe.GetType().GetField("m_shared")!;
+            var shared = FormatterServices.GetUninitializedObject(sharedField.FieldType);
+            sharedField.SetValue(axe, shared);
+            shared.GetType().GetField("m_name")!.SetValue(shared, "$item_throw_axe_iron");
+            stack.SetValue(axe, 2);
+            check(Allows(axe), "a stack of ordinary items passes the row filter");
+            var attackField = shared.GetType().GetField("m_attack")!;
+            var attack = FormatterServices.GetUninitializedObject(attackField.FieldType);
+            var attackType = attack.GetType().GetField("m_attackType")!;
+            attackType.SetValue(attack, Enum.Parse(attackType.FieldType, "Projectile"));
+            attackField.SetValue(shared, attack);
+            shared.GetType().GetField("m_skillType")!.SetValue(shared, predicate.GetField("ThrowingSkillType", Static)!.GetValue(null));
+            check(!Allows(axe), "a stacked Warfare throwing axe skips its upgrade row");
+            // Mono resolves the finalizer's cleanup call when compiling the replacement.
+            mono_add_internal_call("UnityEngine.Object::Destroy_Injected", Marshal.GetFunctionPointerForDelegate(Destroy));
+            AccessTools.DeclaredMethod(gui, "AddRecipeToList").Invoke(FormatterServices.GetUninitializedObject(gui),
+                new object?[] { null, null, axe, true });
+            var reuse = mod.GetType("InventorySlots.CraftingRecipeRowReuse", true)!;
+            check(reuse.GetField("_add", Static)!.GetValue(null) == null && destroyed == 0,
+                "skipped native row leaves no active reuse scope and destroys no row");
+            stack.SetValue(axe, 1);
+            check(Allows(axe), "a single throwing axe passes the upgrade row filter");
+
+            foreach (string name in new[] { "IsLegacyStack", "IsWarfareThrowableWeapon" })
+            {
+                var helper = predicate.GetMethod(name, Static)!;
+                changes.Patch(helper, transpiler: new HarmonyMethod(typeof(ChecksRunner), nameof(ChangedBody)));
+                check(!Permit(), "changed WarfareTweaks " + name + " disables reuse");
+                changes.UnpatchSelf();
+                check(Permit(), "restoring " + name + " re-enables reuse");
+            }
+        }
+        finally { changes.UnpatchSelf(); external.UnpatchSelf(); own.UnpatchSelf(); }
+    }
+
     private static void CheckHooks(Assembly mod, Type gui, Assembly[] assemblies, Action<bool, string> check)
     {
         Type gate = mod.GetType("InventorySlots.CraftingRecipeRowReuseHooks", true)!;
@@ -288,7 +371,8 @@ internal static class ChecksRunner
             ["treextr.pathofvalheiman"] = new[] { "PassiveTree.Loot.ItemAscension+UpgradeRow", "PassiveTree.Loot.ItemAscension+UpgradeList", "PassiveTree.Loot.ItemAscension+UpgradeListClean", "PassiveTree.CraftSalvage+Gui_List", "PassiveTree.CraftSmith+Gui_List", "PassiveTree.UI.CraftCategories+Gui_List" },
             ["sighsorry.VeiledRecipes"] = new[] { "VeiledRecipes.InventoryGuiAddRecipeToListPatch", "VeiledRecipes.InventoryGuiUpdateRecipeListPatch" },
             ["server_devcommands"] = new[] { "ServerDevcommands.LimitRecipesToStationPatch" },
-            ["sighsorry.WarfareTweaks"] = new[] { "WarfareTweaks.InventoryGuiUpdateRecipeListWarfareThrowableUpgradePatch" }
+            ["sighsorry.WarfareTweaks"] = assemblies.Any(a => a.GetType(WarfareRow) != null)
+                ? new[] { WarfareList, WarfareRow } : new[] { WarfareList }
         };
         var installed = new List<Harmony>();
         var own = new Harmony("sighsorry.InventorySlots");

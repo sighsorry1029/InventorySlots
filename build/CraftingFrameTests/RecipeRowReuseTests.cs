@@ -118,6 +118,19 @@ public static class Checks
         var old = gui.Rows.ToArray(); a.Quality = 3;
         Rebuild(gui, () => { Add(gui, recipes[0], b); Add(gui, recipes[0], a); });
         Expect(gui.Rows[0] == old[1] && gui.Rows[1] == old[0] && gui.Rows[1].Quality == 3, "upgrade identity and changed quality preserved");
+
+        // A filtering prefix can skip the native row body after EnterRow has run.
+        Rebuild(gui, () => {
+            var skipped = CraftingRecipeRowReuse.EnterRow(gui);
+            CraftingRecipeRowReuse.LeaveRow(skipped, null);
+            Add(gui, recipes[0], b);
+        });
+        Expect(old[0].Dead && gui.Rows.Count == 1 && gui.Rows[0] == old[1], "skipped upgrade row released, next upgrade row reused");
+        Rebuild(gui, () => { Add(gui, recipes[0], a); Add(gui, recipes[0], b); });
+        Expect(gui.Rows[0] != old[0] && gui.Rows[1] == old[1], "eligible upgrade returns without a stale row");
+        int previousClicks = clicks;
+        gui.Rows[0].Button.onClick.Invoke();
+        Expect(clicks == previousClicks + 1 && gui.Clicked == gui.Rows[0], "returned upgrade gets one working click listener");
         Rebuild(gui, () => { Add(gui, recipes[0]); Add(gui, recipes[0]); });
         old = gui.Rows.ToArray(); created = Object.Created;
         Rebuild(gui, () => { Add(gui, recipes[0]); Add(gui, recipes[0]); });

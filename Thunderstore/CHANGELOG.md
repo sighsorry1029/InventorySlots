@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.11
+
+- Fixed a compatibility warning with **WarfareTweaks 1.0.6 and 1.0.7** that disabled recipe row reuse. The crafting list now reuses its rows when refreshed. Split a throwing axe from its stack to see it in the upgrade list.
+
 ## 2.0.10
 
 - Codex, Appearance and Stats each have a client setting to show or hide the tab. All three default to **On**. If you previously hid the Codex, turn off **Show Codex Tab** after updating.
