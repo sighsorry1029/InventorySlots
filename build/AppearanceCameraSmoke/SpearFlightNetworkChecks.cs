@@ -7,12 +7,12 @@ using HarmonyLib;
 
 internal static class SpearFlightNetworkChecks
 {
-    private static bool _originals, _enabled;
+    private static bool _originals, _showTab;
     private static ZNetView? _observer;
     private const long LocalSession = 571;
 
     private static bool Originals(ref bool __result) { __result = _originals; return false; }
-    private static bool Enabled(ref bool __result) { __result = _enabled; return false; }
+    private static bool ShowTab(ref bool __result) { __result = _showTab; return false; }
     private static bool Owner(ZNetView __instance, ref bool __result) { __result = !ReferenceEquals(__instance, _observer); return false; }
     private static bool Session(ref long __result) { __result = LocalSession; return false; }
     private static bool SkipRevision() => false;
@@ -86,12 +86,12 @@ internal static class SpearFlightNetworkChecks
             void Patch(System.Reflection.MethodInfo target, string prefix) =>
                 boundary.Patch(target, prefix: new HarmonyMethod(typeof(SpearFlightNetworkChecks), prefix));
             Patch(AccessTools.PropertyGetter(plugin, "ShowOtherPlayersOriginalEquipment"), nameof(Originals));
-            Patch(AccessTools.PropertyGetter(plugin, "NativeTransmogEnabled"), nameof(Enabled));
+            Patch(AccessTools.PropertyGetter(plugin, "ShowAppearanceTab"), nameof(ShowTab));
             Patch(AccessTools.DeclaredMethod(typeof(ZNetView), "IsOwner"), nameof(Owner));
             Patch(AccessTools.DeclaredMethod(typeof(ZDOMan), "GetSessionID"), nameof(Session));
             Patch(AccessTools.DeclaredMethod(typeof(ZDO), "IncreaseDataRevision"), nameof(SkipRevision));
             Patch(AccessTools.DeclaredMethod(typeof(UnityEngine.Object), "CompareBaseObjects"), nameof(Equality));
-            _enabled = true;
+            _showTab = true;
             // Original ZDO storage and production local/observer state. The Unity scene has no ObjectDB.
             launch(local, 0, 0);
             refresh(observed);
@@ -114,10 +114,11 @@ internal static class SpearFlightNetworkChecks
             _originals = false;
             refresh(observed);
             require(drawn(observed) == registered, "Observer did not switch to the registered look in flight.");
-            _enabled = false;
+            launch(local, registered, registered);
+            _showTab = false;
             refresh(local); refresh(observed);
-            require(drawn(local) == 0 && drawn(observed) == 0, "Disabling Appearance left the replacement active.");
-            _enabled = true;
+            require(drawn(local) == registered && drawn(observed) == registered && launchZdo.GetLong(key) == packed,
+                "Hiding the Appearance tab must preserve both players' committed visuals and the owner's published look.");
             forget.Invoke(null, new object[] { local });
             _originals = true;
             refresh(local);
@@ -133,7 +134,7 @@ internal static class SpearFlightNetworkChecks
             forget.Invoke(null, new object[] { local }); forget.Invoke(null, new object[] { observed });
             boundary.UnpatchSelf();
             _observer = null;
-            _originals = _enabled = false;
+            _originals = _showTab = false;
         }
     }
 

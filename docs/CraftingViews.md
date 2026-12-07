@@ -20,7 +20,7 @@ Construction recipes appear under the tool that places the piece. On the Forge p
 
 In a construction route, the placement tool and its required station share one cell. Select the small station icon at the lower right of the tool to open that station. Craft and upgrade routes show the required level as a number at the lower right of the station icon. The hands icon marks recipes crafted without a station. Merchant routes show the price, trader and purchased stack. Select a prefab in the grid to follow it, or hover for its tooltip. Long recipes and drop tables wrap within the grid. The upper-right header lets you copy the name, prefab ID and available source. Back and Forward restore earlier visits. A category tab opens its list, and the Crafting tab returns to crafting. Favorites and the list and detail sort choices are saved per character.
 
-Under **10 - Codex**, **Codex** defaults to **On**, including when VNEI is installed. Set it to **Off** to hide the InventorySlots Codex.
+Under **10 - Codex**, **Show Codex Tab** defaults to **On**, including when VNEI is installed. Set it to **Off** to hide the InventorySlots Codex.
 
 The server setting **Force Show Only Known** defaults to `false`. At this setting the Codex shows unlearned recipes on both the output item's page and its ingredients' pages, even when VeiledRecipes masks them in the Crafting tab. When enabled, the catalog, search, prefab lookup and detail routes use the character's discovery data for items, building pieces, creatures and harvests. World objects without a matching discovery record stay hidden. In single-player, as the host, or as a verified server admin, turn on Valheim's `debugmode` to browse undiscovered entries.
 

@@ -222,7 +222,7 @@ public static class Host
                 "An empty detail link keeps the current route and adds no extra history entry");
         }
     }
-    private static bool NativeTransmogEnabled = true;
+    private static bool ShowAppearanceTab = true;
     private static bool ShowStatsTab = true;
     private static bool PovCanMutate(Player player) => _pov != null;
     private sealed class Pov { public bool Fail; public bool Enabled() => Fail ? throw new InvalidOperationException() : true; }
@@ -565,11 +565,11 @@ public static class Host
                 if (destination == "dispose") ClearPathOfValheimanCharacterUi();
                 else if (destination == "disable")
                 {
-                    if (tab == AppearanceTab) NativeTransmogEnabled = false;
+                    if (tab == AppearanceTab) ShowAppearanceTab = false;
                     else _showCodex.Value = Toggle.Off;
                     UpdatePathOfValheimanCharacterUiCore();
                     _showCodex.Value = Toggle.On;
-                    NativeTransmogEnabled = true;
+                    ShowAppearanceTab = true;
                 }
                 else
                 {
@@ -757,9 +757,16 @@ public static class Host
         SetPathOfValheimanCharacter(standalone, true, StatsTab);
         SetPathOfValheimanCharacter(standalone, true, AppearanceTab);
         Expect(standalone.Gallery.Layouts == 2, "First and repeat appearance entry each lay out the page once");
-        NativeTransmogEnabled = false;
+        standalone.Target = new object();
+        standalone.Gallery.Selection = new object();
+        Preview = true;
+        ShowAppearanceTab = false;
         UpdatePathOfValheimanCharacterUiCore();
-        Expect(standalone.Active && standalone.Tab == StatsTab, "Turning off cosmetics keeps native Stats usable");
+        Expect(!standalone.Active && !standalone.CharacterSelected && !Preview &&
+            standalone.Target == null && standalone.Gallery.Selection == null && standalone.CraftingGroup.interactable,
+            "Hiding an open Appearance tab cancels the preview, releases its target and returns to crafting");
+        SetPathOfValheimanCharacter(standalone, true, StatsTab);
+        Expect(standalone.Active && standalone.Tab == StatsTab, "Hiding Appearance keeps native Stats usable");
         standalone.CraftingGroup.alpha = 0;
         standalone.CraftingGroup.interactable = standalone.CraftingGroup.blocksRaycasts = false;
         ShowStatsTab = false;
@@ -769,24 +776,24 @@ public static class Host
             "Disabling the last character tab restores crafting and removes the top navigation");
         UpdatePathOfValheimanCharacterUiCore();
         Expect(_povCharacterView == null, "Crafting alone does not recreate a redundant navigation bar");
-        NativeTransmogEnabled = true;
+        ShowAppearanceTab = true;
         UpdatePathOfValheimanCharacterUiCore();
         var appearanceOnly = _povCharacterView;
         UpdateCharacterNavigation(appearanceOnly, appearanceOnly.Gui.m_crafting);
         Expect(appearanceOnly.NavigationMask == 5 && appearanceOnly.Navigation.gameObject.activeInHierarchy,
             "Reenabling Appearance immediately restores only Crafting and Appearance");
         ShowStatsTab = true;
-        NativeTransmogEnabled = true; _pov = new(); _povCloseEnchant = () => {}; _povEnchantOpen = () => false;
+        ShowAppearanceTab = true; _pov = new(); _povCloseEnchant = () => {}; _povEnchantOpen = () => false;
         _pov.Fail = true;
         Expect(AvailableCharacterTabs(standalone.Player) == 5 && _povCloseEnchant == null, "PoV adapter failure leaves both native pages available");
         _pov.Fail = false; _povCloseEnchant = () => {}; _povEnchantOpen = () => false;
         var direct = Fresh();
-        ShowStatsTab = false; NativeTransmogEnabled = false;
+        ShowStatsTab = false; ShowAppearanceTab = false;
         UpdatePathOfValheimanCharacterUiCore();
         UpdateCharacterNavigation(direct, direct.Gui.m_crafting);
         Expect(direct.NavigationMask == 17 && !CanUseCharacterTab(direct, PovStatsTab) &&
             direct.Navigation.gameObject.activeInHierarchy, "With PoV Skills available, hiding Stats and Appearance keeps Crafting and Skills");
-        ShowStatsTab = true; NativeTransmogEnabled = true;
+        ShowStatsTab = true; ShowAppearanceTab = true;
         UpdatePathOfValheimanCharacterUiCore();
         direct.Gui.m_crafting.sizeDelta = new Vector2(560f, 480f);
         UpdateCharacterNavigation(direct, direct.Gui.m_crafting);

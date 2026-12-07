@@ -132,7 +132,7 @@ Configuration Manager groups settings by feature, in this order:
 | **8 - Keyboard & Mouse** | Global mouse UI scroll multiplier, followed by keyboard/mouse shortcuts and quick-slot keys 1–9. |
 | **9 - Controller Input** | Gamepad scrolling and controller bindings. |
 | **10 - Codex** | Tab visibility, discovery and blacklist filters, navigation shortcuts, display settings and admin spawning. |
-| **11 - Appearance** | Appearance discovery, compatibility, costs, scrolling, and sort dividers. |
+| **11 - Appearance** | Tab visibility, appearance discovery, compatibility, costs, scrolling, and sort dividers. |
 | **12 - Stats** | Stats tab visibility and scrolling. |
 
 Changing a section does not change its defaults or server-sync policy. Values saved under the former section names are not migrated; reapply customized values in the new sections. The crafting view, grid size, and recipe sort preferences are saved under **4 - Crafting** but remain hidden in Configuration Manager because the crafting panel provides those controls. Shared button and restock settings are explained in the inventory-actions guide.
@@ -217,7 +217,7 @@ Use the **Grid / List** button immediately left of the search field to switch vi
 
 In **4 - Crafting**, set **Crafting Grid Scroll Mode** and **Crafting List Scroll Mode** independently to **Row** or **Page**. Grid defaults to **Row** (one row per wheel step); List defaults to **Page** (14 rows per step). In Grid, a page is the current visible height, from 4 to 8 rows depending on zoom. Scrolling stops at the final row, so the last page can overlap the previous one. Changes apply immediately and are saved locally. Scrollbar dragging and item-detail scrolling remain independent of these wheel settings.
 
-In **10 - Codex**, **Codex** defaults to **On** whether or not VNEI is installed. A translucent orange background (`FF942970` in RGBA) marks the selected prefab in the catalog and wherever it appears in its detail grid.
+In **10 - Codex**, **Show Codex Tab** defaults to **On** whether or not VNEI is installed. A translucent orange background (`FF942970` in RGBA) marks the selected prefab in the catalog and wherever it appears in its detail grid.
 
 The mouse's rear side button (`Mouse3`) goes back in Codex history. The front side button (`Mouse4`) goes forward. You can rebind both under **Go Back Hotkey** and **Go Forward Hotkey**.
 
@@ -298,6 +298,8 @@ BlackForest:
 Existing files are preserved during updates. Merge needed entries into your existing map while retaining custom entries and tier order; do not alphabetize its sections. YAML changes reload and synchronize, refreshing crafting views and taking effect for inventory/chests on their next sort. Invalid YAML keeps the last valid map.
 
 ## Appearance and Stats
+
+Under **11 - Appearance**, **Show Appearance Tab** defaults to **On**. Hiding the tab cancels your previews and keeps your applied looks. The server still sets appearance costs and discovery rules.
 
 The **Appearance** tab hides the equipment and quick slot panels to give you more room to see your character. To keep both panels visible, turn off **Hide Slot Panels in Appearance** under **11 - Appearance** in your client settings.
 

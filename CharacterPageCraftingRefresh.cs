@@ -103,7 +103,7 @@ public sealed partial class InventorySlotsPlugin
     {
         return _povCharacterView is { CharacterSelected: true, Tab: AppearanceTab or EncyclopediaTab } view &&
             view.Gui == gui && gui == InventoryGui.instance && gui != _povCharacterFailedGui &&
-            CanUseCharacterTab(view, view.Tab) && (view.Tab == AppearanceTab ? NativeTransmogEnabled : ShowEncyclopedia) &&
+            CanUseCharacterTab(view, view.Tab) && (view.Tab == AppearanceTab ? ShowAppearanceTab : ShowEncyclopedia) &&
             CanShowPathOfValheimanCharacter(view.Player) && view.Player.GetCurrentCraftingStation() == null &&
             !gui.IsContainerOpen() && PovCharacterCraftTimer(gui) < 0f && PovCharacterDragItem(gui) == null &&
             !IsPathOfValheimanCraftingWindowActive(gui) && IsCraftingCraftTabSelected(gui) &&

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.10
+
+- Codex, Appearance and Stats each have a client setting to show or hide the tab. All three default to **On**. If you previously hid the Codex, turn off **Show Codex Tab** after updating.
+- Transmog is always enabled. Turning off **Show Appearance Tab** cancels previews and keeps applied looks visible. Servers still set appearance costs and discovery requirements.
+- The inventory trash button is now available on every server. Use **7 - Inventory Buttons → Trash Button** to hide it, show it on hover or keep it visible. Deletion confirmation defaults to **On**.
+
 ## 2.0.9
 
 - Reduced startup work when loading the default inventory and ResourceMap settings by reusing the YAML already parsed during validation.

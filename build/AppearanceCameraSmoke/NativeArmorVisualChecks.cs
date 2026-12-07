@@ -55,7 +55,7 @@ internal static class NativeArmorVisualChecks
         string[] equippedFields = { "m_helmetItem", "m_chestItem", "m_legItem", "m_shoulderItem" };
         try
         {
-            boundary.Patch(AccessTools.PropertyGetter(plugin, "NativeTransmogEnabled"),
+            boundary.Patch(AccessTools.PropertyGetter(plugin, "ShowAppearanceTab"),
                 prefix: new HarmonyMethod(typeof(NativeArmorVisualChecks), nameof(Enabled)));
             // Synthetic items have no Unity model. Mesh discovery is exercised with prefab fixtures in TransmogTests.
             foreach (string probe in new[] { "HasVisibleNativeHeldModel", "HasVisibleNativeBackModel" })

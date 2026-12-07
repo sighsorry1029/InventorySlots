@@ -151,7 +151,7 @@ public sealed partial class InventorySlotsPlugin
     internal static string NativeTransmogKey(ItemData item) => GetItemPrefabName(item);
 
     private static bool CanChangeNativeAppearance(Player player) =>
-        NativeTransmogEnabled && IsSyncedStateReady() && player != null && player == Player.m_localPlayer &&
+        IsSyncedStateReady() && player != null && player == Player.m_localPlayer &&
         player.IsOwner() && !player.IsDead() && !FavoriteMemoryAccess.IsLoading(player) && !NativeTransmogInventoryBusy(player);
 
     private static bool TryValidateNativeTransmog(Player player, ItemData target, string key,

@@ -181,7 +181,7 @@ public sealed partial class InventorySlotsPlugin
     }
 
     internal static bool CanCommitNativeAppearance(ItemData target) =>
-        _nativeAppearanceHarmony != null && NativeTransmogEnabled && IsNativeTransmogTarget(target) &&
+        _nativeAppearanceHarmony != null && IsNativeTransmogTarget(target) &&
         (!IsNativeHandTransmogTarget(target) || _nativeHandAppearanceHarmony != null) &&
         (target.m_shared.m_itemType is not (ItemType.Utility or ItemType.Trinket) || _nativeAccessoryAppearanceHarmony != null);
 
@@ -196,7 +196,7 @@ public sealed partial class InventorySlotsPlugin
         try { AppearanceRuntime.Setup(player, visual, false); }
         finally
         {
-            if ((_nativeAppearanceShuttingDown || !NativeTransmogEnabled) && view.GetZDO() is { } zdo &&
+            if (_nativeAppearanceShuttingDown && view.GetZDO() is { } zdo &&
                 zdo.GetInt(AppearanceRuntime.Mask) != 0) zdo.Set(AppearanceRuntime.Mask, 0);
         }
         AppearanceRuntime.Refresh(visual);
@@ -285,7 +285,7 @@ public sealed partial class InventorySlotsPlugin
     // Null leaves the incoming setter alone; an empty prefab name deliberately hides it.
     private static string? ResolveNativeAppearance(Player player, AppearanceChannel channel, ItemData? item, ref int hash, ref int variant)
     {
-        if (!NativeTransmogEnabled || !IsNativeTransmogTarget(item) || !channel.Accepts(item!.m_shared.m_itemType)) return null;
+        if (!IsNativeTransmogTarget(item) || !channel.Accepts(item!.m_shared.m_itemType)) return null;
         string key = GetNativeTransmogLook(player, item);
         // PoV's old per-item look stays in its own save data while native Appearance owns its presentation.
         if (key == NativeLookOriginal && item.m_customData?.ContainsKey("valheiman.equipment.v1.look") != true) return null;
@@ -316,7 +316,7 @@ public sealed partial class InventorySlotsPlugin
 
     private static void ApplyNativeRagdollAppearance(Player __instance, VisEquipment visEq, bool isRagdoll)
     {
-        if (!isRagdoll || _nativeAppearanceShuttingDown || !NativeTransmogEnabled || __instance != Player.m_localPlayer || visEq == null) return;
+        if (!isRagdoll || _nativeAppearanceShuttingDown || __instance != Player.m_localPlayer || visEq == null) return;
         var view = AppearanceRuntime.NetworkView(visEq);
         if (view == null || !view.IsOwner() || view.GetZDO() is not { } zdo) return;
         int mask = 0;
@@ -362,7 +362,6 @@ public sealed partial class InventorySlotsPlugin
 
     private static void DrawNativeAppearance(VisEquipment visual, AppearanceChannel channel, ref int hash, ref int variant, ref int quality)
     {
-        if (!NativeTransmogEnabled) return;
         foreach (var preview in _nativeAppearancePreviews)
         {
             if (channel != preview.Channel || !ReferenceEquals(visual, preview.Visuals) ||
@@ -487,7 +486,7 @@ public sealed partial class InventorySlotsPlugin
     {
         if (_nativeAppearancePreviews.Count == 0) return;
         var first = _nativeAppearancePreviews[0];
-        if (!NativeTransmogEnabled || !OwnsNativePreview(first) || !CanShowPathOfValheimanCharacter(first.Player) ||
+        if (!ShowAppearanceTab || !OwnsNativePreview(first) || !CanShowPathOfValheimanCharacter(first.Player) ||
             !InventoryGui.IsVisible())
         {
             ClearPathOfValheimanLookPreview();

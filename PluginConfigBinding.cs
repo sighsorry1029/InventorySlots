@@ -60,7 +60,6 @@ public sealed partial class InventorySlotsPlugin
         [ConfigChoice("value_left", "Left")] Left
     }
     private static ConfigEntry<SortButtonSide> _sortButtonSide = null!;
-    private static ConfigEntry<Toggle> _enableInventoryTrashPanel = null!;
     private static ConfigEntry<PinnedTooltipSlotMode> _pinnedTooltipSlots = null!;
     private static ConfigEntry<KeyboardShortcut> _pinnedTooltipKey = null!;
     private static ConfigEntry<float> _pinnedTooltipBackgroundAlpha = null!;
@@ -107,7 +106,6 @@ public sealed partial class InventorySlotsPlugin
         _ = ConfigSync.AddLockingConfigEntry(_serverConfigLocked);
 
         _deathKeepRulesEnabled = OrderedConfigEntry("1 - General", "Enable Death Keep Rules", Toggle.On, "On keeps items matching the YAML KeepOnDeath list in the player inventory at death. With Path of Valheiman installed, Require PoV Bound Gear controls whether the mastery is also required. Off skips the YAML list. Path of Valheiman's own death benefits and world death rules still apply.", order: 990);
-        _enableInventoryTrashPanel = OrderedConfigEntry("1 - General", "Enable Inventory Trash Panel", Toggle.On, "Allows players to delete items from their inventory using the Trash button. Each player can configure the deletion confirmation.", order: 980);
 
         _areaQuickStackRange = OrderedConfigEntry("1 - General", "Area Quick Stack Range", 30f, new ConfigDescription("Range in meters from the hovered chest for Area Quick Stack. Set to 0 to use only that chest. Unused player-built chests can grant ownership before the transfer. The opened-container Place stacks button only uses the current container.", new AcceptableValueRange<float>(0f, 50f)), order: 970);
         _areaRestockRange = OrderedConfigEntry("1 - General", "Area Take Stacks Range", 30f, new ConfigDescription("Range in meters from the hovered chest for Area Take Stacks. Set to 0 to use only that chest. Unused player-built chests can grant ownership before the transfer. The opened-container Take stacks button only uses the current container.", new AcceptableValueRange<float>(0f, 50f)), order: 960);
@@ -223,7 +221,6 @@ public sealed partial class InventorySlotsPlugin
         _showCraftingHoverTooltip.SettingChanged += (_, _) => OnCraftingHoverTooltipConfigChanged();
         _craftingHoverTooltipBackgroundAlpha.SettingChanged += (_, _) => RefreshCraftingHoverTooltipBackground();
         _inventoryContainerHoverTooltipBackgroundAlpha.SettingChanged += (_, _) => RefreshInventoryContainerHoverTooltipBackground();
-        _enableInventoryTrashPanel.SettingChanged += (_, _) => OnInventoryTrashPanelConfigChanged();
         _quickSlotHudFollowsPanel.SettingChanged += (_, _) => OnQuickSlotHudFollowsPanelChanged();
 
         BindInventoryStateConfigInvalidation();
@@ -249,11 +246,7 @@ public sealed partial class InventorySlotsPlugin
 
     private static void BindCharacterTabConfigs()
     {
-        var config = _instance.Config;
-        foreach (string retiredKey in new[] { "Codex Known Only", "Item Cheat Mouse Button", "Selected Item Background Color" })
-            config.Remove(config.Bind(CodexConfigSection, retiredKey, string.Empty).Definition);
-
-        _showCodex = OrderedConfigEntry(CodexConfigSection, "Codex", Toggle.On,
+        _showCodex = OrderedConfigEntry(CodexConfigSection, "Show Codex Tab", Toggle.On,
             "Show the Codex tab in the inventory. Applies immediately on this client.",
             order: 910, synchronizedSetting: false);
         _forceCodexKnownOnly = OrderedConfigEntry(CodexConfigSection, "Force Show Only Known", false,

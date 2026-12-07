@@ -63,7 +63,7 @@ public sealed partial class InventorySlotsPlugin
     private static void PublishSpearThrowAppearance(Projectile projectile, ZNetView view, int weaponHash,
         int committedHash, int localDisplayHash)
     {
-        if (!NativeTransmogEnabled || weaponHash == 0 || !view.IsOwner() || view.GetZDO() is not { } zdo) return;
+        if (weaponHash == 0 || !view.IsOwner() || view.GetZDO() is not { } zdo) return;
         if (committedHash == weaponHash) committedHash = 0;
         if (localDisplayHash == weaponHash) localDisplayHash = 0;
         if (committedHash == 0 && localDisplayHash == 0) return;
@@ -82,7 +82,7 @@ public sealed partial class InventorySlotsPlugin
         if (!__instance.m_respawnItemOnHit || ReferenceEquals(___m_nview, null)) return;
         if (!SpearFlights.TryGetValue(___m_nview, out var flight))
         {
-            if (!NativeTransmogEnabled || ___m_nview.GetZDO() is not { } zdo) return;
+            if (___m_nview.GetZDO() is not { } zdo) return;
             // A peer may create the projectile before its appearance arrives. Unmarked
             // projectiles do not allocate state or search for equipment prefabs.
             long packed = zdo.GetLong(SpearFlightLookKey);
@@ -99,7 +99,7 @@ public sealed partial class InventorySlotsPlugin
 
     private static void DrawSpearFlight(Projectile projectile, SpearFlight flight)
     {
-        int look = NativeTransmogEnabled && !(flight.OtherPlayer && ShowOtherPlayersOriginalEquipment) ? flight.Look : 0;
+        int look = !(flight.OtherPlayer && ShowOtherPlayersOriginalEquipment) ? flight.Look : 0;
         ObjectDB? db = look == 0 ? null : ObjectDB.instance;
         if (flight.DrawnLook == look && ReferenceEquals(flight.Database, db) && ReferenceEquals(flight.Rules, _transmogOverrides)) return;
         RestoreSpearFlight(flight);

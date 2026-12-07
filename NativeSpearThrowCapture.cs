@@ -59,7 +59,7 @@ public sealed partial class InventorySlotsPlugin
     private static bool TryGetSpearThrowPreviewHash(Player player, ItemData weapon, out int hash)
     {
         hash = 0;
-        if (!NativeTransmogEnabled || _nativeAppearanceShuttingDown || !ReferenceEquals(player.RightItem, weapon) ||
+        if (_nativeAppearanceShuttingDown || !ReferenceEquals(player.RightItem, weapon) ||
             FindNativeAppearancePreview(weapon) is not { } preview || preview.Channel != HandRuntime.Right ||
             preview.Cell != weapon.m_gridPos || !OwnsNativePreview(preview)) return false;
         if (preview.Key != NativeLookOriginal && preview.Hash != NativeTransmogKey(weapon).GetStableHashCode())
@@ -74,7 +74,7 @@ public sealed partial class InventorySlotsPlugin
         // trigger that consumes the real item happens later, possibly before its burst.
         if (!_spearLaunchHookAvailable || !__result || !__1 || !___m_currentAttackIsSecondary || ___m_currentAttack == null ||
             __instance is not Player player || !ReferenceEquals(player, Player.m_localPlayer) ||
-            _nativeHandAppearanceHarmony == null || !NativeTransmogEnabled) return;
+            _nativeHandAppearanceHarmony == null) return;
         try
         {
             Attack attack = ___m_currentAttack;
@@ -127,7 +127,7 @@ public sealed partial class InventorySlotsPlugin
             !ReferenceEquals(Player.m_localPlayer, look.Owner)) return;
         try
         {
-            if (!NativeTransmogEnabled || IsSecondaryAttacksCopiedThrow(attack) || weapon.m_lastProjectile == null ||
+            if (IsSecondaryAttacksCopiedThrow(attack) || weapon.m_lastProjectile == null ||
                 !weapon.m_lastProjectile.TryGetComponent<Projectile>(out var projectile) || !projectile.m_respawnItemOnHit ||
                 !ReferenceEquals(projectile.m_spawnItem, weapon) || !weapon.m_lastProjectile.TryGetComponent<ZNetView>(out var view) ||
                 !view.IsOwner() || view.GetZDO() is not { } zdo || ZNetScene.instance == null ||

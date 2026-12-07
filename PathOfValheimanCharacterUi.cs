@@ -112,7 +112,7 @@ public sealed partial class InventorySlotsPlugin
     {
         bool stats = ShowStatsTab;
         int tabs = stats ? 1 << StatsTab : 0;
-        if (NativeTransmogEnabled) tabs |= 1 << AppearanceTab;
+        if (ShowAppearanceTab) tabs |= 1 << AppearanceTab;
         if (ShowEncyclopedia) tabs |= 1 << EncyclopediaTab;
         if (_povCloseEnchant == null) return tabs;
         try
@@ -225,7 +225,7 @@ public sealed partial class InventorySlotsPlugin
         if (containerPreview || !InventoryGui.IsVisible())
         {
             bool keepMask = _povCharacterView is { CraftingMask: CraftingMaskState.Retained } parked &&
-                (parked.Tab == AppearanceTab ? NativeTransmogEnabled : ShowEncyclopedia);
+                (parked.Tab == AppearanceTab ? ShowAppearanceTab : ShowEncyclopedia);
             ClosePathOfValheimanCharacterUi(keepCraftingMask: keepMask);
             return;
         }
@@ -242,7 +242,7 @@ public sealed partial class InventorySlotsPlugin
         if (view.AvailableTabs != available)
         {
             view.AvailableTabs = available;
-            if (!CanUseCharacterTab(view, EncyclopediaTab) && view.Tab == EncyclopediaTab)
+            if (view.Tab is EncyclopediaTab or AppearanceTab && !CanUseCharacterTab(view, view.Tab))
                 view.CharacterSelected = false;
             if (!CanUseCharacterTab(view, view.Tab))
             {
@@ -724,7 +724,7 @@ public sealed partial class InventorySlotsPlugin
     }
 
     private static bool ValidatePathOfValheimanLookTarget(PovCharacterView view) =>
-        NativeTransmogEnabled && CanShowPathOfValheimanCharacter(view.Player) &&
+        ShowAppearanceTab && CanShowPathOfValheimanCharacter(view.Player) &&
         view.Target != null && IsEquippedAppearanceTarget(view.Player, view.Target) && view.Target.m_gridPos == view.TargetCell &&
         ReferenceEquals(view.Player.GetInventory().GetItemAt(view.TargetCell.x, view.TargetCell.y), view.Target);
 

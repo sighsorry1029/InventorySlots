@@ -12,7 +12,7 @@ public sealed partial class InventorySlotsPlugin
     private static bool CanPlayAppearanceActions(PovCharacterView view) =>
         view == _povCharacterView && view.Active && !view.Closing && view.Tab == AppearanceTab &&
         view.Gui != null && view.Gui == InventoryGui.instance && CanShowPathOfValheimanCharacter(view.Player) &&
-        NativeTransmogEnabled && AppearanceActionInputAvailable && view != _povAppearanceCameraFailedView && !view.Failed[AppearanceTab] &&
+        ShowAppearanceTab && AppearanceActionInputAvailable && view != _povAppearanceCameraFailedView && !view.Failed[AppearanceTab] &&
         Application.isFocused && !ZInput.IsGamepadActive() &&
         InventoryGui.IsVisible() && !IsInventoryPanelClosing(view.Gui) && !IsAppearanceInputBlocked(view) &&
         PovCharacterCraftTimer(view.Gui) < 0f &&

@@ -111,7 +111,7 @@ public sealed partial class InventorySlotsPlugin
 
     private static void WriteNativeLeftItemLook(VisEquipment __instance, MethodBase __originalMethod, ref int __0, ref int __1, ref int __2)
     {
-        if (__originalMethod.Name == HandRuntime.Left.Store && !_nativeAppearanceShuttingDown && NativeTransmogEnabled &&
+        if (__originalMethod.Name == HandRuntime.Left.Store && !_nativeAppearanceShuttingDown &&
             TryWriteDualLeftLook(__instance, ref __0, ref __1, ref __2)) return;
         WriteNativeAppearance(__instance, HandRuntime.Channels, __originalMethod.Name, ref __0, ref __1, __2);
     }
@@ -148,7 +148,7 @@ public sealed partial class InventorySlotsPlugin
 
     private static void DrawNativeLeftHandLook(VisEquipment __instance, ref int __0, ref int __1, ref int __2)
     {
-        if (!ShouldOverrideAppearanceDraw || !NativeTransmogEnabled) return;
+        if (!ShouldOverrideAppearanceDraw) return;
         foreach (var preview in _nativeAppearancePreviews)
         {
             if (preview.Channel != HandRuntime.Right || !ReferenceEquals(preview.Visuals, __instance) ||

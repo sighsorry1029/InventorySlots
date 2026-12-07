@@ -40,7 +40,7 @@ public sealed partial class InventorySlotsPlugin
         public override string ToDescriptionString() => "# Minimum coin price: 0";
     }
     private const string DefaultTierPrices = "10,20,30,40,50,60,70,80,90";
-    private static ConfigEntry<Toggle> _enableNativeTransmog = null!;
+    private static ConfigEntry<Toggle> _showAppearanceTab = null!;
     private static ConfigEntry<Toggle> _requireAppearanceDiscovery = null!;
     private static ConfigEntry<Toggle> _discoverAppearancesFromOpenContainers = null!;
     private static ConfigEntry<Toggle> _allowCrossFamilyWeaponLooks = null!;
@@ -59,8 +59,9 @@ public sealed partial class InventorySlotsPlugin
     private static CustomSyncedValue<string> _syncedTransmogYaml = null!;
     private static bool _transmogYamlReloadQueued;
     private static int _transmogVisualRefreshPending;
+    private static int _discardAppearancePreviewsPending;
 
-    internal static bool NativeTransmogEnabled => _enableNativeTransmog?.Value == Toggle.On;
+    private static bool ShowAppearanceTab => _showAppearanceTab?.Value == Toggle.On;
     private static NativeTransmogCostMode CurrentTransmogCostMode => _nativeTransmogCostMode.Value;
     private static bool NativeTransmogUsesMaterials => CurrentTransmogCostMode == NativeTransmogCostMode.Materials;
     private static bool HasNativeAppearanceOverrides { get; set; }
@@ -86,9 +87,13 @@ public sealed partial class InventorySlotsPlugin
 
     private static void BindNativeTransmogConfig()
     {
-        _enableNativeTransmog = OrderedConfigEntry(TransmogConfigSection, "Enable Transmog", Toggle.On,
-            "Remember one equipped prefab and its look per character for each appearance family, including bucklers, standard shields and tower shields. Turning this off pauses their visual overrides. Synced with server.", 1000);
-        _enableNativeTransmog.SettingChanged += (_, _) => Interlocked.Exchange(ref _transmogVisualRefreshPending, 1);
+        _showAppearanceTab = OrderedConfigEntry(TransmogConfigSection, "Show Appearance Tab", Toggle.On,
+            "Show the Appearance tab. Hiding it cancels previews and keeps applied looks. Client setting.",
+            order: 1000, synchronizedSetting: false);
+        _showAppearanceTab.SettingChanged += (_, _) =>
+        {
+            if (!ShowAppearanceTab) Interlocked.Exchange(ref _discardAppearancePreviewsPending, 1);
+        };
         _requireAppearanceDiscovery = OrderedConfigEntry(TransmogConfigSection, "Require Appearance Discovery", Toggle.On,
             "Require characters to discover an item before using its appearance. SwordIronFire, TankardOdin, HelmetOdin and CapeOdin are available without discovery by default. The second flag in each Transmog.yml entry overrides the default for that prefab. Synced with server.", 998);
         _requireAppearanceDiscovery.SettingChanged += (_, _) => NativeTransmogRulesChanged();
@@ -162,11 +167,16 @@ public sealed partial class InventorySlotsPlugin
 
     private static void ProcessNativeTransmogConfigChange(Player? player)
     {
+        // A closed inventory can still hold suspended previews. Discard them on the main thread.
+        if (Volatile.Read(ref _discardAppearancePreviewsPending) != 0 &&
+            Interlocked.Exchange(ref _discardAppearancePreviewsPending, 0) != 0)
+            _povCharacterView?.Gallery?.ReleaseTarget();
+
         if (Volatile.Read(ref _transmogVisualRefreshPending) == 0 || player == null || FavoriteMemoryAccess.IsLoading(player) ||
             Interlocked.Exchange(ref _transmogVisualRefreshPending, 0) == 0) return;
         if (_povCharacterView is { Active: true } view && ReferenceEquals(view.Player, player))
             view.RefreshAt = 0f;
-        _nativeAppearancePreviews.RemoveAll(preview => !NativeTransmogEnabled || !IsKnownNativeAppearancePreview(preview));
+        _nativeAppearancePreviews.RemoveAll(preview => !IsKnownNativeAppearancePreview(preview));
         RefreshCommittedNativeAppearance(player);
     }
 

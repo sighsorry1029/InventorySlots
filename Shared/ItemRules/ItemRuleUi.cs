@@ -57,7 +57,11 @@ public sealed partial class InventoryActionsPlugin
         if (trashButton != null) ConfigureInventoryTrashTooltip(trashButton);
     }
     private const string RuleButtonModeDescription = "Client-only display mode. Off hides the button without disabling saved rules. Auto shows its bottom edge and slides out on hover or when selected with the gamepad; holding an item alone does not expand it. An open editor keeps its button expanded. Gamepad use alone keeps Auto buttons collapsed: Down from the last visible player row selects a button, Left/Right switches buttons, and only the selected Auto button expands. Leaving the button row retracts it. On always shows the full button. Changes apply immediately.";
-    private const string TrashButtonModeDescription = "Client-only display mode. Off hides the trash button. Auto shows its bottom edge and slides out on hover or when selected with the gamepad; holding an item alone does not expand it. Gamepad use alone keeps Auto buttons collapsed: Down from the last visible player row selects a button, Left/Right switches buttons, and only the selected Auto button expands. Leaving the button row retracts it. On always shows the full button. The server's Enable Inventory Trash Panel setting must also be On. Changes apply immediately.";
+    private const string TrashButtonModeDescription = "Client-only display mode. Off hides the trash button. Auto shows its bottom edge and slides out on hover or when selected with the gamepad; holding an item alone does not expand it. Gamepad use alone keeps Auto buttons collapsed: Down from the last visible player row selects a button, Left/Right switches buttons, and only the selected Auto button expands. Leaving the button row retracts it. On always shows the full button. " +
+#if !INVENTORY_SLOTS
+        "The server's Enable Inventory Trash Panel setting must also be On. " +
+#endif
+        "Changes apply immediately.";
     private static ItemRuleEditor? _itemRuleEditor;
     private static int _itemRuleInputClosedFrame = -1;
     // Keep existing button visuals under the animated player grid during Hide.
@@ -84,7 +88,10 @@ public sealed partial class InventoryActionsPlugin
         (restock ? _restockButtonMode : _autoPickupButtonMode)?.Value != InventoryButtonMode.Off;
 
     private static bool IsInventoryTrashButtonEnabled() =>
-        _enableInventoryTrashPanel?.Value == Toggle.On && _trashButtonMode?.Value != InventoryButtonMode.Off;
+#if !INVENTORY_SLOTS
+        _enableInventoryTrashPanel?.Value == Toggle.On &&
+#endif
+        _trashButtonMode?.Value != InventoryButtonMode.Off;
 
     private static int GetItemRuleColumnsFromRight(bool restock) =>
         (IsInventoryTrashButtonEnabled() ? 1 : 0) +

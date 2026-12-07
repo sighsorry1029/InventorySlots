@@ -38,7 +38,7 @@ internal static class PoVCharacterChecks
             Type viewType = plugin.GetNestedType("PovCharacterView", BindingFlags.NonPublic)!;
             object view = Activator.CreateInstance(viewType, true)!;
             boundary.Patch(plugin.GetMethod("CanShowPathOfValheimanCharacter", Static), prefix: new HarmonyMethod(typeof(PoVCharacterChecks), nameof(Ready)));
-            boundary.Patch(plugin.GetProperty("NativeTransmogEnabled", Static)!.GetGetMethod(true), prefix: new HarmonyMethod(typeof(PoVCharacterChecks), nameof(Enable)));
+            boundary.Patch(plugin.GetProperty("ShowAppearanceTab", Static)!.GetGetMethod(true), prefix: new HarmonyMethod(typeof(PoVCharacterChecks), nameof(Enable)));
             Player player = (Player)FormatterServices.GetUninitializedObject(typeof(Player));
             player.m_customData = new Dictionary<string, string>();
             Player.m_localPlayer = player;

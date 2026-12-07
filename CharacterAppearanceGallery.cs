@@ -332,7 +332,7 @@ public sealed partial class InventorySlotsPlugin
             InventoryGui.IsVisible() && !IsInventoryPanelClosing(_view.Gui) && PovCharacterDragItem(_view.Gui) == null &&
             PovCharacterDragGo(_view.Gui) == null && !UnifiedPopup.IsVisible() && !IsItemRuleInputBlocked() &&
             !IsActiveUiObject(_view.Gui.m_variantDialog) &&
-            NativeTransmogEnabled && CanShowPathOfValheimanCharacter(_view.Player);
+            ShowAppearanceTab && CanShowPathOfValheimanCharacter(_view.Player);
 
         internal void HandleWheel()
         {

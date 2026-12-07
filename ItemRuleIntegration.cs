@@ -15,6 +15,7 @@ public sealed partial class InventorySlotsPlugin
             RuleButtonModeDescription, order: 870, synchronizedSetting: false);
         _trashButtonMode = OrderedConfigEntry(InventoryButtonsConfigSection, "Trash Button", InventoryButtonMode.On,
             TrashButtonModeDescription, order: 850, synchronizedSetting: false);
+        _trashButtonMode.SettingChanged += (_, _) => OnInventoryTrashPanelConfigChanged();
         _confirmTrashDeletion = OrderedConfigEntry(InventoryButtonsConfigSection, "Confirm Trash Deletion", Toggle.On,
             ConfirmTrashDeletionDescription, order: 845, synchronizedSetting: false);
         _showRuleTooltips = OrderedConfigEntry(InventoryButtonsConfigSection, "Show Rule Tooltips", Toggle.On,

@@ -198,7 +198,6 @@ namespace InventorySlots
         private static bool ContainsExactItemReference(Inventory bag, ItemData item) => bag.Items.Contains(item);
         private static bool NativeTransmogInventoryBusy(Player player) => InventoryBusy;
         private static bool IsSyncedStateReady() => true;
-        private static bool NativeTransmogEnabled => true;
         internal static bool AllowCrossFamilyWeaponLooks { get; set; }
         private static int NativeTransmogPriceForKey(string key) => TestCoinPrice;
         private static string GetItemPrefabName(ItemData item) => item.Id;

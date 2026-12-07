@@ -64,7 +64,7 @@ public sealed partial class InventorySlotsPlugin
         TryGetSpearThrowPreviewHash(player, weapon, out int hash) ? hash : null;
 
     private static bool ShowOriginalCopiedSpear(long throwerId) =>
-        ShowOtherPlayersOriginalEquipment && NativeTransmogEnabled && Player.m_localPlayer is { } player &&
+        ShowOtherPlayersOriginalEquipment && Player.m_localPlayer is { } player &&
         player.GetPlayerID() != throwerId;
 
     private static void ShutdownCopiedSpearAppearance()

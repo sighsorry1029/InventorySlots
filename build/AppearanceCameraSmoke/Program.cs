@@ -236,8 +236,7 @@ internal static class Checks
     {
         Directory.CreateDirectory(isolated);
         string configPath = Path.Combine(isolated, "transmog.cfg");
-        File.WriteAllText(configPath, "[10 - Codex]\nCodex Known Only = On\nItem Cheat Mouse Button = Left\n" +
-            "Selected Item Background Color = 11223344\nOpen Hovered Prefab = F8\n");
+        File.WriteAllText(configPath, "[10 - Codex]\nOpen Hovered Prefab = F8\n");
         var config = new ConfigFile(configPath, false) { SaveOnConfigSet = false };
         var instance = FormatterServices.GetUninitializedObject(plugin);
         AccessTools.Field(plugin, "<Config>k__BackingField").SetValue(instance, config);
@@ -246,12 +245,22 @@ internal static class Checks
         var sections = config.Keys.Select(key => key.Section).Distinct().ToArray();
         if (!sections.SequenceEqual(new[] { "10 - Codex", "11 - Appearance", "12 - Stats" }))
             throw new Exception("Unexpected character tab section order: " + string.Join(", ", sections));
-        var codex = config[new ConfigDefinition("10 - Codex", "Codex")];
-        if (codex.BoxedValue.ToString() != "On" || !Enum.GetNames(codex.SettingType).SequenceEqual(new[] { "Off", "On" }) ||
+        var codex = config[new ConfigDefinition("10 - Codex", "Show Codex Tab")];
+        var appearance = config[new ConfigDefinition("11 - Appearance", "Show Appearance Tab")];
+        var stats = config[new ConfigDefinition("12 - Stats", "Show Stats Tab")];
+        foreach (var tab in new[] { codex, appearance, stats })
+        {
+            if (tab.DefaultValue.ToString() != "On" || IsSynced(tab) ||
+                !Enum.GetNames(tab.SettingType).SequenceEqual(new[] { "Off", "On" }) ||
+                config.Keys.Where(key => key.Section == tab.Definition.Section && key.Key != tab.Definition.Key)
+                    .Any(key => DisplayOrder(config[key]) >= DisplayOrder(tab)))
+                throw new Exception(tab.Definition.Key + " must be a default-on client toggle at the top of its section.");
+        }
+        if (codex.BoxedValue.ToString() != "On" || appearance.BoxedValue.ToString() != "On" ||
             config[new ConfigDefinition("10 - Codex", "Codex Grid Scroll Mode")].BoxedValue.ToString() != "Page" ||
             config[new ConfigDefinition("11 - Appearance", "Appearance Grid Scroll Mode")].BoxedValue.ToString() != "Page" ||
-            config[new ConfigDefinition("12 - Stats", "Show Stats Tab")].BoxedValue.ToString() != "On")
-            throw new Exception("The character tabs must bind their defaults in their own sections.");
+            stats.BoxedValue.ToString() != "On")
+            throw new Exception("Unexpected character tab defaults.");
         var hidePanels = config[new ConfigDefinition("11 - Appearance", "Hide Slot Panels in Appearance")];
         var hidePanelsEnabled = AccessTools.PropertyGetter(plugin, "HideSlotPanelsInAppearance");
         if (hidePanels.DefaultValue.ToString() != "On" || IsSynced(hidePanels) || !(bool)hidePanelsEnabled.Invoke(null, null))
@@ -262,14 +271,9 @@ internal static class Checks
         hidePanels.BoxedValue = hidePanels.DefaultValue;
         config.Save();
         string savedCodex = File.ReadAllText(configPath);
-        foreach (string retired in new[] { "Codex Known Only", "Item Cheat Mouse Button", "Selected Item Background Color" })
-        {
-            if (config.ContainsKey(new ConfigDefinition("10 - Codex", retired)) || savedCodex.Contains(retired + " ="))
-                throw new Exception("Retired Codex setting still present: " + retired);
-        }
         if (config[new ConfigDefinition("10 - Codex", "Open Hovered Prefab")].GetSerializedValue() != "F8" ||
             !savedCodex.Contains("Open Hovered Prefab = F8"))
-            throw new Exception("Removing retired settings changed the saved Codex lookup shortcut.");
+            throw new Exception("The configured Codex lookup shortcut must persist.");
         int DisplayOrder(ConfigEntryBase entry)
         {
             return entry.Description.Tags.Where(t => t.GetType().Name == "ConfigurationManagerAttributes")
@@ -277,17 +281,17 @@ internal static class Checks
         }
         var ordered = config.Keys.Where(key => key.Section == codex.Definition.Section)
             .Select(key => config[key]).OrderByDescending(DisplayOrder).ToArray();
-        string[] expectedOrder = { "Codex", "Force Show Only Known", "Enable Cheating", "Open Hovered Prefab",
+        string[] expectedOrder = { "Show Codex Tab", "Force Show Only Known", "Enable Cheating", "Open Hovered Prefab",
             "Go Back Hotkey", "Go Forward Hotkey", "Codex Grid Scroll Mode", "Show Codex Sort Dividers", "Use Item Blacklist" };
         if (!ordered.Select(entry => entry.Definition.Key).SequenceEqual(expectedOrder) ||
             ordered.Select(DisplayOrder).Distinct().Count() != ordered.Length)
             throw new Exception("Unexpected Codex display order: " + string.Join(", ", ordered.Select(entry => entry.Definition.Key)));
-        foreach (string stored in new[] { "Always", "Auto", "Off", "On" })
+        foreach (string stored in new[] { "Off", "On" })
         {
             codex.BoxedValue = codex.DefaultValue;
-            File.WriteAllText(config.ConfigFilePath, "[10 - Codex]\nCodex = " + stored + "\n");
+            File.WriteAllText(config.ConfigFilePath, "[10 - Codex]\nShow Codex Tab = " + stored + "\n");
             config.Reload();
-            if (codex.BoxedValue.ToString() != (stored == "Off" ? "Off" : "On"))
+            if (codex.BoxedValue.ToString() != stored)
                 throw new Exception("Unexpected Codex toggle after loading " + stored);
         }
         var statsScroll = config[new ConfigDefinition("12 - Stats", "Stats Scroll Mode")];
@@ -453,6 +457,20 @@ internal static class Checks
         refresh.Invoke(null, new object[] { path });
         if (File.ReadAllText(path) != custom) throw new Exception("Editing instructions changed the user's override file.");
         System.Console.WriteLine("PASS: BepInEx binds server settings, recipe blacklist updates, compact donor rules and stock-only instructions.");
+
+        AccessTools.DeclaredMethod(plugin, "BindItemRuleConfigs").Invoke(null, null);
+        var trash = config[new ConfigDefinition("7 - Inventory Buttons", "Trash Button")];
+        var confirm = config[new ConfigDefinition("7 - Inventory Buttons", "Confirm Trash Deletion")];
+        if (IsSynced(trash) || IsSynced(confirm) || trash.BoxedValue.ToString() != "On" || confirm.BoxedValue.ToString() != "On")
+            throw new Exception("Trash and confirmation must default on locally.");
+        var enabled = AccessTools.DeclaredMethod(plugin, "IsInventoryTrashButtonEnabled");
+        foreach (string mode in new[] { "Off", "Auto", "On" })
+        {
+            trash.BoxedValue = Enum.Parse(trash.SettingType, mode);
+            if ((bool)enabled.Invoke(null, null) != (mode != "Off"))
+                throw new Exception("Trash availability did not follow the local button mode " + mode);
+        }
+        System.Console.WriteLine("PASS: local trash modes and confirmation.");
     }
 
     private static void CheckCodexDiscoveryFilter(Type plugin, ConfigEntry<bool> forced, ConfigEntry<bool> cheating)

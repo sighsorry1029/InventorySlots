@@ -112,7 +112,7 @@ Drop an item from a regular player inventory slot on **Trash**. By default, a di
 
 Items held from a chest cannot be trashed directly. Favorite slots, the hotbar, and protected special slots are excluded. InventorySlots additionally blocks quest items.
 
-The server-synced **1 - General → Enable Inventory Trash Panel** setting controls whether trash is allowed. A hidden Trash button does not grant permission to bypass these checks.
+In InventorySlots, each player can hide **Trash** by turning off **Trash Button**. In InventoryActions, the server can also disable deletion for everyone under **1 - General → Enable Inventory Trash Panel**.
 
 ## Button display and editing
 
