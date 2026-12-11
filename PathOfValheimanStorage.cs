@@ -167,6 +167,16 @@ public sealed partial class InventorySlotsPlugin
         return true;
     }
 
+    // __3 is the outer Humanoid.EquipItem run flag passed into PoV's own prefix.
+    // If an earlier mod finished the equip, let PoV take its early return with that result.
+    private static bool SkipUnhostedPathOfValheimanUtilityEquipIfRunning(Humanoid __0, ItemData __1, bool __3, ref bool __result) =>
+        !__3 || SkipUnhostedPathOfValheimanUtilityEquip(__0, __1, ref __result);
+
+    private static void RejectUnsupportedPathOfValheimanUtilityEquipIfRunning(Humanoid __0, ItemData __1, ref bool __2, bool __3, bool __result)
+    {
+        if (__3) RejectUnsupportedPathOfValheimanUtilityEquip(__0, __1, ref __2, __result);
+    }
+
     private static void RejectUnsupportedPathOfValheimanUtilityEquip(Humanoid __0, ItemData __1, ref bool __2, bool __result)
     {
         // PoV's prefix reports success even when its provider Put was rejected.
@@ -486,6 +496,8 @@ public sealed partial class InventorySlotsPlugin
         PovLoadFailed.Remove(player);
         _povTrinketsReadyPlayer = null;
         PovLoading.Add(player);
+        // PoV normally installs its hooks in Awake; allow delayed registration until the first data read.
+        _pov.VerifyUtilityEquipRegistration();
     }
     private static void EndPathOfValheimanLoad(Player player, Exception? error)
     {

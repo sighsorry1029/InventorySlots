@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.Emit;
 using BepInEx.Configuration;
 using HarmonyLib;
 using UnityEngine;
@@ -10,6 +11,36 @@ using ItemData = ItemDrop.ItemData;
 
 internal static partial class Program
 {
+    private static void CheckUtilityEquipContract(Assembly pov, Type bridgeType, object bridge)
+    {
+        Type equip = pov.GetType("PassiveTree.Gear.UtilitySlots+Equip", true)!;
+        MethodInfo prefix = equip.GetMethod("Prefix", Statics)!;
+        MethodInfo registration = bridgeType.GetMethod("VerifyUtilityEquipRegistration", Instances)!;
+        bool Rejected(Action check)
+        {
+            try { check(); return false; }
+            catch (TargetInvocationException error) when (error.InnerException is NotSupportedException) { return true; }
+        }
+        Check(Rejected(() => registration.Invoke(bridge, new object[] { false })),
+            "character loading rejects an absent PoV equipment hook");
+        new Harmony("treextr.pathofvalheiman").CreateClassProcessor(equip).Patch();
+        registration.Invoke(bridge, new object[] { false });
+        Check(true, "late PoV equipment hook is accepted on its actual Humanoid.EquipItem target");
+        MethodInfo verifyBody = bridgeType.GetMethod("VerifyUtilityEquipBody", Statics)!;
+        MethodInfo put = equip.DeclaringType!.GetMethod("Put", Statics)!;
+        MethodInfo tick = equip.DeclaringType.GetMethod("Tick", Statics)!;
+        bool guarded = prefix.GetParameters().Length == 4;
+        var code = PatchProcessor.GetOriginalInstructions(prefix).ToList();
+        void VerifyBody() => verifyBody.Invoke(null, new object[] { code, guarded, put, tick });
+        VerifyBody();
+        code[code.Count - 5].opcode = OpCodes.Ldarg_1; // write to the item instead of the outer result
+        Check(Rejected(VerifyBody), "changed PoV equip result write is rejected");
+        if (!guarded) return;
+        code = PatchProcessor.GetOriginalInstructions(prefix).ToList();
+        code[2].opcode = OpCodes.Ldc_I4_1;
+        Check(Rejected(VerifyBody), "changed early return for an already handled equip is rejected");
+    }
+
     private static void CheckPanelLayout(Assembly mod, Assembly pov, Type plugin, Player player, Inventory bag, ConfigFile config)
     {
         object? Call(string name, params object?[] args) => plugin.GetMethod(name, Statics)!.Invoke(null, args);
@@ -74,14 +105,28 @@ internal static partial class Program
                 m_shared = new ItemData.SharedData { m_name = "smoke-belt", m_itemType = (ItemData.ItemType)18 } };
             items.Add(extraUtility); items.Add(beltItem); beltField.SetValue(player, beltItem);
             MethodInfo nativeEquip = pov.GetType("PassiveTree.Gear.UtilitySlots+Equip", true)!.GetMethod("Prefix", Statics)!;
-            object[] equipArgs = { player, extraUtility, false };
+            bool hasRunFlag = nativeEquip.GetParameters().Length == 4;
+            object[] EquipArgs(ItemData item) =>
+                hasRunFlag ? new object[] { player, item, false, true } : new object[] { player, item, false };
+            void CheckPreviouslyHandled(ItemData item)
+            {
+                if (!hasRunFlag) return;
+                foreach (bool priorResult in new[] { false, true })
+                {
+                    object[] skipped = { player, item, priorResult, false };
+                    Check(!(bool)nativeEquip.Invoke(null, skipped)! && (bool)skipped[2] == priorResult,
+                        "PoV and InventorySlots leave a previously handled equip result intact: " + priorResult);
+                }
+            }
+            CheckPreviouslyHandled(extraUtility);
+            object[] equipArgs = EquipArgs(extraUtility);
             Check(!(bool)nativeEquip.Invoke(null, equipArgs)! && !(bool)equipArgs[2],
                 "native utility equip rejects the removed cell without falling through to vanilla equipment");
             Check(!(bool)pov.GetType("Valheiman.Api.Equipment", true)!.GetMethod("Put")!.Invoke(null, new object[] { player, "utility", extraUtility })! &&
                 extraUtility.m_gridPos == new Vector2i(0, 0) && extraUtility.m_stack == 2 && !extraUtility.m_equipped &&
                 items.Count == 2 && ReferenceEquals(items[0], extraUtility) && ReferenceEquals(beltField.GetValue(player), beltItem) && beltItem.m_equipped,
                 "native/API Utility rejection preserves item identity, stack, coordinates and the worn belt");
-            equipArgs = new object[] { player, beltItem, false };
+            equipArgs = EquipArgs(beltItem);
             Check((bool)nativeEquip.Invoke(null, equipArgs)!, "belt still follows its original equipment path");
             Type? magic = pov.GetType("PassiveTree.Gear.MagicSlots");
             if (magic != null)
@@ -95,7 +140,8 @@ internal static partial class Program
                     {
                         Check(!(bool)isOpen.Invoke(null, new[] { (object)player, Enum.Parse(nativeSlot, role.Item1) })!,
                             "native " + role.Item1 + " stays closed even with its source mod present");
-                        equipArgs = new object[] { player, extraUtility, false };
+                        CheckPreviouslyHandled(extraUtility);
+                        equipArgs = EquipArgs(extraUtility);
                         Check((bool)nativeEquip.Invoke(null, equipArgs)! && !(bool)equipArgs[2],
                             role.Item1 + " continues the original item/mod equip path without reporting success");
                         Check(!(bool)equipment.GetMethod("Put")!.Invoke(null, new object[] { player, role.Item2, extraUtility })! &&

@@ -131,6 +131,17 @@ public static class Checks
         int previousClicks = clicks;
         gui.Rows[0].Button.onClick.Invoke();
         Expect(clicks == previousClicks + 1 && gui.Clicked == gui.Rows[0], "returned upgrade gets one working click listener");
+
+        // PoV removes the pair immediately, but Unity destroys its row at the end of the frame.
+        var removed = gui.Rows[0];
+        var surviving = gui.Rows[1];
+        gui.Rows.RemoveAt(0);
+        Rebuild(gui, () => { Add(gui, recipes[0], b); Add(gui, recipes[0], a); });
+        Expect(gui.Rows[0] == surviving && gui.Rows[1] != removed, "a removed upgrade cannot be rented before deferred destruction");
+        previousClicks = clicks;
+        gui.Rows[1].Button.onClick.Invoke();
+        Expect(clicks == previousClicks + 1 && gui.Clicked == gui.Rows[1], "replacement upgrade selects its new row exactly once");
+
         Rebuild(gui, () => { Add(gui, recipes[0]); Add(gui, recipes[0]); });
         old = gui.Rows.ToArray(); created = Object.Created;
         Rebuild(gui, () => { Add(gui, recipes[0]); Add(gui, recipes[0]); });

@@ -38,6 +38,9 @@ internal sealed class PathOfValheimanStorageBridge
     internal readonly HashSet<int> UnsupportedOrdinals = new();
     internal readonly List<string> UnhostedUtilityCells = new();
     internal readonly List<string> UnhostedNativeCells = new();
+    private MethodInfo _utilityEquipPrefix = null!;
+    private static readonly MethodInfo EquipItem = AccessTools.DeclaredMethod(typeof(Humanoid), nameof(Humanoid.EquipItem),
+        new[] { typeof(ItemData), typeof(bool) });
     private static readonly Dictionary<string, (int Ordinal, string Kind, bool Worn, bool Storage)> SupportedCells = CreateSupportedCells();
     internal bool HasExtraTrinkets { get; private set; }
     internal bool HasRings { get; private set; }
@@ -96,10 +99,7 @@ internal sealed class PathOfValheimanStorageBridge
                 throw new NotSupportedException("PoV storage slot ordinals changed");
         harmony.Patch(Require("PassiveTree.Gear.State", "Enabled", typeof(bool), typeof(Player), slotType),
             prefix: new HarmonyMethod(typeof(InventorySlotsPlugin), "AllowPathOfValheimanCell"));
-        harmony.Patch(Require("PassiveTree.Gear.UtilitySlots+Equip", "Prefix", typeof(bool), typeof(Humanoid),
-                typeof(ItemData), typeof(bool).MakeByRefType()),
-            prefix: new HarmonyMethod(typeof(InventorySlotsPlugin), "SkipUnhostedPathOfValheimanUtilityEquip"),
-            postfix: new HarmonyMethod(typeof(InventorySlotsPlugin), "RejectUnsupportedPathOfValheimanUtilityEquip"));
+        InstallUtilityEquipFix(harmony);
         var equipmentCells = (IEnumerable)assembly.GetType("Valheiman.Api.Equipment")!.GetProperty("Cells")!.GetValue(null);
         StorageCells = Bind<Func<IReadOnlyList<string>>>("Valheiman.Api.Storage", "get_Cells")();
 
@@ -217,6 +217,59 @@ internal sealed class PathOfValheimanStorageBridge
     }
 
     internal static bool SupportsCell(string id) => SupportedCells.ContainsKey(id);
+
+    private void InstallUtilityEquipFix(Harmony harmony)
+    {
+        const string typeName = "PassiveTree.Gear.UtilitySlots+Equip";
+        Type patchType = Assembly.GetType(typeName, true)!;
+        Type equipResult = typeof(bool).MakeByRefType();
+        MethodInfo? guarded = AccessTools.DeclaredMethod(patchType, "Prefix",
+            new[] { typeof(Humanoid), typeof(ItemData), equipResult, typeof(bool) });
+        _utilityEquipPrefix = guarded ?? Require(typeName, "Prefix", typeof(bool), typeof(Humanoid), typeof(ItemData), equipResult);
+        string[] injections = guarded == null ? new[] { "__instance", "item", "__result" } :
+            new[] { "__instance", "item", "__result", "__runOriginal" };
+        if (!_utilityEquipPrefix.IsStatic || _utilityEquipPrefix.ReturnType != typeof(bool) ||
+            !_utilityEquipPrefix.GetParameters().Select(p => p.Name).SequenceEqual(injections) ||
+            !patchType.GetCustomAttributes<HarmonyPatch>().Any(a =>
+                a.info.declaringType == typeof(Humanoid) && a.info.methodName == nameof(Humanoid.EquipItem)))
+            throw new NotSupportedException("PoV utility equip target or Harmony injections changed");
+        Type slot = Assembly.GetType("PassiveTree.Gear.Slot", true)!;
+        MethodInfo put = Require("PassiveTree.Gear.UtilitySlots", "Put", typeof(void), typeof(Player), slot, typeof(ItemData));
+        MethodInfo tick = Require("PassiveTree.Gear.UtilitySlots", "Tick", typeof(void), typeof(Player));
+        VerifyUtilityEquipBody(PatchProcessor.GetOriginalInstructions(_utilityEquipPrefix).ToList(), guarded != null, put, tick);
+        VerifyUtilityEquipRegistration(allowPending: true);
+        harmony.Patch(_utilityEquipPrefix,
+            prefix: new HarmonyMethod(typeof(InventorySlotsPlugin), guarded == null
+                ? "SkipUnhostedPathOfValheimanUtilityEquip" : "SkipUnhostedPathOfValheimanUtilityEquipIfRunning"),
+            postfix: new HarmonyMethod(typeof(InventorySlotsPlugin), guarded == null
+                ? "RejectUnsupportedPathOfValheimanUtilityEquip" : "RejectUnsupportedPathOfValheimanUtilityEquipIfRunning"));
+    }
+
+    internal void VerifyUtilityEquipRegistration(bool allowPending = false)
+    {
+        int count = Harmony.GetPatchInfo(EquipItem)?.Prefixes.Count(p =>
+            p.owner == "treextr.pathofvalheiman" && p.PatchMethod == _utilityEquipPrefix) ?? 0;
+        if (count != 1 && !(allowPending && count == 0))
+            throw new NotSupportedException("Expected one PoV utility prefix on Humanoid.EquipItem, found " + count);
+    }
+
+    private static void VerifyUtilityEquipBody(List<CodeInstruction> code, bool guarded, MethodInfo put, MethodInfo tick)
+    {
+        // An earlier owner's result must reach the caller before PoV reads the item or writes through __result.
+        if (guarded && (code.Count < 5 || !code[0].IsLdarg(3) ||
+            (code[1].opcode != OpCodes.Brtrue && code[1].opcode != OpCodes.Brtrue_S) ||
+            code[1].operand is not Label next || !code[4].labels.Contains(next) ||
+            !code[2].LoadsConstant(0) || code[3].opcode != OpCodes.Ret))
+            throw new NotSupportedException("PoV utility equip no longer preserves earlier equip results");
+
+        // Our postfix corrects exactly the native path that attempts Put(item), ticks, and reports success.
+        int end = code.Count - 1;
+        if (end < 8 || !code[end - 8].IsLdarg(1) || !code[end - 7].Calls(put) ||
+            !code[end - 6].IsLdloc() || !code[end - 5].Calls(tick) || !code[end - 4].IsLdarg(2) ||
+            !code[end - 3].LoadsConstant(1) || code[end - 2].opcode != OpCodes.Stind_I1 ||
+            !code[end - 1].LoadsConstant(0) || code[end].opcode != OpCodes.Ret)
+            throw new NotSupportedException("PoV utility equip placement or result handling changed");
+    }
 
     private static Dictionary<string, (int Ordinal, string Kind, bool Worn, bool Storage)> CreateSupportedCells()
     {

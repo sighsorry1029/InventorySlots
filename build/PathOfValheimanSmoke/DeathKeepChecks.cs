@@ -35,6 +35,17 @@ internal static partial class Program
         yield return new CodeInstruction(OpCodes.Ret);
     }
 
+    private static void SetFixtureProgressStats(object progress, object values)
+    {
+        // The fixture has no player. 7.5.3's Stats getter returns its live set in that case.
+        Type type = progress.GetType();
+        FieldInfo field = type.GetField("Stats", Instances) ?? type.GetField("live", Instances)
+            ?? throw new MissingFieldException(type.FullName, "Stats/live");
+        field.SetValue(progress, values);
+        if (type.GetProperty("Stats", Instances) is PropertyInfo getter && !ReferenceEquals(getter.GetValue(progress), values))
+            throw new InvalidOperationException("The injected StatSet is not the active progress fixture.");
+    }
+
     private static void CheckDeathKeep(Assembly pov, Type plugin, Player player, Inventory bag,
         ConfigEntry<bool> enabled, ConfigFile config)
     {
@@ -63,7 +74,7 @@ internal static partial class Program
             deathProgress = FormatterServices.GetUninitializedObject(progress);
             object values = Activator.CreateInstance(stats)!;
             if (unlocked) stats.GetMethod("Add", new[] { stat, typeof(float) })!.Invoke(values, new[] { boundGear, (object)1f });
-            progress.GetField("Stats", Instances)!.SetValue(deathProgress, values);
+            SetFixtureProgressStats(deathProgress, values);
         }
         bool Allowed(Player p) => (bool)Call("CanUsePathOfValheimanDeathKeep", p)!;
         IList Prepare()

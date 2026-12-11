@@ -6,14 +6,14 @@ namespace InventorySlots;
 
 public sealed partial class InventorySlotsPlugin
 {
-    private static bool TryRequestCodexCheat(Player player, EncyclopediaItem item)
+    private static bool TryRequestCodexCheat(Player player, EncyclopediaItem item, int quality)
     {
         if (!CanCheatCodexPrefab(player, item)) return false;
-        AppearanceCommandAccess.RequestAction(player, allowed => CompleteCodexCheat(player, item, allowed));
+        AppearanceCommandAccess.RequestAction(player, allowed => CompleteCodexCheat(player, item, quality, allowed));
         return true;
     }
 
-    private static void CompleteCodexCheat(Player player, EncyclopediaItem item, bool allowed)
+    private static void CompleteCodexCheat(Player player, EncyclopediaItem item, int quality, bool allowed)
     {
         if (!CanCheatCodexPrefab(player, item)) return;
         if (!allowed)
@@ -27,6 +27,7 @@ public sealed partial class InventorySlotsPlugin
             if (data?.m_shared == null || data.m_shared.m_maxStackSize < 1) return;
             data.m_dropPrefab = item.Prefab;
             data.m_stack = data.m_shared.m_maxStackSize;
+            data.m_quality = Math.Max(1, Math.Min(quality, data.m_shared.m_maxQuality));
             data.m_worldLevel = (byte)Game.m_worldLevel;
             data.m_durability = data.GetMaxDurability();
             data.m_cheated = !PlayerProfile.s_bypassCheatChecks;

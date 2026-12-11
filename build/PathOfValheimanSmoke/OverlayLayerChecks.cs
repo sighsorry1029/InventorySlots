@@ -25,7 +25,9 @@ internal static class OverlayLayerChecks
         string Shape(IEnumerable<CodeInstruction> code) => (string)shape.Invoke(null, new object[] { target, code })!;
         string actual = Shape(original);
         System.Console.WriteLine("PoV overlay Refresh shape=" + actual);
-        check(actual == expected, "reviewed original PoV Refresh behavior shape");
+        string native = (string)plugin.GetField("PovNativeOverlayGuardShape", Static)!.GetRawConstantValue()!;
+        bool builtIn = actual == native;
+        check(builtIn || actual == expected, "reviewed original PoV Refresh behavior shape");
         check(target.IsAssembly && target.IsStatic && target.ReturnType == typeof(void), "overlay uses original internal static method");
         check(AccessTools.DeclaredField(typeof(InventoryGui), "m_dragGo").IsPrivate, "drag field remains private in original game; injected code reuses native locals");
         var nop = original.Select(i => new CodeInstruction(i)).ToList(); nop.Insert(0, new CodeInstruction(OpCodes.Nop));
@@ -36,20 +38,30 @@ internal static class OverlayLayerChecks
         var generator = new DynamicMethod("overlayFixture", typeof(void), new[] { typeof(InventoryGui) }).GetILGenerator();
         var rejected = ((IEnumerable<CodeInstruction>)transform.Invoke(null, new object[] { changed, generator, target })!).ToList();
         check(rejected.SequenceEqual(changed), "foreign changed transpiler input is left untouched");
-        var patched = ((IEnumerable<CodeInstruction>)transform.Invoke(null, new object[] { original, generator, target })!).ToList();
-        int at = original.FindIndex(i => i.opcode == OpCodes.Stloc_1) + 1;
-        check(patched.Count == original.Count + 5 && patched.Take(at).SequenceEqual(original.Take(at)) &&
-            patched.Skip(at + 5).SequenceEqual(original.Skip(at)), "all native instructions are retained around the five-instruction idle guard");
-        check(patched[at].opcode == OpCodes.Ldloc_0 && patched[at + 1].opcode == OpCodes.Ldloc_1 &&
-            patched[at + 3].opcode == OpCodes.Brtrue && patched[at + 4].opcode == OpCodes.Ret &&
-            original[at].labels.Contains((Label)patched[at + 3].operand), "active overlay branches into the entire unchanged native scan");
+        if (!builtIn)
+        {
+            var patched = ((IEnumerable<CodeInstruction>)transform.Invoke(null, new object[] { original, generator, target })!).ToList();
+            int at = original.FindIndex(i => i.opcode == OpCodes.Stloc_1) + 1;
+            check(patched.Count == original.Count + 5 && patched.Take(at).SequenceEqual(original.Take(at)) &&
+                patched.Skip(at + 5).SequenceEqual(original.Skip(at)), "all native instructions are retained around the five-instruction idle guard");
+            check(patched[at].opcode == OpCodes.Ldloc_0 && patched[at + 1].opcode == OpCodes.Ldloc_1 &&
+                patched[at + 3].opcode == OpCodes.Brtrue && patched[at + 4].opcode == OpCodes.Ret &&
+                original[at].labels.Contains((Label)patched[at + 3].operand), "active overlay branches into the entire unchanged native scan");
+        }
 
         var own = new Harmony("smoke.pov.overlay-idle");
         var observer = new Harmony("smoke.pov.overlay-observer");
         var engine = new Harmony("smoke.pov.overlay-engine");
+        var povField = plugin.GetField("_pov", Static)!;
+        var originalBridge = povField.GetValue(null);
+        var bridge = FormatterServices.GetUninitializedObject(povField.FieldType);
+        AccessTools.DeclaredField(povField.FieldType, "Assembly").SetValue(bridge, pov);
         try
         {
-            own.Patch(target, transpiler: new HarmonyMethod(transform) { priority = Priority.Last });
+            povField.SetValue(null, bridge);
+            plugin.GetMethod("InstallPathOfValheimanOverlayLayers", Static)!.Invoke(null, new object[] { own });
+            int installed = Harmony.GetPatchInfo(target)?.Transpilers.Count(p => p.owner == own.Id) ?? 0;
+            check(installed == (builtIn ? 0 : 1), "native idle guard needs no transpiler, older body receives exactly one");
             // This observer remains registered through Harmony's subsequent body
             // rebuild; an in-body return must not suppress its prefix/finalizer.
             observer.Patch(target, prefix: new HarmonyMethod(typeof(OverlayLayerChecks), nameof(Before)),
@@ -64,6 +76,6 @@ internal static class OverlayLayerChecks
             check(Harmony.GetPatchInfo(target)!.Prefixes.Any(p => p.owner == observer.Id) &&
                 !Harmony.GetPatchInfo(target)!.Transpilers.Any(p => p.owner == own.Id), "removing optimization retains foreign observers");
         }
-        finally { own.UnpatchSelf(); observer.UnpatchSelf(); engine.UnpatchSelf(); }
+        finally { povField.SetValue(null, originalBridge); own.UnpatchSelf(); observer.UnpatchSelf(); engine.UnpatchSelf(); }
     }
 }

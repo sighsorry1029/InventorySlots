@@ -51,13 +51,13 @@ public class ItemDrop
         public GameObject? m_dropPrefab;
         public Shared m_shared = new();
         public byte m_worldLevel;
-        public int m_stack = 1;
+        public int m_stack = 1, m_quality = 1;
         public float m_durability;
         public bool m_cheated;
-        public float GetMaxDurability() => 30;
+        public float GetMaxDurability() => 30 * m_quality;
         public Data Clone() => (Data)MemberwiseClone();
     }
-    public class Shared { public int m_maxStackSize = 50; }
+    public class Shared { public int m_maxStackSize = 50, m_maxQuality = 1; }
 }
 public class Inventory
 {
@@ -116,11 +116,11 @@ namespace InventorySlots
             var original = new ItemDrop();
             item.Prefab.Components[typeof(ItemDrop)] = original;
             var inventory = player.GetInventory();
-            Check(TryRequestCodexCheat(player, item) && inventory.Added.Count == 1 && inventory.Added[0] is
-                { m_stack: 50, m_durability: 30, m_worldLevel: 2, m_cheated: true } && original.m_itemData.m_stack == 1,
+            Check(TryRequestCodexCheat(player, item, 1) && inventory.Added.Count == 1 && inventory.Added[0] is
+                { m_stack: 50, m_quality: 1, m_durability: 30, m_worldLevel: 2, m_cheated: true } && original.m_itemData.m_stack == 1,
                 "A host receives one complete vanilla-marked stack and the prefab template is untouched");
             inventory.Capacity = 49;
-            TryRequestCodexCheat(player, item);
+            TryRequestCodexCheat(player, item, 1);
             Check(inventory.Added.Count == 1 && player.LastMessage.EndsWith("no_space") && UnityEngine.Object.Spawned == null,
                 "An insufficient inventory receives neither a partial stack nor a world drop");
 
@@ -128,29 +128,47 @@ namespace InventorySlots
             world.Prefab.Components[typeof(ZNetView)] = new ZNetView();
             player.transform.position = new(10, 5, 10);
             player.transform.forward = new(0, 0, 1);
-            TryRequestCodexCheat(player, world);
+            TryRequestCodexCheat(player, world, 1);
             Check(UnityEngine.Object.Spawned?.GetComponent<ZNetView>()?.GetZDO().Cheated == true &&
                 UnityEngine.Object.Position == new Vector3(10, 6, 12), "One world prefab uses vanilla spawn placement and cheat marking");
             var peer = new ZNetPeer { m_server = true };
             var network = ZNet.instance = new() { Peer = peer, Connected = true };
             AppearanceCommandAccess.Register(network, peer);
             UnityEngine.Object.Spawned = null;
-            TryRequestCodexCheat(player, world);
+            TryRequestCodexCheat(player, world, 1);
             catalog.PendingEdit = () => catalog.Items.Remove(world.Id);
             AppearanceCommandAccess.HandleActionPrint(network, peer.m_rpc, "Unbanning user " + network.UnbanRequests[0]);
             Check(UnityEngine.Object.Spawned == null, "The current blacklist is applied again after authorization");
             catalog.Items[world.Id] = world;
-            TryRequestCodexCheat(player, world);
+            TryRequestCodexCheat(player, world, 1);
             _povCharacterView.Closing = true;
             AppearanceCommandAccess.HandleActionPrint(network, peer.m_rpc, "Unbanning user " + network.UnbanRequests[1]);
             Check(UnityEngine.Object.Spawned == null, "Closing the Codex cancels an in-flight spawn");
             _povCharacterView.Closing = false;
+            var sword = catalog.Items["SwordBronze"] = new("SwordBronze", new(), EncyclopediaKind.Item);
+            var bronze = new ItemDrop();
+            bronze.m_itemData.m_shared.m_maxStackSize = 1;
+            bronze.m_itemData.m_shared.m_maxQuality = 4;
+            sword.Prefab.Components[typeof(ItemDrop)] = bronze;
+            int requested = 4;
+            Check(TryRequestCodexCheat(player, sword, requested) && inventory.Added.Count == 1, "Quality-four sword awaits admin permission");
+            requested = 2;
+            Check(TryRequestCodexCheat(player, sword, requested) && inventory.Added.Count == 1, "Another requested quality also awaits permission");
+            AppearanceCommandAccess.HandleActionPrint(network, peer.m_rpc, "Unbanning user " + network.UnbanRequests[3]);
+            AppearanceCommandAccess.HandleActionPrint(network, peer.m_rpc, "Unbanning user " + network.UnbanRequests[2]);
+            Check(inventory.Added.Count == 3 && inventory.Added[1] is { m_quality: 2, m_durability: 60 } &&
+                inventory.Added[2] is { m_quality: 4, m_durability: 120, m_stack: 1, m_cheated: true } &&
+                bronze.m_itemData.m_quality == 1, "Each admin reply grants its own selected quality and full durability");
+            ZNet.instance = new() { Server = true, Connected = true };
+            TryRequestCodexCheat(player, sword, 5);
+            TryRequestCodexCheat(player, sword, 0);
+            Check(inventory.Added[3].m_quality == 4 && inventory.Added[4].m_quality == 1, "Granted qualities stay within prefab limits");
             CodexCheatingEnabled = false;
-            Check(!TryRequestCodexCheat(player, item), "A disabled click is not consumed");
+            Check(!TryRequestCodexCheat(player, item, 1), "A disabled click is not consumed");
             CodexCheatingEnabled = true;
             EncyclopediaKnownOnly = true;
-            Check(!TryRequestCodexCheat(player, item), "Hidden entries cannot be granted");
-            Console.WriteLine("PASS: Codex grant, capacity, spawn, live blacklist and closed-page checks");
+            Check(!TryRequestCodexCheat(player, item, 1), "Hidden entries cannot be granted");
+            Console.WriteLine("PASS: Codex grant quality and durability, capacity, spawn, live blacklist and closed-page checks");
         }
     }
 }

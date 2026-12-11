@@ -2,39 +2,21 @@
 
 InventorySlots gives equipment and quick-use items their own slots as your backpack grows. Open the inventory to find a recipe, trace a drop, preview a look, or check your character’s stats.
 
-<a href="https://i.ibb.co/LyBrfRB/inventoryslotsmainimage-list-grid.png"><img src="https://i.ibb.co/LyBrfRB/inventoryslotsmainimage-list-grid.png" alt="Workbench recipes in List and Grid views with Beginner Staff selected" width="800"></a>
-
-*Switch between List and Grid to browse the same recipes.*
-
-<a href="https://i.ibb.co/7t3wfM8w/inventoryslotscodex.png"><img src="https://i.ibb.co/7t3wfM8w/inventoryslotscodex.png" alt="Codex mod filter beside crafting recipes that use Refined Eitr" width="780"></a>
-
-*Filter the **Codex** by mod, or select an ingredient like Refined Eitr to see what you can make with it.*
-
-<a href="https://i.ibb.co/B22kpwy6/inventoryslotsstats.png"><img src="https://i.ibb.co/B22kpwy6/inventoryslotsstats.png" alt="Stats showing regeneration, damage resistance, movement speed, and stamina costs" width="365"></a>
-
-*In **Stats**, hover over a modifier and hold **Shift** to see its sources. Scroll down for your character’s lifetime records.*
-
-<a href="https://i.ibb.co/7d3PjFZt/inventoryslotstransmog.gif"><img src="https://i.ibb.co/7d3PjFZt/inventoryslotstransmog.gif" alt="Previewing equipment looks in the Appearance tab" width="426"></a>
-
-*Discover looks by picking up gear or opening a chest that holds it. Preview a look in **Appearance**, then select **Transmog** to apply it for the cost shown.*
-
-## Inventory and crafting
-
-| <a href="https://i.ibb.co/ynW5TXnN/Screenshot-2026-09-16-095942.png"><img src="https://i.ibb.co/ynW5TXnN/Screenshot-2026-09-16-095942.png" alt="InventorySlots equipment slots, quick slots, and crafting list" width="285"></a> | <a href="https://i.ibb.co/pBJJ84sJ/craftingpanellook.png"><img src="https://i.ibb.co/pBJJ84sJ/craftingpanellook.png" alt="Crafting panel with a recipe search field and category filters" width="298"></a> |
+| <a href="https://i.ibb.co/QFFMsQgx/progressiveslotfinal.gif"><img src="https://i.ibb.co/QFFMsQgx/progressiveslotfinal.gif" alt="New backpack rows and quick slots appearing as the character progresses" width="400"></a> | <a href="https://i.ibb.co/B2RrkCH1/hotbarswitch.gif"><img src="https://i.ibb.co/B2RrkCH1/hotbarswitch.gif" alt="Switching the active hotbar row" width="320"></a> |
 | --- | --- |
-| Keep equipped gear and quick-use items beside your backpack. | Search by name or filter recipes by category. |
-
-| <a href="https://i.ibb.co/QFFMsQgx/progressiveslotfinal.gif"><img src="https://i.ibb.co/QFFMsQgx/progressiveslotfinal.gif" alt="New backpack rows and quick slots appearing as the character progresses" width="320"></a> | <a href="https://i.ibb.co/B2RrkCH1/hotbarswitch.gif"><img src="https://i.ibb.co/B2RrkCH1/hotbarswitch.gif" alt="Switching the active hotbar row" width="320"></a> |
-| --- | --- |
-| Discover the Hard Antler to unlock your first extra backpack row. | Switch hotbar rows without moving the items. |
-
-| <a href="https://i.ibb.co/8gDsSjJM/gridchangeenglish.gif"><img src="https://i.ibb.co/8gDsSjJM/gridchangeenglish.gif" alt="Toggling the crafting panel between List and Grid" width="220"></a> | <a href="https://i.ibb.co/0yP8R3vf/gridsizefavorite.gif"><img src="https://i.ibb.co/0yP8R3vf/gridsizefavorite.gif" alt="Marking a favorite recipe and resizing the crafting grid" width="220"></a> |
-| --- | --- |
-| Use **List** for recipe details or **Grid** to scan the icons. | Mark favorite recipes. Use **Alt + mouse wheel** to resize the grid. |
+| Equipmentslots, quickslots and extra inventory rows according to progression | Switch hotbar rows without moving the items. |
 
 | <a href="https://i.ibb.co/Y7586d2w/sortingandmulticraft.gif"><img src="https://i.ibb.co/Y7586d2w/sortingandmulticraft.gif" alt="Sorting recipes and selecting how many to craft" width="320"></a> | <a href="https://i.ibb.co/tPDH0MPc/upgradebenefit.png"><img src="https://i.ibb.co/tPDH0MPc/upgradebenefit.png" alt="Item tooltip highlighting the values that change on upgrade" width="435"></a> |
 | --- | --- |
 | Queue several crafts of the selected recipe. | Check which stats will improve before you spend materials. |
+
+<a href="https://i.ibb.co/LyBrfRB/inventoryslotsmainimage-list-grid.png"><img src="https://i.ibb.co/LyBrfRB/inventoryslotsmainimage-list-grid.png" alt="Workbench recipes in List and Grid views with Beginner Staff selected" width="800"></a>
+
+*Switch between List and Grid to browse the same recipes.*
+
+| <a href="https://i.ibb.co/8gDsSjJM/gridchangeenglish.gif"><img src="https://i.ibb.co/8gDsSjJM/gridchangeenglish.gif" alt="Toggling the crafting panel between List and Grid" width="220"></a> | <a href="https://i.ibb.co/0yP8R3vf/gridsizefavorite.gif"><img src="https://i.ibb.co/0yP8R3vf/gridsizefavorite.gif" alt="Marking a favorite recipe and resizing the crafting grid" width="220"></a> |
+| --- | --- |
+| Use **List** for recipe details or **Grid** to scan the icons. | Mark favorite recipes. Use **Alt + mouse wheel** to resize the grid. |
 
 ## Chests and restocking
 
@@ -44,13 +26,24 @@ Look at a chest to preview its contents. You can also set restock targets, exclu
 | --- | --- |
 | Look at a chest and **hold E** to put away matching items. | **Hold Left Alt + E** to refill favorite stacks from nearby chests. |
 
-| <a href="https://i.ibb.co/5XMjS4Cw/keyhint.png"><img src="https://i.ibb.co/5XMjS4Cw/keyhint.png" alt="Keyboard and mouse hints below the inventory" width="350"></a> | <a href="https://i.ibb.co/xtpGM34P/quickstackchest.png"><img src="https://i.ibb.co/xtpGM34P/quickstackchest.png" alt="Chest interaction prompt showing quick stack and restock keys" width="340"></a> |
+| <a href="https://i.ibb.co/xtpGM34P/quickstackchest.png"><img src="https://i.ibb.co/xtpGM34P/quickstackchest.png" alt="Chest interaction prompt showing both shortcuts" width="320"></a> | <a href="https://i.ibb.co/b5qGKm8k/Inventory-Button.gif"><img src="https://i.ibb.co/b5qGKm8k/Inventory-Button.gif" alt="Restock, Exclude, and Trash buttons sliding into view below the backpack" width="320"></a> |
 | --- | --- |
-| The inventory shows your current shortcuts. | Aim at a chest to see its shortcuts. |
+| **Chest shortcuts**<br>Look at a chest to see your key bindings. | **Restock, Exclude, and Trash**<br>Drop an item on the button you want to use. |
 
-<a href="https://i.ibb.co/yFQWpxjF/restocklimit.png"><img src="https://i.ibb.co/yFQWpxjF/restocklimit.png" alt="Restock controls showing target quantities for individual items" width="720"></a>
+## Codex, Transmog, Stats
 
-*Set how much of each supply you want to carry.*
+<a href="https://i.ibb.co/7t3wfM8w/inventoryslotscodex.png"><img src="https://i.ibb.co/7t3wfM8w/inventoryslotscodex.png" alt="Codex mod filter beside crafting recipes that use Refined Eitr" width="780"></a>
+
+*Filter the **Codex** by mod, or select an ingredient like Refined Eitr to see what you can make with it.*
+
+<a href="https://i.ibb.co/7d3PjFZt/inventoryslotstransmog.gif"><img src="https://i.ibb.co/7d3PjFZt/inventoryslotstransmog.gif" alt="Previewing equipment looks in the Appearance tab" width="426"></a>
+
+*Discover looks by picking up gear or opening a chest that holds it. Preview a look in **Appearance**, then select **Transmog** to apply it for the cost shown.*
+
+
+<a href="https://i.ibb.co/B22kpwy6/inventoryslotsstats.png"><img src="https://i.ibb.co/B22kpwy6/inventoryslotsstats.png" alt="Stats showing regeneration, damage resistance, movement speed, and stamina costs" width="365"></a>
+
+*In **Stats**, hover over a modifier and hold **Shift** to see its sources. Scroll down for your character’s lifetime records.*
 
 ## Item comparisons
 

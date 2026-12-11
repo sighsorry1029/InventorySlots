@@ -172,8 +172,9 @@ static class ExecuteEvents {
 static class ZInput { public static bool Touch; public static bool IsTouchActive() => Touch; }
 class CheatSurface : MonoBehaviour {
     public InventorySlotsPlugin.EncyclopediaItem _item;
+    public int _quality = 1;
     private InventorySlotsPlugin.EncyclopediaItem _pressedCheatItem;
-    private PointerEventData.InputButton _pressedButton;
+    private int _pressedCheatQuality;
     private int _pressedPointer;
     internal int touchFills;
     private void Fill() => touchFills++;
@@ -194,16 +195,17 @@ static class InventorySlotsPlugin {
         private bool Visible(EncyclopediaItem item) => item.Known;
         /* cheat policy */
     }
-    private static readonly List<string> Requests = new();
-    private static bool TryRequestCodexCheat(Player player, EncyclopediaItem item) { Requests.Add(item.Id); return true; }
+    private static readonly List<(string Id, int Quality)> Requests = new();
+    private static bool TryRequestCodexCheat(Player player, EncyclopediaItem item, int quality) { Requests.Add((item.Id, quality)); return true; }
     private static bool CodexCheatingEnabled;
     private static readonly View _povCharacterView = new();
     /* cheat dispatch */
     internal static void CheckCheatClicks() {
         var page = _povCharacterView.Encyclopedia = new CodexPage { _view = _povCharacterView };
-        var root = new GameObject("Iron").AddComponent<CheatSurface>();
+        var root = new GameObject("SwordBronze").AddComponent<CheatSurface>();
         var nested = new GameObject("Forge", root.transform).AddComponent<CheatSurface>();
-        var iron = root._item = page._catalog.Items["Iron"] = new("Iron");
+        var sword = root._item = page._catalog.Items["SwordBronze"] = new("SwordBronze");
+        root._quality = 4;
         var forge = nested._item = page._catalog.Items["Forge"] = new("Forge");
         var data = new PointerEventData(null);
         bool Press(CheatSurface target, PointerEventData.InputButton button) {
@@ -217,7 +219,7 @@ static class InventorySlotsPlugin {
         CodexCheatingEnabled = true;
         page.Blocked = true; Require(!Press(root, PointerEventData.InputButton.Right)); page.Blocked = false;
         page.CanInteract = false; Require(!Press(root, PointerEventData.InputButton.Right)); page.CanInteract = true;
-        iron.Known = false; Require(!Press(root, PointerEventData.InputButton.Right)); iron.Known = true;
+        sword.Known = false; Require(!Press(root, PointerEventData.InputButton.Right)); sword.Known = true;
         foreach (var button in new[] { PointerEventData.InputButton.Left, PointerEventData.InputButton.Middle })
         {
             Require(!Press(root, button));
@@ -226,25 +228,29 @@ static class InventorySlotsPlugin {
         }
         Require(Press(nested, PointerEventData.InputButton.Right));
         nested.OnPointerUp(data); nested.OnPointerUp(data);
-        Require(Requests.Count == 1 && Requests[0] == "Forge");
+        Require(Requests.Count == 1 && Requests[0] == ("Forge", 1));
         Require(Press(root, PointerEventData.InputButton.Right));
         data.pointerCurrentRaycast.gameObject = nested.gameObject; root.OnPointerUp(data);
         Require(Press(root, PointerEventData.InputButton.Right));
         data.dragging = true; root.OnPointerUp(data); data.dragging = false;
         Require(Press(root, PointerEventData.InputButton.Right));
-        root._item = forge; root.OnPointerUp(data); root._item = iron;
+        root._item = forge; root.OnPointerUp(data); root._item = sword;
         Require(Press(root, PointerEventData.InputButton.Right));
-        iron.Known = false; root.OnPointerUp(data); iron.Known = true;
+        root._quality = 3; root.OnPointerUp(data);
+        Require(Requests.Count == 1);
+        root._quality = 4;
+        Require(Press(root, PointerEventData.InputButton.Right));
+        sword.Known = false; root.OnPointerUp(data); sword.Known = true;
         CodexCheatingEnabled = false;
         Require(!Press(root, PointerEventData.InputButton.Right) && Requests.Count == 1);
         CodexCheatingEnabled = true;
         Require(Press(root, PointerEventData.InputButton.Right));
         root.OnPointerUp(data);
-        Require(Requests.Count == 2 && Requests[1] == "Iron" && data.pointerClick == null && !data.eligibleForClick);
+        Require(Requests.Count == 2 && Requests[1] == ("SwordBronze", 4) && data.pointerClick == null && !data.eligibleForClick);
         ZInput.Touch = true; Require(!Press(root, PointerEventData.InputButton.Right) && root.touchFills == 1);
         root.OnPointerUp(data);
         Require(Requests.Count == 2);
-        Console.WriteLine("Codex fixed right-click passed for nested targets, ordinary left and middle clicks, disabled cheats and touch.");
+        Console.WriteLine("Codex right-click passed for upgrade quality, rebound cells, nested targets, ordinary left and middle clicks, disabled cheats and touch.");
     }
 }
 public class RaycastResult { public GameObject gameObject; }

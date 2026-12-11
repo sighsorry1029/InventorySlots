@@ -41,7 +41,7 @@ internal sealed class EncyclopediaPrefabTooltip : MonoBehaviour, IPointerEnterHa
     private string _extra = "";
     private bool _inside, _selected;
     private InventorySlotsPlugin.EncyclopediaItem? _pressedCheatItem;
-    private int _pressedPointer;
+    private int _pressedPointer, _pressedCheatQuality;
 
     internal void Bind(InventorySlotsPlugin.EncyclopediaItem? item, int quality, string extra)
     {
@@ -101,8 +101,9 @@ internal sealed class EncyclopediaPrefabTooltip : MonoBehaviour, IPointerEnterHa
     public void OnPointerDown(PointerEventData data)
     {
         if (ZInput.IsTouchActive()) { Fill(); return; }
-        if (_item == null || !InventorySlotsPlugin.HandleCodexCheatClick(_item, data.button, submit: false)) return;
+        if (_item == null || !InventorySlotsPlugin.HandleCodexCheatClick(_item, _quality, data.button, submit: false)) return;
         _pressedCheatItem = _item;
+        _pressedCheatQuality = _quality;
         _pressedPointer = data.pointerId;
         data.eligibleForClick = false;
     }
@@ -114,9 +115,9 @@ internal sealed class EncyclopediaPrefabTooltip : MonoBehaviour, IPointerEnterHa
         _pressedCheatItem = null;
         data.eligibleForClick = false;
         data.pointerClick = null;
-        if (!data.dragging && pressed == _item &&
+        if (!data.dragging && pressed == _item && _pressedCheatQuality == _quality &&
             ExecuteEvents.GetEventHandler<IPointerDownHandler>(data.pointerCurrentRaycast.gameObject) == gameObject)
-            InventorySlotsPlugin.HandleCodexCheatClick(pressed, data.button, submit: true);
+            InventorySlotsPlugin.HandleCodexCheatClick(pressed, _pressedCheatQuality, data.button, submit: true);
     }
 
     private void OnDisable() { _selected = false; _inside = false; _pressedCheatItem = null; }

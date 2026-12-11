@@ -14,9 +14,9 @@ internal static partial class Program
     private static bool RejectQuiverEquip(ItemData __1, ref bool __2, ref bool __result)
     { if (!ReferenceEquals(__1, rejectQuiverEquip)) return true; __2 = __result = false; return false; }
     private static bool NativeQuiverIdentity(ItemData item, ref bool __result)
-    { __result = item?.m_shared?.m_name.StartsWith("NativeQuiver", StringComparison.Ordinal) == true; return false; }
+    { __result = item?.m_shared?.m_name.StartsWith("PoV_QuiverFixture", StringComparison.Ordinal) == true; return false; }
     private static bool NativeQuiverPrefab(ItemData item, ref string __result)
-    { if (item?.m_shared?.m_name.StartsWith("NativeQuiver", StringComparison.Ordinal) != true) return true; __result = item.m_shared.m_name; return false; }
+    { if (item?.m_shared?.m_name.StartsWith("PoV_QuiverFixture", StringComparison.Ordinal) != true) return true; __result = item.m_shared.m_name; return false; }
     private static bool NativeQuiverPublish(ItemData it)
     { if (ReferenceEquals(it, failQuiverPublish) && it != null) { failQuiverPublish = null; throw new InvalidOperationException("fixture publish failure"); } return false; }
 
@@ -32,6 +32,9 @@ internal static partial class Program
         var external = (IDictionary)api.GetField("Quivers", Statics)!.GetValue(null)!;
         var hooks = new Harmony("smoke.pov.native-quiver");
         var wrapper = new Harmony("smoke.pov.native-quiver-wrapper");
+        // Exercise the quiver hook in isolation. The utility route has its own equipment fixture.
+        hooks.Patch(AccessTools.Method(pov.GetType("PassiveTree.Gear.UtilitySlots", true), "Active"),
+            prefix: new HarmonyMethod(typeof(Program), nameof(NoProgress)));
         hooks.Patch(AccessTools.Method(quivers, "Is"), prefix: new HarmonyMethod(typeof(Program), nameof(NativeQuiverIdentity)));
         hooks.Patch(AccessTools.Method(api, "Prefab"), prefix: new HarmonyMethod(typeof(Program), nameof(NativeQuiverPrefab)));
         hooks.Patch(AccessTools.Method(native, "Publish"), prefix: new HarmonyMethod(typeof(Program), nameof(NativeQuiverPublish)));
@@ -54,7 +57,8 @@ internal static partial class Program
             ItemData Item(string name, Vector2i pos, int capacity = 3) => new ItemData { m_gridPos = pos,
                 m_shared = new ItemData.SharedData { m_name = name, m_itemType = ItemData.ItemType.Utility, m_maxStackSize = 1 },
                 m_customData = new Dictionary<string,string> { ["valheiman.equipment.arrowCapacity"] = capacity.ToString() } };
-            ItemData a = Item("NativeQuiverA", dest), b = Item("NativeQuiverB", new Vector2i(1, 0), 1);
+            // The native prefix excludes these items from PoV's heuristic for third-party quivers.
+            ItemData a = Item("PoV_QuiverFixtureA", dest), b = Item("PoV_QuiverFixtureB", new Vector2i(1, 0), 1);
             items.Add(a); items.Add(b); queueTrinket = false; queuedTrinket = null;
             player.EquipItem(a, true);
             ItemData? Current() => (ItemData?)native.GetMethod("Get")!.Invoke(null, new object[] { player });
@@ -86,9 +90,9 @@ internal static partial class Program
             failQuiverPublish = a;
             Check(!player.EquipItem(a, true) && ReferenceEquals(Current(), b) && a.m_gridPos == source && b.m_gridPos == dest,
                 "Queued/right-click completion failure returns false after recovery without escaping into the game loop");
-            external.Add("NativeQuiverA", Activator.CreateInstance(external.GetType().GetGenericArguments()[1]));
+            external.Add("PoV_QuiverFixtureA", Activator.CreateInstance(external.GetType().GetGenericArguments()[1]));
             Check(!(bool)Call("IsNativePathOfValheimanQuiver", a)! && !Put(a) && ReferenceEquals(Current(), b), "Late external quiver registration is excluded from native swap");
-            external.Remove("NativeQuiverA");
+            external.Remove("PoV_QuiverFixtureA");
             a.m_customData.Remove("valheiman.equipment.arrowCapacity");
             Check(!player.EquipItem(a, true) && ReferenceEquals(Current(), b) && a.m_gridPos == source, "Direct native equip cannot bypass current slot acceptance");
             a.m_customData["valheiman.equipment.arrowCapacity"] = "3";
@@ -109,7 +113,7 @@ internal static partial class Program
         finally
         {
             failQuiverPublish = rejectQuiverEquip = null; queueTrinket = false; queuedTrinket = null;
-            external.Remove("NativeQuiverA"); wrapper.UnpatchSelf(); hooks.UnpatchSelf();
+            external.Remove("PoV_QuiverFixtureA"); wrapper.UnpatchSelf(); hooks.UnpatchSelf();
             foreach (string name in new[] { "_povNativeQuiver", "_povNativeQuiverItem", "_povQuiverPrefab", "_povExternalQuivers" }) plugin.GetField(name, Statics)!.SetValue(null, null);
             plugin.GetField("_povQuiverSwapFailed", Statics)!.SetValue(null, false);
             definitions.Clear(); foreach (object d in savedDefs) definitions.Add(d);

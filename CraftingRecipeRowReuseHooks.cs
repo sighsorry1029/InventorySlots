@@ -97,7 +97,18 @@ internal static class CraftingRecipeRowReuseHooks
             "1B18CBF944A9DAAD38C153F17B0F570223469A77D439A4496275999562F4D47F"  // Release
         },
         [CraftFromRow + "::Prefix"] = new[] { "FB81490335C4C09CD07F5BF149B4EDFD97C05796B3950361ACE4C307ADFA6E58" },
-        [PovUpgradeRecipe] = new[] { DirectRefUpgradeShape }
+        [PovUpgradeRecipe] = new[] { DirectRefUpgradeShape },
+        // PoV 7.5.3 caches the optional SeneaLUI field. It still removes the pair
+        // when it destroys its row. Only rows released from the native list can be reused.
+        [UpgradeCleanup] = new[] { "E3C021D210174322748E5DCD4B849ACB6D38C859DB8796D6F1E5F04BA8BE6453" },
+        // The category UI owns its clones and toggles visibility on native recipe rows.
+        ["PassiveTree.UI.CraftCategories+Gui_List::Postfix"] = new[] { "41B29A8DABCC1B5FB5A0AC314DD3D1920A778EEA552C85BBDDCA2A0E596FF2FA" },
+        ["PassiveTree.UI.CraftCategories::Build"] = new[] { "8E34BCA7F16838807CB382244C2B083D795E44F365EF9F0AF4CC8887AC945C0D" },
+        ["PassiveTree.UI.CraftCategories::Clear"] = new[] { "C82EE5AE3BE7BEF3191AF012D6D729F900E24F67FC27ABE989BC1843F3A77B64" },
+        // InteropFixes resolves the optional SeneaLUI type by full name and only
+        // looks up Entries if that type exists. Neither helper touches recipe rows.
+        [LookupType + "::Resolve"] = new[] { "56AC9A1F72B08F929AFAD1784F1FEE93586D09420B8112F512EAEBC761051F6F" },
+        [LookupType + "::FieldIfPresent"] = new[] { "567C3DF3FA0543614FE3C1D0654300418331AFE3D6327931C3A26A63E5EDAD42" }
     };
 
     // Follow the registered hook's reviewed row/pairing dependencies, not every

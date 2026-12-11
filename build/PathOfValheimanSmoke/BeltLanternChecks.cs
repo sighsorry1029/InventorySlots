@@ -63,7 +63,7 @@ internal static partial class Program
             object values = Activator.CreateInstance(stats)!;
             if (on) stats.GetMethod("Add", new[] { stat, typeof(float) })!.Invoke(values,
                 new[] { Enum.Parse(stat, "BeltLantern"), (object)1f });
-            progress.GetField("Stats", Instances)!.SetValue(deathProgress, values);
+            SetFixtureProgressStats(deathProgress, values);
             Call("InvalidateSlotDefinitionCaches");
         }
         ItemData? Actual() => (ItemData?)bridgeType.GetMethod("NativeItem", Instances)!.Invoke(bridge, new object[] { player, role });

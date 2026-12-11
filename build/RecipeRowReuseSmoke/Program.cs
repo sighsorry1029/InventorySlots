@@ -180,6 +180,11 @@ internal static class ChecksRunner
             foreach (string name in new[] { "ChestRadiusButton+Show_Button", "UI.LootFilterWindow+InventoryGui_Show",
                 "CraftItems+Gui_Panel", "CraftSmith+Gui_Panel", "CraftSalvage+Gui_Panel" })
                 external.CreateClassProcessor(pov.GetType("PassiveTree." + name, true)!).Patch();
+            if (pov.GetType("PassiveTree.Gems.CellTasks+Chisels+Chest") is Type chestWatcher)
+            {
+                check(!Eligible(), "a missing PoV chest watcher keeps native setup eager");
+                external.CreateClassProcessor(chestWatcher).Patch();
+            }
             check(Eligible(), "installed PoV Show and Panel hooks retain native initialization on a warm open");
             external.Patch(panel, postfix: new HarmonyMethod(typeof(ChecksRunner), nameof(Observer)));
             check(!Eligible(), "an additional observer under the same PoV owner requires eager setup");

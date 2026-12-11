@@ -36,10 +36,11 @@ public sealed partial class InventorySlotsPlugin
         {
             Clear();
             var observed = new List<MethodInfo>();
-            MethodInfo Reviewed(string type, string name, string shape)
+            MethodInfo Reviewed(string type, string name, string shape, string? alternate = null)
             {
                 var method = AccessTools.DeclaredMethod(assembly.GetType("PassiveTree." + type, true), name);
-                if (method == null || !method.IsStatic || RecipeRowHookShape(method) != shape)
+                var actual = method != null && method.IsStatic ? RecipeRowHookShape(method) : null;
+                if (method == null || actual == null || (actual != shape && actual != alternate))
                     throw new NotSupportedException("Changed crafting UI method: " + type + "." + name);
                 observed.Add(method);
                 return method;
@@ -52,8 +53,17 @@ public sealed partial class InventorySlotsPlugin
             var prefix = HarmonyPatchType.Prefix;
             var postfix = HarmonyPatchType.Postfix;
             Register(show, Reviewed("ChestRadiusButton+Show_Button", "Postfix", "1F2904A04F6B7BA57A08A4A2374A620902F56B90068D853642F6456332D0BC48"), postfix, PathOfValheimanGuid);
-            Register(show, Reviewed("UI.LootFilterWindow+InventoryGui_Show", "Postfix", "2620CE4F37DB1D7EDD32DEAAFFB838F239213DCF8F790C1D8AFAADC2A80D1A44"), postfix, PathOfValheimanGuid);
-            Register(panel, Reviewed("CraftItems+Gui_Panel", "Prefix", "374334D924D36DCD5680586307F82D9AE3FAEBBCA33169865AA4E188595199EA"), prefix, PathOfValheimanGuid);
+            Register(show, Reviewed("UI.LootFilterWindow+InventoryGui_Show", "Postfix", "2620CE4F37DB1D7EDD32DEAAFFB838F239213DCF8F790C1D8AFAADC2A80D1A44",
+                "E62D581135AB4EDE12CA45482009232376D63A05564DAA198319F2C9023BA8FB"), postfix, PathOfValheimanGuid);
+            Register(panel, Reviewed("CraftItems+Gui_Panel", "Prefix", "374334D924D36DCD5680586307F82D9AE3FAEBBCA33169865AA4E188595199EA",
+                "680AF6E12A57D7BAD4CF773E59C27F4D08F2CA0833F91790596075075D7AEDCA"), prefix, PathOfValheimanGuid);
+            // PoV's retired-chisel cleanup only examines the opened container. Its
+            // Show postfix still runs, including on opens that build no recipe rows.
+            if (assembly.GetType("PassiveTree.Gems.CellTasks+Chisels+Chest") != null)
+            {
+                Register(show, Reviewed("Gems.CellTasks+Chisels+Chest", "Postfix", "1B8FB94BBDC6B40A059EE61079F23A393779DD8A3B5F57955C24FA1841C81871"), postfix, PathOfValheimanGuid);
+                Reviewed("Gems.CellTasks+Chisels", "Sweep", "34127C00D804034C43103C1A9F9CE2F90ADAC660BA498C64EBBF515DD28DED1A");
+            }
             Register(panel, Reviewed("CraftSmith+Gui_Panel", "Prefix", "EA0B3615D62627CD87153C19C0B8CBFC5C8DEF06609C4F188D3CC50CAD2AECEF"), prefix, PathOfValheimanGuid);
             Register(panel, Reviewed("CraftSalvage+Gui_Panel", "Postfix", "6BCA8C27C0CBCA57FDD6133FCED5FA8606B8228629AE249E351208DF0EC574AC"), postfix, PathOfValheimanGuid);
             Reviewed("ChestRadiusButton", "Ensure", "DD0C01F2A918963B775ACD3423960A384BAE1BA1FAE4F8A5C03223886C759577");

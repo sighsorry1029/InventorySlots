@@ -20,12 +20,12 @@ public sealed partial class InventorySlotsPlugin
         _povCharacterView is { Active: true, Closing: false, Tab: EncyclopediaTab } view &&
         view.Encyclopedia?.ReservesPickerCancel() == true;
 
-    internal static bool HandleCodexCheatClick(EncyclopediaItem item, PointerEventData.InputButton button, bool submit)
+    internal static bool HandleCodexCheatClick(EncyclopediaItem item, int quality, PointerEventData.InputButton button, bool submit)
     {
         if (!CodexCheatingEnabled || button != PointerEventData.InputButton.Right ||
             _povCharacterView is not { Encyclopedia: { } page } view || !page.CanCheatItem(item))
             return false;
-        return !submit || TryRequestCodexCheat(view.Player, item);
+        return !submit || TryRequestCodexCheat(view.Player, item, quality);
     }
 
     private sealed partial class EncyclopediaPage

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.13
+
+- Fixed a compatibility issue with **Path of Valheiman 7.5.3** that could block character loading. Equipped gear and items in dedicated storage slots now load correctly when you rejoin.
+- Restored crafting list row reuse with **Path of Valheiman**, including setups that use **InteropFixes**. Reopening the Codex or Appearance tab also skips unnecessary updates to the hidden crafting list.
+- With **Enable Cheating** on, admins can right-click either side of a Codex upgrade recipe to receive the item at the quality shown, with full durability.
+- **Area Quick Stack Range** now defaults to 50 meters and can be set up to 100 meters. Existing profiles keep their saved range.
+
 ## 2.0.12
 
 - Changed the default **Open Hovered Prefab** shortcut from **F7** to **R**. To use the new default in an existing profile, reset the shortcut under **10 - Codex**.

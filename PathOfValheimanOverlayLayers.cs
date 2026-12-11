@@ -16,13 +16,17 @@ public sealed partial class InventorySlotsPlugin
     // Reviewed Refresh body from PoV 6.0.8. Only this UI operation is gated;
     // assembly version/MVID/tokens and unrelated PoV code are not part of it.
     private const string PovOverlayRefreshShape = "4DC4541278291166E79AA52265117DE6EF34C640C2DF6C68B6C59F4DE65534E4";
+    // PoV 7.5.3 checks split and drag visibility itself before enumerating canvases.
+    private const string PovNativeOverlayGuardShape = "32DDED9CB23F2ACCB0BF6391DD9E5367F90C8BE09E500A08B1184DB8E44D5265";
     private static bool _povOverlayShapeWarned;
 
     private static void InstallPathOfValheimanOverlayLayers(Harmony harmony)
     {
         Type type = _pov!.Assembly.GetType("PassiveTree.UI.InventoryOverlayLayers", true)!;
         MethodInfo method = RequirePathOfValheimanMethod(type, "Refresh", typeof(void), typeof(InventoryGui));
-        if (PathOfValheimanOverlayShape(method, PatchProcessor.GetOriginalInstructions(method)) != PovOverlayRefreshShape)
+        string shape = PathOfValheimanOverlayShape(method, PatchProcessor.GetOriginalInstructions(method));
+        if (shape == PovNativeOverlayGuardShape) return;
+        if (shape != PovOverlayRefreshShape)
             throw new NotSupportedException("PoV overlay refresh behavior changed; native layering retained");
         harmony.Patch(method, transpiler: new HarmonyMethod(typeof(InventorySlotsPlugin), nameof(SkipIdlePathOfValheimanOverlayScan))
         { priority = Priority.Last });

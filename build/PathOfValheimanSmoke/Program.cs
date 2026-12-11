@@ -186,6 +186,7 @@ internal static partial class Program
         }
         else bridge = bridgeType.GetConstructor(Instances, null, new[] { typeof(Assembly), typeof(Harmony) }, null)!.Invoke(new object[] { pov, patches });
         Check(true, "actual bridge reflection bindings and Harmony patch installation succeed on original Mono");
+        CheckUtilityEquipContract(pov, bridgeType, bridge);
         Type plugin = mod.GetType("InventorySlots.InventorySlotsPlugin", true)!;
         plugin.GetMethod("BindPathOfValheimanTooltip", Statics)!.Invoke(null, new object[] { pov });
         var tooltipOwner = (Delegate)plugin.GetField("_pathOfValheimanTooltipOwner", Statics)!.GetValue(null)!;
