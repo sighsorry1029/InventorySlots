@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.14
+
+- In **Expandable** mode, you can again use the mouse wheel over collapsed inventory rows. If you have seven rows unlocked and only five visible, you can scroll where rows six and seven would appear.
+- Scrolling while locked rows are temporarily visible for item recovery now leaves your saved row count unchanged.
+
 ## 2.0.13
 
 - Fixed a compatibility issue with **Path of Valheiman 7.5.3** that could block character loading. Equipped gear and items in dedicated storage slots now load correctly when you rejoin.

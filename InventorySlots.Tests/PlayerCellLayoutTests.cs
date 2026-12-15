@@ -12,13 +12,19 @@ internal static class PlayerCellLayoutTests
             root = root.Parent;
         if (root == null) throw new DirectoryNotFoundException("InventorySlots checkout");
         string code = File.ReadAllText(Path.Combine(root.FullName, "PlayerGridCellLayout.cs"));
-        var controller = CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(root.FullName, "InventoryUiController.cs")));
-        var update = controller.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
-            .Single(method => method.Identifier.ValueText == "UpdateInventoryGridUi");
+        string Methods(string file, params string[] names) => string.Concat(
+            CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(root.FullName, file))).GetRoot()
+                .DescendantNodes().OfType<MethodDeclarationSyntax>()
+                .Where(m => names.Contains(m.Identifier.ValueText)).Select(m => m.ToFullString()));
+        string update = Methods("InventoryUiController.cs", "UpdateInventoryGridUi") +
+            Methods("InventoryRows.cs", "UpdatePlayerInventoryScroll", "HandlePlayerInventoryExpandableWheel",
+                "IsMouseOverPlayerInventory", "GetLastExpandableInventoryRows", "SetExpandableInventoryRows") +
+            Methods("InventoryHoverTooltipScroll.cs", "ShouldSuppressInventoryContainerRowsWheel", "IsMouseOverContainerInventory") +
+            Methods("UiLayout.cs", "RectContainsScreenPoint");
         var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
             .Select(path => MetadataReference.CreateFromFile(path));
         var compilation = CSharpCompilation.Create("PlayerCellsContract",
-            new[] { CSharpSyntaxTree.ParseText(code), CSharpSyntaxTree.ParseText(Host.Replace("/* GRID CONTROLLER */", update.ToFullString())) }, refs,
+            new[] { CSharpSyntaxTree.ParseText(code), CSharpSyntaxTree.ParseText(Host.Replace("/* GRID CONTROLLER */", update)) }, refs,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         using var dll = new MemoryStream();
         var result = compilation.Emit(dll);
@@ -57,14 +63,23 @@ namespace UnityEngine {
         public static Vector3 operator *(Vector3 a,float b)=>new(a.x*b,a.y*b,a.z*b);
     }
     public record struct Quaternion(int value) { public static Quaternion identity=>default; }
-    public record struct Rect(float height);
-    public static class Mathf { public static bool Approximately(float a,float b)=>Math.Abs(a-b)<.001f; }
+    public record struct Vector2(float x,float y);
+    public record struct Rect(float height,float yMax=0,float width=512) {
+        public float yMin { get=>yMax-height; set=>height=yMax-value; }
+        public bool Contains(Vector2 p)=>p.x>=0 && p.x<width && p.y>=yMin && p.y<yMax;
+    }
+    public static class Mathf {
+        public static bool Approximately(float a,float b)=>Math.Abs(a-b)<.001f;
+        public static float Abs(float value)=>Math.Abs(value);
+        public static int Clamp(int value,int min,int max)=>Math.Clamp(value,min,max);
+    }
     public class RectTransform {
         public enum Axis { Vertical }
         public RectTransform? parent;
         public GameObject gameObject=new(); public Rect rect;
         public void SetSizeWithCurrentAnchors(Axis axis,float size)=>rect=new(size);
         public Vector3 localPosition, localScale=Vector3.one; public Quaternion localRotation;
+        public Vector2 InverseTransformPoint(Vector2 p)=>new((p.x-localPosition.x)/localScale.x,(p.y-localPosition.y)/localScale.y);
         public void SetParent(RectTransform? p,bool world)=>parent=p;
     }
 }
@@ -76,10 +91,12 @@ public class Inventory {
     public readonly List<Item> Items=new(); public List<Item> GetAllItems()=>Items;
     public int GetHeight()=>4; public int GetWidth()=>4;
 }
-public class GameObject { public bool activeSelf=true; }
+public class GameObject { public bool activeSelf=true; public bool activeInHierarchy=>activeSelf; }
+public class UITooltip { public static UITooltip? m_current; public static GameObject? m_tooltip; }
 public class InventoryGui {
     public static InventoryGui instance=new(); public static bool IsVisible()=>true;
     public InventoryGrid? m_playerGrid,m_containerGrid;
+    public RectTransform? m_player,m_container;
 }
 public class InventoryGrid {
     public RectTransform m_gridRoot=new(); public List<InventoryElement> m_elements=new(); public float m_elementSpace=64;
@@ -129,15 +146,30 @@ public sealed partial class InventorySlotsPlugin {
     static bool HidePanels, Dragging;
     static bool AreAppearanceSlotPanelsHidden(InventoryGui gui) => HidePanels && gui == InventoryGui.instance;
     static bool IsInventoryClosingLayoutPending(InventoryGui gui)=>false;
-    static int GetUsableRegularRows(Player player)=>2;
-    static int GetFixedRegularRows()=>3;
+    static int UsableRows=2, FixedRows=3;
+    static int GetUsableRegularRows(Player player)=>UsableRows;
+    static int GetFixedRegularRows()=>FixedRows;
     static class InventorySlotSafetyCore { internal static int GetRecoveryDisplayRows(int rows,int y)=>Math.Max(rows,y+1); }
-    static int GetInventoryViewportRows(int rows)=>rows;
-    static int UpdatePlayerInventoryScroll(InventoryGrid grid,int viewport,int total)=>viewport;
+    const int BaseRows=4,MaxSupportedExtraRows=5;
+    static bool UseExpandableInventoryRows()=>true;
+    static int GetInventoryViewportRows(int rows)=>Math.Min(rows,InventoryPanels.LastExpandableInventoryRows);
+    static void EnsureLastExpandableInventoryRowsLoaded() { }
+    static void SaveLastExpandableInventoryRows() { }
+    static bool IsGamepadUiScrollActive()=>false;
+    static Vector2 Mouse;
+    static Vector2 GetUiMousePosition()=>Mouse;
+    enum UiScrollInputMode { Discrete }
+    static float Wheel;
+    static float GetUiScrollDelta(UiScrollInputMode mode)=>Wheel;
+    static bool IsUnityNull(object? value)=>value==null;
+    static bool _inventoryHoverTooltipNeedsScroll;
+    static bool IsInventoryContainerTooltipSource(UITooltip tooltip)=>true;
+    static bool HasTooltipScrollRect(GameObject? tooltip)=>false;
     static Vector3 GetGridOrigin(InventoryGrid grid)=>default;
     static readonly List<SlotDefinition> QuickSlots=new();
     static List<SlotDefinition> GetQuickPanelSlots(Player player)=>QuickSlots;
     static class InventoryPanels {
+        internal static int LastExpandableInventoryRows=5;
         internal static readonly RectTransform CustomSlotPanels=new(),QuickSlotPanels=new();
         internal static Vector3 EquipmentSlotsPanelRuntimeOffset;
     }
@@ -233,6 +265,35 @@ public sealed partial class InventorySlotsPlugin {
             equipmentRoot.gameObject.activeSelf && quickRoot.gameObject.activeSelf &&
             equipmentCell.transform.parent == equipmentRoot && quickCell.transform.parent == quickRoot,
             "Restoring both panel roots rebinds their cells on the next update");
+
+        // Five visible rows on a scaled panel. The pointer stays over the seventh
+        // row as the grid expands and contracts, without any layout writes.
+        var wheelGrid=new InventoryGrid();
+        var root=wheelGrid.m_gridRoot;
+        root.localPosition=new(40,900,0); root.localScale=Vector3.one*1.5f;
+        root.rect=new(5*64,16);
+        int Scroll(float row,float delta,float x=100) {
+            Mouse=new(40+x*1.5f,900+(16-(row-.5f)*64)*1.5f);
+            Wheel=delta;
+            return UpdatePlayerInventoryScroll(wheelGrid,7);
+        }
+        Expect(Scroll(7,-1)==6 && Scroll(7,-1)==7 && Scroll(7,-1)==7,"expand up to unlocked row seven");
+        Expect(Scroll(7,1)==6 && Scroll(6,1)==5 && Scroll(6,1)==4 && Scroll(1,1)==4,"collapse to four rows");
+        Expect(root.rect==new Rect(5*64,16),"wheel hit testing never resizes the visible grid");
+        root.rect=new(12*64,16);
+        Expect(Scroll(8,-1)==4 && Scroll(9,-1)==4 && Scroll(7,-1,513)==4,"exclude locked rows and adjacent panels even with stale grid height");
+        InventoryGui.instance.m_container=root;
+        Expect(Scroll(6,-1)==4,"open container owns wheel in collapsed rows");
+        InventoryGui.instance.m_container=null;
+        UITooltip.m_current=new(); _inventoryHoverTooltipNeedsScroll=true;
+        Expect(Scroll(6,-1)==4,"scrollable tooltip owns wheel");
+        UITooltip.m_current=null;
+        Expect(Scroll(5,-1)==5,"wheel resumes after tooltip closes");
+        UsableRows=7; FixedRows=9;
+        var recovering=new Player();
+        recovering.Inventory.Items.Add(new Item { m_gridPos=new(0,8) });
+        UpdateInventoryGridUi(wheelGrid,recovering);
+        Expect(InventoryPanels.LastExpandableInventoryRows==5,"forced recovery does not overwrite remembered rows");
     }
 }
 }

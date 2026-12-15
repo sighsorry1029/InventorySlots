@@ -156,15 +156,14 @@ public sealed partial class InventorySlotsPlugin
         return Mathf.Clamp(Mathf.Min(unlockedRows, rememberedRows), 1, Mathf.Max(1, unlockedRows));
     }
 
-    private static int UpdatePlayerInventoryScroll(InventoryGrid playerGrid, int viewportRows, int totalRegularRows)
+    private static int UpdatePlayerInventoryScroll(InventoryGrid playerGrid, int usableRows)
     {
         if (UseExpandableInventoryRows())
         {
-            HandlePlayerInventoryExpandableWheel(playerGrid, totalRegularRows);
-            viewportRows = GetInventoryViewportRows(totalRegularRows);
+            HandlePlayerInventoryExpandableWheel(playerGrid, usableRows);
         }
 
-        return viewportRows;
+        return GetInventoryViewportRows(usableRows);
     }
 
     private static bool UseExpandableInventoryRows()
@@ -172,9 +171,9 @@ public sealed partial class InventorySlotsPlugin
         return _inventoryRowsDisplayMode == null || _inventoryRowsDisplayMode.Value == InventoryRowsDisplayMode.Expandable;
     }
 
-    private static void HandlePlayerInventoryExpandableWheel(InventoryGrid playerGrid, int totalRegularRows)
+    private static void HandlePlayerInventoryExpandableWheel(InventoryGrid playerGrid, int usableRows)
     {
-        if (totalRegularRows <= BaseRows || !InventoryGui.IsVisible())
+        if (usableRows <= BaseRows || !InventoryGui.IsVisible())
         {
             return;
         }
@@ -184,7 +183,7 @@ public sealed partial class InventorySlotsPlugin
             return;
         }
 
-        if (!IsMouseOverPlayerInventory(playerGrid) && !IsGamepadUiScrollActive())
+        if (!IsMouseOverPlayerInventory(playerGrid, usableRows) && !IsGamepadUiScrollActive())
         {
             return;
         }
@@ -196,7 +195,7 @@ public sealed partial class InventorySlotsPlugin
         }
 
         int direction = wheel < 0f ? 1 : -1;
-        SetExpandableInventoryRows(GetLastExpandableInventoryRows(totalRegularRows) + direction, totalRegularRows);
+        SetExpandableInventoryRows(GetLastExpandableInventoryRows(usableRows) + direction, usableRows);
     }
 
     private static int GetLastExpandableInventoryRows(int totalRegularRows)
@@ -251,7 +250,7 @@ public sealed partial class InventorySlotsPlugin
         }
     }
 
-    private static bool IsMouseOverPlayerInventory(InventoryGrid playerGrid)
+    private static bool IsMouseOverPlayerInventory(InventoryGrid playerGrid, int usableRows)
     {
         if (playerGrid == null)
         {
@@ -259,9 +258,16 @@ public sealed partial class InventorySlotsPlugin
         }
 
         Vector2 mouse = GetUiMousePosition();
-        if (playerGrid.m_gridRoot != null && RectContainsScreenPoint(playerGrid.m_gridRoot, mouse))
+        RectTransform root = playerGrid.m_gridRoot;
+        if (root != null)
         {
-            return true;
+            // Include collapsed rows in the wheel hit area without resizing the visible grid.
+            Rect wheelArea = root.rect;
+            wheelArea.yMin = wheelArea.yMax - usableRows * playerGrid.m_elementSpace;
+            if (wheelArea.Contains(root.InverseTransformPoint(mouse)))
+            {
+                return true;
+            }
         }
 
         return InventoryGui.instance != null && InventoryGui.instance.m_player != null && RectContainsScreenPoint(InventoryGui.instance.m_player, mouse);

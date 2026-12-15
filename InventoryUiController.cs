@@ -104,14 +104,10 @@ public sealed partial class InventorySlotsPlugin
                 totalRegularRows = InventorySlotSafetyCore.GetRecoveryDisplayRows(totalRegularRows, item.m_gridPos.y);
             }
         }
-        int viewportRows = GetInventoryViewportRows(totalRegularRows);
-        viewportRows = UpdatePlayerInventoryScroll(playerGrid, viewportRows, totalRegularRows);
-        // Occupied locked rows must remain reachable; empty locked cells are
-        // still hidden and all insertion policies use usableRows, not this extent.
-        if (totalRegularRows > usableRows)
-        {
-            viewportRows = totalRegularRows;
-        }
+        // Keep occupied locked rows reachable without changing the remembered viewport.
+        int viewportRows = totalRegularRows > usableRows
+            ? totalRegularRows
+            : UpdatePlayerInventoryScroll(playerGrid, usableRows);
         if (playerGrid.m_elements.Count == 0)
         {
             HideInventorySideHints();
