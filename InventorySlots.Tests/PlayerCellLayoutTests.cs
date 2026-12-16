@@ -126,6 +126,7 @@ public sealed partial class InventorySlotsPlugin {
     static bool IsSmallEquipmentPanelSlot(SlotDefinition s)=>s.Small;
     static bool IsEquipmentPanelSlot(SlotDefinition s)=>s.Kind==SlotKind.Equipment;
     static bool TryGetBetterArcheryQuiverApi(out object? api) { api=null; return External.HasValue; }
+    static bool IsManagedQuiverSlot(Vector2i pos) => pos.y==5 && (uint)pos.x<3;
     static bool IsExternalReservedCell(Vector2i p,bool includeRestockableSlots)=>p==External;
     static bool ShouldShowLockedInventoryCellForRecovery(Player p,Inventory i,Vector2i pos)=>pos==Recovery;
     static void SetLocalPositionIfChanged(RectTransform r,Vector3 pos) { GeometryWrites++; r.localPosition=pos; }
@@ -265,6 +266,13 @@ public sealed partial class InventorySlotsPlugin {
             equipmentRoot.gameObject.activeSelf && quickRoot.gameObject.activeSelf &&
             equipmentCell.transform.parent == equipmentRoot && quickCell.transform.parent == quickRoot,
             "Restoring both panel roots rebinds their cells on the next update");
+
+        for (int i=16; i<24; i++) grid.m_elements.Add(new InventoryElement());
+        foreach (var e in grid.m_elements.Skip(16)) e.gameObject.activeSelf=true;
+        Tick();
+        Expect(grid.m_elements.Skip(16).Take(4).All(e=>!e.gameObject.activeSelf) &&
+            grid.m_elements.Skip(20).Take(3).All(e=>e.gameObject.activeSelf) && !grid.m_elements[23].gameObject.activeSelf,
+            "Layout must leave the three Better Archery cells under the quiver UI's control");
 
         // Five visible rows on a scaled panel. The pointer stays over the seventh
         // row as the grid expands and contracts, without any layout writes.

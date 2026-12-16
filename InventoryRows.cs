@@ -9,6 +9,7 @@ public sealed partial class InventorySlotsPlugin
     private sealed class NativeInventoryRows
     {
         public int Rows = BaseRows;
+        public int QuiverRow;
         public bool Loaded;
     }
 

@@ -16,6 +16,7 @@ internal static class PlayerInitializationTests
             .Where(method => names.Contains(method.Identifier.ValueText)).Select(method => method.ToFullString()));
         string host = Read("InventorySlots.Tests/PlayerInitializationHost.cs.txt").Replace("/* METHODS */",
             Methods("InventoryPatchHandlers.cs", "OnPlayerAwake") +
+            Methods("BetterArcheryLayout.cs", "BetterArcheryExtraRows", "IsManagedQuiverSlot", "GetQuiverStorageRow") +
             Methods("InventorySlotLayout.cs", "GetStableUnlockedQuickSlotRows", "PreserveOccupiedQuickSlotRowsDuringLoad",
                 "GetHighestOccupiedQuickSlotRow", "TryGetSlotAtGridPos", "GetFullHeightForWidth", "GetSlotTailRows", "GetFixedRegularRows"));
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)

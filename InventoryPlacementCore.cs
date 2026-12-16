@@ -132,7 +132,7 @@ public sealed partial class InventorySlotsPlugin
         InventoryCellKind kind = GetInventoryCellKind(player, inventory, pos);
         if (kind == InventoryCellKind.ExternalReserved)
         {
-            return true;
+            return !IsManagedQuiverSlot(pos) || item?.m_shared?.m_itemType == ItemDrop.ItemData.ItemType.Ammo;
         }
 
         if (kind is InventoryCellKind.Equipment or InventoryCellKind.CustomEquipment or InventoryCellKind.Quick)

@@ -206,7 +206,7 @@ public sealed partial class InventorySlotsPlugin
 
     private static int GetFullHeightForWidth(int width)
     {
-        return GetFixedRegularRows() + GetSlotTailRows(width);
+        return GetFixedRegularRows() + GetSlotTailRows(width) + BetterArcheryExtraRows(width);
     }
 
     private static int GetFixedRegularRows()

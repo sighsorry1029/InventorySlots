@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.15
+
+- Fixed a conflict with **Better Archery** that stopped automatic and manual pickup after the first 32 slots filled up. Both now use all unlocked inventory rows, even with the quiver enabled.
+- Quiver ammo now has dedicated space after equipment and quick slots. Existing ammo in an equipped leather quiver moves to the new slots when you load your character.
+- Quiver contents now follow your normal death rules and go into the same grave as your other dropped items.
+
 ## 2.0.14
 
 - In **Expandable** mode, you can again use the mouse wheel over collapsed inventory rows. If you have seven rows unlocked and only five visible, you can scroll where rows six and seven would appear.

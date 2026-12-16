@@ -7,6 +7,7 @@ public sealed partial class InventorySlotsPlugin
 {
     private static bool IsBetterArcheryQuiverCell(Vector2i pos, bool includeRestockableSlots)
     {
+        if (_managedQuiver != null) return IsManagedQuiverSlot(pos);
         if (!TryGetBetterArcheryQuiverApi(out BetterArcheryQuiverApi? api) || api == null)
         {
             return false;

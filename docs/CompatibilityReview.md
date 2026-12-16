@@ -9,9 +9,8 @@ Reviewed compatibility targets provided by the user:
   - DLL: `C:\Users\blizz\RiderProjects\InventorySlots\Libs\MultiUserChest.dll`
 - Jewelcrafting
   - Source: `C:\Users\blizz\RiderProjects\InventorySlots\reference\Jewelcrafting-src`
-- BetterArchery
-  - DLL: `C:\Users\blizz\RiderProjects\InventorySlots\Libs\BetterArchery.dll`
-  - No public GitHub source was provided/found in this pass.
+- Better Archery
+  - Tested 2.0.5 on Valheim 1.0.32 with BepInExPack 5.4.2360. DLL SHA-256 `86d9594c2151e2afe56b609e34cb398d27ea2e6bcba6ff360c12568bf1285c54`.
 
 ## MultiUserChest
 
@@ -30,14 +29,11 @@ For non-owner MultiUserChest source containers, restock/take-all move counts are
 
 ## BetterArchery
 
-BetterArchery quiver support is implemented as a soft compatibility layer, not a hard dependency. InventorySlots reflects these public static BetterArchery fields when the plugin is loaded:
+Better Archery is optional. InventorySlots checks the active Harmony methods and their capacity, resize and UI helpers at startup. A different build can use the integration if it meets those checks. On a mismatch the new hooks are removed and the older reservation logic reads the current quiver row. These checks cannot prove identical behavior for every third-party build. Restart the game after changing the quiver setting or updating either plugin.
 
-- `ConfigQuiverEnabled`
-- `QuiverRowIndex`
+InventorySlots manages the local player's inventory height, free cells and grave transfer. Better Archery retains its three ammo cells, bindings and HUD. Its spacer and quiver rows follow the last equipment or quick slot. Only the two UI position calculations use the visible bag height. On grave recovery InventorySlots handles the layout even if the quiver is disabled, since Better Archery's recovery hook otherwise scans every slot below the native rows.
 
-Detected quiver cells are treated as external reserved cells. InventorySlots does not classify them as normal progressive rows for sorting, store all, stack, restock, favorite-slot targeting, or inventory projection. This avoids InventorySlots moving or cleaning up BetterArchery quiver items as if they were regular inventory cells.
-
-This is intentionally conservative. It does not recreate BetterArchery's quiver UI or arrow rules; it only prevents InventorySlots from trampling that row.
+The character's `sighsorry.InventorySlots.BetterArcheryRow` value records the zero-based storage row for subsequent layout changes. For older saves with an equipped LeatherQuiver, the first three cells of the previous quiver row (`invrows + 1`, zero-based) are candidates. Only ammo moves into empty matching positions. The original item instances and stack counts are retained.
 
 ## Jewelcrafting
 

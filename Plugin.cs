@@ -19,6 +19,7 @@ namespace InventorySlots;
 
 [BepInPlugin(ModGUID, ModName, ModVersion)]
 [BepInDependency(BrowserJotunnGuid, BepInDependency.DependencyFlags.SoftDependency)]
+[BepInDependency(BetterArcheryGuid, BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency("sighsorry.STUWard", BepInDependency.DependencyFlags.SoftDependency)]
 [BepInIncompatibility("Azumatt.AzuExtendedPlayerInventory")]
 [BepInIncompatibility("shudnal.ExtraSlots")]

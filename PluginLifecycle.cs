@@ -31,6 +31,7 @@ public sealed partial class InventorySlotsPlugin
             InitializeYamlSync();
 
             InitializeValheimPlusCompatibility();
+            InitializeBetterArcheryCompatibility();
             _harmony.PatchAll();
             if (!IsDedicatedServer)
             {

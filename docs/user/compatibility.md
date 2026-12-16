@@ -51,7 +51,7 @@ InventorySlots cannot be combined with other slot owners declared incompatible: 
 | AdventureBackpacks / Smoothbrain Backpacks | Backpack slots and equipped-backpack synchronization. |
 | RustyBags | Bag/quiver slots and equipped-state synchronization. |
 | Magic Supremacy | MagicBelt slot with native Tome equipment and saved-state synchronization. |
-| BetterArchery | Conservative handling of its quiver/reserved cells. |
+| BetterArchery | Quiver slots stay separate from unlocked rows. Quiver contents follow the same grave rules as other items. Tested with 2.0.5. |
 | AzuCraftyBoxes | Shows nearby material counts/colors through its optional API. AzuCraftyBoxes remains responsible for consumption. |
 | Recycle N Reclaim | Grid/List support for the Reclaim tab. |
 | TooltipExpansion | Keeps InventorySlots' owned tooltip layouts separate from vanilla tooltip changes. |

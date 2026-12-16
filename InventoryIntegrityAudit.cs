@@ -127,6 +127,7 @@ public sealed partial class InventorySlotsPlugin
                 inventoryChanged = true;
             }
 
+            inventoryChanged |= SyncBetterArcheryQuiver(player, inventory);
             int targetHeight = EnsureForeignSlotItemsPreserved(
                 player,
                 inventory,

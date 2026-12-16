@@ -35,6 +35,8 @@ public static class Mathf
 public static class PlayerInitializationContract
 {
     private const int BaseRows = 4, MaxSupportedExtraRows = 5, QuickSlotPanelColumns = 3;
+    private const int InventoryWidth = 8;
+    private static object _managedQuiver;
     private static readonly List<SlotDefinition> SlotDefinitions = new();
     private static string QuickSlotProgressionCachePlayerId = "";
     private static int QuickSlotProgressionCachedRows, PlacementInvalidations, EquipmentInvalidations, Ensures;
@@ -102,6 +104,20 @@ public static class PlayerInitializationContract
                 "Load preservation must retain the original item");
         }
 
+        foreach (int slots in new[] { 9, 10, 15, 16, 24 })
+        {
+            Reset(slots);
+            int height = GetFullHeightForWidth(8);
+            Require(height == 9 + (slots + 9 + 7) / 8, "Native tail height changed");
+            _managedQuiver = new object();
+            Require(GetFullHeightForWidth(8) == height + 2 && GetQuiverStorageRow() == height + 1, "Quiver must follow equipment");
+            for (int y = 0; y < height + 2; y++)
+                for (int x = 0; x < 8; x++)
+                    Require(IsManagedQuiverSlot(new(x, y)) == (x < 3 && y == height + 1),
+                        "The quiver must not claim regular, equipment or spacer cells");
+            _managedQuiver = null;
+            Require(!IsManagedQuiverSlot(new(0, height + 1)), "Inactive quiver reserved a slot");
+        }
         Reset(9);
         OnPlayerAwake(null);
         OnPlayerAwake(new Player { Destroyed = true, View = new() { Valid = true } });

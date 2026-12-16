@@ -205,6 +205,7 @@ public sealed partial class InventorySlotsPlugin
     {
         bool convertedPovLayout = CompletePathOfValheimanLoad(player);
         RefreshNativeInventoryRows(player);
+        RestoreBetterArcheryQuiverRow(player);
         InvalidateInventoryPlacementCaches();
         InvalidateCustomEquipmentProjectionCache();
         ClearPendingSlotActions();
@@ -231,6 +232,7 @@ public sealed partial class InventorySlotsPlugin
         {
             PrunePendingSlotActions(player);
             EnsureInventoryState(player, InventoryStateEnsureReason.PlayerSave);
+            RecordBetterArcheryQuiverRow(player);
         }
 
         SaveSlotBackup(player);

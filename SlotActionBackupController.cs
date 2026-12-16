@@ -113,7 +113,7 @@ public sealed partial class InventorySlotsPlugin
         int width = inventory.GetWidth();
         int tailRows = GetSlotTailRows(width);
         Inventory backupInventory = new("InventorySlotsBackup", null, width, tailRows);
-        foreach (ItemData item in inventory.GetAllItemsInGridOrder().Where(item => item != null && item.m_gridPos.y >= GetFixedRegularRows()))
+        foreach (ItemData item in inventory.GetAllItemsInGridOrder().Where(IsSlotBackupItem))
         {
             ItemData clone = item.Clone();
             clone.m_gridPos = new Vector2i(clone.m_gridPos.x, clone.m_gridPos.y - GetFixedRegularRows());
@@ -191,6 +191,9 @@ public sealed partial class InventorySlotsPlugin
 
     private static bool HasAnySlotTailItem(Inventory inventory)
     {
-        return inventory.m_inventory.Any(item => item != null && item.m_gridPos.y >= GetFixedRegularRows());
+        return inventory.m_inventory.Any(IsSlotBackupItem);
     }
+
+    private static bool IsSlotBackupItem(ItemData item) =>
+        item != null && item.m_gridPos.y >= GetFixedRegularRows() && !IsManagedQuiverSlot(item.m_gridPos);
 }

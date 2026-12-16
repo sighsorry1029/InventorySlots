@@ -12,8 +12,15 @@ public sealed partial class InventorySlotsPlugin
         private readonly FieldInfo _quiverEnabledField;
         private readonly FieldInfo _quiverRowIndexField;
         private ConfigEntry<bool>? _quiverEnabledConfig;
-        private bool _quiverRowIndexResolved;
-        private int _quiverRowIndex;
+        internal bool Enabled => (_quiverEnabledConfig ??= _quiverEnabledField.GetValue(null) as ConfigEntry<bool>)?.Value == true;
+        internal int Row
+        {
+            get => (int)_quiverRowIndexField.GetValue(null)!;
+            set => _quiverRowIndexField.SetValue(null, value);
+        }
+
+        internal Type PluginType => _quiverRowIndexField.DeclaringType!;
+        internal FieldInfo RowField => _quiverRowIndexField;
 
         private BetterArcheryQuiverApi(FieldInfo quiverEnabledField, FieldInfo quiverRowIndexField)
         {
@@ -34,7 +41,8 @@ public sealed partial class InventorySlotsPlugin
             FieldInfo[] fields = type.GetFields(BindingFlags.Public | BindingFlags.Static);
             FieldInfo? quiverEnabledField = fields.FirstOrDefault(field => string.Equals(field.Name, "ConfigQuiverEnabled", StringComparison.OrdinalIgnoreCase));
             FieldInfo? quiverRowIndexField = fields.FirstOrDefault(field => string.Equals(field.Name, "QuiverRowIndex", StringComparison.OrdinalIgnoreCase));
-            if (quiverEnabledField == null || quiverRowIndexField == null)
+            if (quiverEnabledField?.FieldType != typeof(ConfigEntry<bool>) || quiverRowIndexField?.FieldType != typeof(int) ||
+                quiverRowIndexField.IsInitOnly || quiverRowIndexField.IsLiteral)
             {
                 detail = "quiver config fields were not found";
                 return false;
@@ -47,45 +55,10 @@ public sealed partial class InventorySlotsPlugin
 
         public bool IsQuiverCell(Vector2i pos, bool includeRestockableSlots)
         {
-            try
-            {
-                _quiverEnabledConfig ??= _quiverEnabledField.GetValue(null) as ConfigEntry<bool>;
-            }
-            catch
-            {
-                _quiverEnabledConfig = null;
-            }
-
-            if (_quiverEnabledConfig == null || !_quiverEnabledConfig.Value)
-            {
-                return false;
-            }
-
-            if (!_quiverRowIndexResolved || _quiverRowIndex == 0)
-            {
-                try
-                {
-                    _quiverRowIndex = _quiverRowIndexField.GetValue(null) is int rowIndex ? rowIndex : 0;
-                }
-                catch
-                {
-                    _quiverRowIndex = 0;
-                }
-
-                _quiverRowIndexResolved = _quiverRowIndex != 0;
-            }
-
-            if (_quiverRowIndex == 0)
-            {
-                return false;
-            }
-
-            if (pos.y == _quiverRowIndex - 1)
-            {
-                return true;
-            }
-
-            return pos.y == _quiverRowIndex && (includeRestockableSlots || pos.x > 2);
+            if (!Enabled) return false;
+            // Legacy layouts can change at SetLocalPlayer or on a pocket purchase.
+            int row = Row;
+            return row > 0 && (pos.y == row - 1 || pos.y == row && (includeRestockableSlots || pos.x > 2));
         }
     }
 }

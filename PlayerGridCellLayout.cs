@@ -170,6 +170,8 @@ public sealed partial class InventorySlotsPlugin
             if (element == null) continue;
             int y = i / geometry.Width;
             Vector2i pos = new(i % geometry.Width, y);
+            // Better Archery controls the three real quiver elements and their bindings.
+            if (y >= geometry.FixedRows && IsManagedQuiverSlot(pos)) continue;
             var cache = GetInventoryGridElementUiCache(element);
             if (cache != null)
             {
