@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.16
+
+- Made the **Quick Guide** easier to read with larger text, more space between lines and a darker background. The guide leaves room for the minimap and automatically reduces the font size when longer instructions need more space.
+- The **Codex** mod filter now shows cached sources immediately and looks up missing ones first. After you open the dropdown once, it keeps filling the cache while you browse the Codex list, even with the dropdown closed. Reopening the dropdown also skips measuring unchanged labels.
+- Updated the bundled ServerSync to release temporary network resources after login so they no longer accumulate across repeated connections.
+
 ## 2.0.15
 
 - Fixed a conflict with **Better Archery** that stopped automatic and manual pickup after the first 32 slots filled up. Both now use all unlocked inventory rows, even with the quiver enabled.

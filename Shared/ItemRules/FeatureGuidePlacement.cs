@@ -1,4 +1,5 @@
 using HarmonyLib;
+using TMPro;
 using UnityEngine;
 
 #if INVENTORY_SLOTS
@@ -9,6 +10,15 @@ namespace InventoryActions;
 public sealed partial class InventoryActionsPlugin
 #endif
 {
+    private const float FeatureGuideHorizontalPadding = 14f;
+    private const float FeatureGuideVerticalPadding = 12f;
+    private const float FeatureGuideToggleSize = 28f;
+    private const float FeatureGuideToggleInset = 4f;
+    private static readonly Color FeatureGuideBackgroundColor = new(0.055f, 0.035f, 0.025f, 0.72f);
+    private static readonly Color FeatureGuideTextColor = new(0.78f, 0.88f, 0.94f, 0.92f);
+    private static (TMP_Text? Title, TMP_Text? Body, TMP_FontAsset? Font, string? Text,
+        float Width, float Height, float ToggleWidth, bool Collapsed) _featureGuideMeasurement;
+
     private static readonly Vector3[] FeatureGuidePanelCorners = new Vector3[4];
     private static InventoryGui? _featureGuideLayoutGui;
     private static Animator? _featureGuideLayoutAnimator;
@@ -27,6 +37,7 @@ public sealed partial class InventoryActionsPlugin
 
     internal static void ClearFeatureGuideLayout()
     {
+        InvalidateFeatureGuideMeasurement();
         _featureGuideLayoutGui = null;
         _featureGuideLayoutAnimator = null;
     }
@@ -83,22 +94,117 @@ public sealed partial class InventoryActionsPlugin
         return animatedPanel.parent.TransformVector(offset);
     }
 
-    // Keep a screen-relative right edge regardless of inventory visibility or
-    // panel layout. The caller limits text width; panels may overlap this area.
-    private static bool TryGetFeatureGuideArea(RectTransform parent, out Rect area)
+    private static Rect GetFeatureGuideArea(RectTransform parent)
     {
         // This native-pose cache still serves quick-slot HUD and chat tooltips.
         // It does not participate in the guide's geometry.
         InventoryGui? gui = InventoryGui.instance;
         if (gui != null) RefreshFeatureGuideLayout(gui);
 
-        Rect screen = Rect.MinMaxRect(parent.rect.xMin + FeatureGuideGap, parent.rect.yMin + FeatureGuideGap,
-            parent.rect.xMax - FeatureGuideGap, parent.rect.yMax - FeatureGuideGap);
-        float left = screen.xMin;
-        float right = parent.rect.xMin + parent.rect.width * 0.75f - FeatureGuideGap;
-        float top = parent.rect.yMax - 40f;
-        area = new Rect(left, screen.yMin, Mathf.Max(0f, right - left), Mathf.Max(0f, top - screen.yMin));
+        Rect screen = parent.rect;
+        float left = screen.xMin + screen.width * 0.475f;
+        float right = screen.xMin + screen.width * 0.875f;
+        float top = screen.yMax - 40f;
+        float bottom = screen.yMax - screen.height * 0.48f;
+        Minimap? map = Minimap.instance;
+        if (map != null && map.m_mapImageSmall != null &&
+            TryGetFeatureGuidePanelBounds(map.m_mapImageSmall.rectTransform, parent, screen, out Rect bounds) &&
+            bounds.xMin > screen.xMin + screen.width * 0.5f && bounds.yMax > bottom && bounds.yMin < top)
+        {
+            right = Mathf.Min(right, bounds.xMin - 12f);
+        }
+        return Rect.MinMaxRect(left, bottom, right, top);
+    }
+
+    private static void InvalidateFeatureGuideMeasurement() => _featureGuideMeasurement = default;
+
+    private static bool LayoutFeatureGuide(RectTransform parent, RectTransform root, TMP_Text title, TMP_Text body,
+        string text, bool collapsed, float toggleWidth)
+    {
+        Rect area = GetFeatureGuideArea(parent);
+        float width = Mathf.Min(720f, Mathf.Floor(area.width - 2f * FeatureGuideHorizontalPadding));
+        float height = Mathf.Floor(area.height - 2f * FeatureGuideVerticalPadding);
+        if (width <= toggleWidth || height < FeatureGuideToggleSize || string.IsNullOrEmpty(text) ||
+            title.font == null || body.font == null) return false;
+
+        // Reposition without repeating TMP's wrapping passes when only the HUD origin moved.
+        var key = (title, body, body.font, text, width, height, toggleWidth, collapsed);
+        if (_featureGuideMeasurement != key)
+        {
+            InvalidateFeatureGuideMeasurement();
+            int split = text.IndexOf('\n');
+            title.text = split < 0 ? text : text.Substring(0, split);
+            title.color = FeatureGuideTextColor;
+            title.alignment = TextAlignmentOptions.Left;
+            title.textWrappingMode = TextWrappingModes.NoWrap;
+            title.enableAutoSizing = false;
+            title.overflowMode = TextOverflowModes.Truncate;
+            title.fontSize = 24f;
+            Vector2 heading = title.GetPreferredValues(title.text);
+            if (!(heading.x > 0f && heading.x < float.PositiveInfinity)) return false;
+            if (heading.x > width - toggleWidth)
+            {
+                title.fontSize = Mathf.Max(10f, Mathf.Floor(24f * (width - toggleWidth) / heading.x));
+                heading = title.GetPreferredValues(title.text);
+            }
+            float headerHeight = Mathf.Max(FeatureGuideToggleSize, Mathf.Ceil(heading.y) + 1f);
+            bool showBody = !collapsed && split >= 0 && split + 1 < text.Length;
+            float contentHeight = headerHeight;
+            if (showBody)
+            {
+                body.text = text.Substring(split + 1);
+                float available = height - headerHeight - 4f;
+                if (available < 1f || !FitFeatureGuideBody(body, width, available, out float bodyHeight)) return false;
+                SetFeatureGuideTextRect(body, headerHeight + 4f, width, bodyHeight);
+                contentHeight += 4f + bodyHeight;
+            }
+            else
+            {
+                width = Mathf.Min(width, Mathf.Ceil(heading.x) + 1f + toggleWidth);
+            }
+            body.gameObject.SetActive(showBody);
+            SetFeatureGuideTextRect(title, 0f, width - toggleWidth, headerHeight);
+            root.anchorMin = root.anchorMax = new Vector2(0.5f, 0.5f);
+            root.pivot = new Vector2(1f, 1f);
+            root.sizeDelta = new Vector2(width + 2f * FeatureGuideHorizontalPadding,
+                contentHeight + 2f * FeatureGuideVerticalPadding);
+            LayoutFeatureGuideToggle(collapsed, headerHeight, root.sizeDelta.x, toggleWidth);
+            _featureGuideMeasurement = key;
+        }
+        root.localPosition = new Vector3(area.xMax, area.yMax, 0f);
         return true;
+    }
+
+    private static bool FitFeatureGuideBody(TMP_Text body, float width, float available, out float height)
+    {
+        body.color = FeatureGuideTextColor;
+        body.alignment = TextAlignmentOptions.TopLeft;
+        body.textWrappingMode = TextWrappingModes.Normal;
+        body.enableAutoSizing = false;
+        body.lineSpacing = 4f;
+        body.paragraphSpacing = 15f;
+        body.overflowMode = TextOverflowModes.Overflow;
+        for (float size = 22f; ; size -= 1f)
+        {
+            body.fontSize = size;
+            height = Mathf.Ceil(body.GetPreferredValues(body.text, width, 0f).y) + 1f;
+            if (!(height > 1f && height < float.PositiveInfinity)) return false;
+            if (height <= available) return true;
+            if (size <= 10f)
+            {
+                body.overflowMode = TextOverflowModes.Ellipsis;
+                height = available;
+                return true;
+            }
+        }
+    }
+
+    private static void SetFeatureGuideTextRect(TMP_Text text, float y, float width, float height)
+    {
+        RectTransform rect = text.rectTransform;
+        rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0f, 1f);
+        rect.anchoredPosition = new Vector2(FeatureGuideHorizontalPadding, -FeatureGuideVerticalPadding - y);
+        rect.sizeDelta = new Vector2(width, height);
     }
 
     private static bool TryGetFeatureGuidePanelBounds(RectTransform? panel, RectTransform parent, Rect screen, out Rect bounds)

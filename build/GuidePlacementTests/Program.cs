@@ -58,8 +58,47 @@ internal static class Program
         }
     }
 
+    private static void CheckSizing()
+    {
+        var hud = new RectTransform { Size = new(1920, 1080) };
+        var root = new RectTransform();
+        var title = new TMPro.TMP_Text();
+        var body = new TMPro.TMP_Text();
+        Rect area = Guide.Area(hud);
+        Check(area.xMin == -48 && area.xMax == 720 && Math.Abs(area.yMin - 21.6f) < .01f, "Guide viewport");
+        const string shortGuide = "Guide\nShort text";
+        string longGuide = "Guide\n" + new string('a', 1250);
+        Check(Guide.Layout(hud, root, title, body, shortGuide) && body.fontSize == 22 && title.fontSize == 24 &&
+            body.lineSpacing == 4 && body.paragraphSpacing == 15 && body.Measures == 1, "Start at full size");
+        Check(Guide.Layout(hud, root, title, body, longGuide) && body.fontSize == 21 && body.Measures == 3 &&
+            root.Size.y <= area.height && body.rectTransform.Size.x == 720, "Use the largest fitting wrapped size");
+        Check(Guide.Layout(hud, root, title, body, longGuide) && body.Measures == 3, "Cache unchanged measurements");
+        hud.Size = new(1920, 1440);
+        Check(Guide.Layout(hud, root, title, body, longGuide) && body.fontSize == 22, "Regrow when height permits");
+        hud.Size = new(1920, 1080);
+        var map = Panel(hud, new(300, 200), new(1, 1), new(-40, -40));
+        Minimap.instance = new() { m_mapImageSmall = new() { rectTransform = map } };
+        Check(Guide.Layout(hud, root, title, body, longGuide) && root.localPosition.x == 608 &&
+            root.Size.x <= Guide.Area(hud).width && body.fontSize < 21, "Reserve a gap left of the small map");
+        map.anchoredPosition = new(-40, -600);
+        Equal(area, Guide.Area(hud), "Lower map does not constrain the guide");
+        Minimap.instance = null;
+        int before = body.Measures;
+        Check(Guide.Layout(hud, root, title, body, longGuide, true, 160) && !body.gameObject.activeSelf &&
+            body.Measures == before && root.Size.x < area.width && title.rectTransform.Size.x >= 60,
+            "Collapsed controller header skips body measurements and reserves toggle width");
+        Check(Guide.Layout(hud, root, title, body, shortGuide) && body.gameObject.activeSelf &&
+            body.fontSize == 22, "Expand with fresh text");
+        Check(Guide.Layout(hud, root, title, body, "Guide\n" + new string('x', 20000)) &&
+            body.overflowMode == TMPro.TextOverflowModes.Ellipsis && root.Size.y <= area.height,
+            "Extreme translations remain inside the guide");
+        Check(Guide.Layout(hud, root, title, body, shortGuide) && body.fontSize == 22 &&
+            body.overflowMode == TMPro.TextOverflowModes.Overflow, "Restore layout after overflow");
+    }
+
     private static void Main()
     {
+        CheckSizing();
         Check(Guide.Settled(null), "No animator permits live anchor capture");
         var animation = new Animator { Visible = true, State = new("inventory_show", 1) };
         Check(Guide.Settled(animation), "Completed native show permits anchor capture");
@@ -142,7 +181,7 @@ internal static class Program
         Equal(initial, Guide.Area(f.Hud), "Equipment, quick slots and crafting rail can overlap the guide");
 #endif
 
-        // Only the HUD viewport controls placement; inventory transforms do not.
+        // Inventory transforms must not affect placement.
         f = new Fixture();
         f.Canvas.Size = f.Hud.Size = new(2560, 1440);
         f.Canvas.Scale = new(.9f, .9f);

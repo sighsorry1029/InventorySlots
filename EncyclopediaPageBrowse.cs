@@ -79,18 +79,42 @@ public sealed partial class InventorySlotsPlugin
         private bool _returningToRows;
         private ReturningRowCheck? _returnCheck;
         private bool _resultsDirty = true, _visibilityChecked, _knownOnly;
-        private readonly List<Row> _pendingSources = new();
-        private readonly List<Row> _railSources = new(), _pickerSources = new();
+        // Each consumer can pause independently. A cached hint is already usable for
+        // display, so verify it only after discovering owners missing from the preview.
+        private sealed class SourceQueue
+        {
+            private readonly List<Row> _missing = new(), _cached = new();
+            internal bool HasMisses => _missing.Count != 0;
+            internal List<Row> Batch => HasMisses ? _missing : _cached;
+            internal bool Complete => Batch.Count == 0;
+            internal int Next;
+
+            internal void Add(Row row)
+            {
+                var batch = row.CachedOwner == null ? _missing : _cached;
+                row.SourceQueueIndex = batch.Count;
+                batch.Add(row);
+            }
+
+            internal void Clear()
+            {
+                _missing.Clear();
+                _cached.Clear();
+                Next = 0;
+            }
+        }
+
+        private readonly SourceQueue _gridSources = new(), _railSources = new(), _pickerSources = new();
         private readonly Dictionary<string, int> _sourceCounts = new(StringComparer.Ordinal);
         private readonly Dictionary<int, int> _sourceGroupCounts = new();
         private readonly List<string> _sourceChoices = new();
         private readonly HashSet<string> _duplicateSourceNames = new(StringComparer.OrdinalIgnoreCase);
         private string? _selectedSource;
         private int _availableSourceGroups = -1;
-        private int _sourceChoicesVersion, _nextSource, _gridSourceCount, _requiredSourceCount, _sourceWorkFrame;
-        private (int First, int Capacity, int End) _sourceViewport;
+        private int _sourceChoicesVersion, _sourceWorkFrame;
+        private (int First, int Capacity, List<Row> Batch) _sourceViewport;
         private bool _awaitingSourceHints, _showingSourcePreview, _sourcePreviewChanged;
-        private bool WaitingForSources => _nextSource < _gridSourceCount && !_showingSourcePreview;
+        private bool WaitingForSources => !_gridSources.Complete && !_showingSourcePreview;
         private readonly BrowserSourceRequests _sourceRequests = new();
         private Dictionary<string, AssetBundle>? _sourceBundles;
         private CraftingRecipeSortMode ListGroupOrTier => _listSort == CodexListSort.Tier && !ListByMod
@@ -162,9 +186,9 @@ public sealed partial class InventorySlotsPlugin
 
         private void ContinueSourceSearch()
         {
-            if (IsDetail || _nextSource >= _pendingSources.Count || _sourceWorkFrame == Time.frameCount) return;
-            // Group/tier sorting needs no owners. Only verify picker choices while the popup is open.
-            if (_nextSource >= _requiredSourceCount && !_sourcePicker.IsOpen) return;
+            if (IsDetail || _sourceWorkFrame == Time.frameCount) return;
+            bool picker = _sourcePicker.HasOpened && !_pickerSources.Complete;
+            if (_gridSources.Complete && _railSources.Complete && !picker) return;
             if (_awaitingSourceHints && CodexSourceCache.IsReady)
             {
                 _awaitingSourceHints = false;
@@ -178,24 +202,29 @@ public sealed partial class InventorySlotsPlugin
             _sourceWorkFrame = Time.frameCount;
             if (!PrepareBrowserVanillaAssets()) return;
 
-            // Keep background work below the budget for a list the player is actively waiting for.
+            // A cold grid must finish first. Otherwise discover missing dropdown
+            // entries before checking hints or unrelated sibling categories.
+            var queue = foreground || _gridSources.HasMisses ? _gridSources :
+                picker && _pickerSources.HasMisses ? _pickerSources :
+                !_gridSources.Complete ? _gridSources :
+                !_railSources.Complete ? _railSources : _pickerSources;
+            var batch = queue.Batch;
+            bool open = _sourcePicker.IsOpen && queue != _railSources;
             float start = Time.realtimeSinceStartup;
-            float budget = foreground ? .0015f : .00035f;
-            _pendingSources[_nextSource].Item.PrefabOwners?.PrepareBulk();
+            float budget = foreground ? .0015f : open ? .0008f : .00035f;
+            batch[queue.Next].Item.PrefabOwners?.PrepareBulk();
             if (Time.realtimeSinceStartup - start >= budget) return;
-            int boundary = _nextSource < _gridSourceCount ? _gridSourceCount :
-                _nextSource < _requiredSourceCount ? _requiredSourceCount : _pendingSources.Count;
-            PrioritizeVisibleSources(boundary);
-            int end = Math.Min(_nextSource + (foreground ? 24 : 4), boundary);
+            PrioritizeVisibleSources(batch, queue.Next);
+            int end = Math.Min(queue.Next + (foreground ? 24 : open ? 12 : 4), batch.Count);
             bool choicesChanged = false;
-            for (int index = _nextSource; index < end; index++)
+            for (int index = queue.Next; index < end; index++)
             {
                 if (Time.realtimeSinceStartup - start >= budget) break;
-                var row = _pendingSources[index];
+                var row = batch[index];
                 // Start subsequent lookups while Unity is loading the front row. Publish in queue order
                 // so cached group boundaries and picker counts change together at the same checkpoints.
-                if (!_sourceRequests.TryResolve(row.Item, ref _sourceBundles) || index != _nextSource) continue;
-                _nextSource++;
+                if (!_sourceRequests.TryResolve(row.Item, ref _sourceBundles) || index != queue.Next) continue;
+                queue.Next++;
                 string? owner = row.Item.SourceOwner;
                 if (row.InSourceChoices && row.ChoiceOwner != owner)
                 {
@@ -207,7 +236,7 @@ public sealed partial class InventorySlotsPlugin
                     if (owner != null) choicesChanged |= CountSource(owner);
                     row.ChoiceOwner = owner;
                 }
-                if (_nextSource <= _gridSourceCount && row.DisplayedOwner != owner)
+                if (queue == _gridSources && row.DisplayedOwner != owner)
                     _sourcePreviewChanged = true;
                 else if (_selectedSource != null && !row.InSourceChoices && row.DisplayedOwner != owner)
                 {
@@ -217,32 +246,34 @@ public sealed partial class InventorySlotsPlugin
                 }
             }
             if (choicesChanged) UpdateSourceChoices();
-            if (_nextSource == _gridSourceCount && (foreground || _sourcePreviewChanged))
+            if (queue.Next < batch.Count) return;
+            batch.Clear();
+            queue.Next = 0;
+            if (queue == _gridSources && queue.Complete && (foreground || _sourcePreviewChanged))
             {
                 _resultsDirty = true;
                 _view.RefreshAt = 0f;
             }
-            if (_nextSource == _pendingSources.Count) _sourceBundles = null;
+            if (_gridSources.Complete && _railSources.Complete && _pickerSources.Complete) _sourceBundles = null;
         }
 
-        private void PrioritizeVisibleSources(int boundary)
+        private void PrioritizeVisibleSources(List<Row> batch, int next)
         {
             int first = _topRow * Columns;
-            var viewport = (first, Capacity, boundary);
+            var viewport = (first, Capacity, batch);
             if (_sourceViewport == viewport) return;
             _sourceViewport = viewport;
             _sourceRequests.Reprioritize();
-            int next = _nextSource;
             int end = Math.Min(first + Capacity, _results.Count);
-            for (int i = first; i < end && next < boundary; i++)
+            for (int i = first; i < end && next < batch.Count; i++)
             {
                 var row = _results[i];
                 int index = row.SourceQueueIndex;
-                if (index < next || index >= boundary || _pendingSources[index] != row) continue;
-                var displaced = _pendingSources[next];
-                _pendingSources[index] = displaced;
+                if (index < next || index >= batch.Count || batch[index] != row) continue;
+                var displaced = batch[next];
+                batch[index] = displaced;
                 displaced.SourceQueueIndex = index;
-                _pendingSources[next] = row;
+                batch[next] = row;
                 row.SourceQueueIndex = next++;
             }
         }
@@ -346,7 +377,7 @@ public sealed partial class InventorySlotsPlugin
                 }
                 _visibilityChecked = true;
             }
-            if (_resultsDirty) BuildResults(keepScrollAnchor: _sourcePreviewChanged && _nextSource >= _gridSourceCount);
+            if (_resultsDirty) BuildResults(keepScrollAnchor: _sourcePreviewChanged && _gridSources.Complete);
             if (_view.LookupTarget is { } id && id != _current && _catalog.Items.TryGetValue(id, out var hit) &&
                 Visible(hit, knownOnly) && EncyclopediaCatalog.HasVisibleRoute(_view.Player, hit, knownOnly))
             {
@@ -400,12 +431,11 @@ public sealed partial class InventorySlotsPlugin
             int first = _topRow * Columns;
             string? anchorId = keepScrollAnchor && first > 0 && first < _results.Count ? _results[first].Item.Id : null;
             var words = EncyclopediaSearch.Words(_query);
-            _pendingSources.Clear();
+            _gridSources.Clear();
             _railSources.Clear();
             _pickerSources.Clear();
             _sourceCounts.Clear();
             _sourceGroupCounts.Clear();
-            _nextSource = 0;
             _sourceWorkFrame = Time.frameCount;
             _sourceViewport = default;
             _sourceBundles = null;
@@ -437,7 +467,7 @@ public sealed partial class InventorySlotsPlugin
                     }
                     owner = row.CachedOwner;
                     if (!row.InSourceChoices) _railSources.Add(row);
-                    else if (matches && needGridSources) _pendingSources.Add(row);
+                    else if (matches && needGridSources) _gridSources.Add(row);
                     else _pickerSources.Add(row);
                 }
                 // The picker describes the category before either the typed name or selected owner is applied.
@@ -460,7 +490,7 @@ public sealed partial class InventorySlotsPlugin
                 }
                 _results.Add(row);
             }
-            if (_selectedSource != null && _selectedGroup.Length != 0 && _results.Count == 0 && _pendingSources.Count == 0)
+            if (_selectedSource != null && _selectedGroup.Length != 0 && _results.Count == 0 && _gridSources.Complete)
             {
                 // Clearing the last ineligible group also widens the picker to the whole kind.
                 _selectedGroup = "";
@@ -468,11 +498,6 @@ public sealed partial class InventorySlotsPlugin
                 BuildResults();
                 return;
             }
-            _gridSourceCount = _pendingSources.Count;
-            _pendingSources.AddRange(_railSources);
-            _requiredSourceCount = _pendingSources.Count;
-            _pendingSources.AddRange(_pickerSources);
-            for (int i = 0; i < _pendingSources.Count; i++) _pendingSources[i].SourceQueueIndex = i;
             UpdateSourceChoices();
             // A cold view waits for one complete result. A warm view already has an
             // order; hold its labels and boundaries steady until verification completes.

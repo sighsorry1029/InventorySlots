@@ -10,7 +10,10 @@ namespace InventoryActions;
 public sealed partial class InventoryActionsPlugin
 #endif
 {
-    private const float FeatureGuideGap = 12;
+    private static void LayoutFeatureGuideToggle(bool collapsed, float headerHeight, float width, float toggleWidth) { }
+    public static bool Layout(RectTransform hud, RectTransform root, TMPro.TMP_Text title, TMPro.TMP_Text body,
+        string text, bool collapsed = false, float toggle = FeatureGuideToggleSize) =>
+        LayoutFeatureGuide(hud, root, title, body, text, collapsed, toggle);
     public static bool Settled(Animator? animator) => IsInventoryPanelAnimationSettled(animator);
 #if INVENTORY_SLOTS
     private static class InventoryClient
@@ -66,11 +69,7 @@ public sealed partial class InventoryActionsPlugin
         _craftingGroupRail = rail;
     }
 #endif
-    public static Rect Area(RectTransform hud)
-    {
-        if (!TryGetFeatureGuideArea(hud, out Rect area)) throw new System.Exception("Guide area missing");
-        return area;
-    }
+    public static Rect Area(RectTransform hud) => GetFeatureGuideArea(hud);
     public static void Awake(InventoryGui gui) => typeof(FeatureGuideLayoutAwakePatch)
         .GetMethod("Postfix", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, new object[] { gui });
     public static void Destroy(InventoryGui gui) => typeof(FeatureGuideLayoutDestroyPatch)

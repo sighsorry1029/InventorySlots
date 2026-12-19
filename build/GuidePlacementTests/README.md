@@ -7,7 +7,9 @@ before the first opening, intermediate and interrupted animations, panel
 movement/resizing/overlap, transformed inventory ancestors, resolution/UI scale
 changes, descendant stat/rail panels, independent quick-slot motion, absent
 animators and GUI destruction/recreation. The guide is anchored to the HUD
-viewport independently of all panels, even when the inventory GUI is absent.
+viewport independently of inventory panels and reserves room for the small map.
+A deterministic text probe checks the 22-point ceiling, wrapped height, measurement
+reuse, collapse/expand, controller label space and recovery after resizing.
 The native-pose cache remains available for the quick-slot HUD and chat tooltips.
 The guide does not write native transforms.
 

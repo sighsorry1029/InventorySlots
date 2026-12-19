@@ -18,7 +18,7 @@ public sealed partial class InventoryActionsPlugin
     {
         string chord = GetFeatureGuideCycleHint(GetControllerFeatureGuideToggleDisplay());
         label.text = chord;
-        label.fontSize = 12f;
+        label.fontSize = 16f;
         label.lineSpacing = 0f;
         label.alignment = TextAlignmentOptions.Center;
         label.textWrappingMode = TextWrappingModes.NoWrap;

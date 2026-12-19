@@ -68,13 +68,6 @@ public sealed partial class InventorySlotsPlugin
         public int FeatureGuideToggleInputHandlerId;
         public Sprite? TriangleUiSprite;
         public string FeatureGuideExpandedText = "";
-        public string FeatureGuideMeasuredText = "";
-        public int FeatureGuideMeasuredFontId;
-        public float FeatureGuideNaturalWidth = 500f;
-        public float FeatureGuideTitleWidth;
-        public float FeatureGuideTitleHeight = 18f;
-        public float FeatureGuideWrappedWidth = -1f;
-        public float FeatureGuideWrappedHeight = 176f;
         public float NextFeatureGuideTextRefreshTime;
         public RectTransform? InventoryWheelHint;
         public RectTransform? InventoryWheelHintBackground;

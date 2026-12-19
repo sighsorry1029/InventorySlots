@@ -12,6 +12,12 @@ namespace HarmonyLib
 
 namespace UnityEngine
 {
+    public readonly record struct Color(float r, float g, float b, float a);
+    public sealed class GameObject
+    {
+        public bool activeSelf;
+        public void SetActive(bool active) => activeSelf = active;
+    }
     public readonly record struct Vector2(float x, float y)
     {
         public static implicit operator Vector2(Vector3 value) => new(value.x, value.y);
@@ -61,6 +67,10 @@ namespace UnityEngine
     }
     public sealed class RectTransform : Transform
     {
+        public Vector2 anchorMin, anchorMax;
+        public Vector2 pivot { get => Pivot; set => Pivot = value; }
+        public Vector2 sizeDelta { get => Size; set => Size = value; }
+        public Vector3 localPosition;
         public Vector2 anchoredPosition;
         public Vector2 Anchor = new(.5f, .5f);
         public Vector2 Pivot = new(.5f, .5f);
@@ -79,6 +89,8 @@ namespace UnityEngine
     }
     public static class Mathf
     {
+        public static float Floor(float value) => MathF.Floor(value);
+        public static float Ceil(float value) => MathF.Ceiling(value);
         public static float Min(float a, float b) => Math.Min(a, b);
         public static float Max(float a, float b) => Math.Max(a, b);
         public static int Max(int a, int b) => Math.Max(a, b);
@@ -96,6 +108,44 @@ namespace UnityEngine
         public bool GetBool(string name) => Visible;
         public bool IsInTransition(int layer) => Transition;
         public AnimatorStateInfo GetCurrentAnimatorStateInfo(int layer) => State;
+    }
+}
+
+public sealed class Minimap
+{
+    public static Minimap? instance;
+    public sealed class MapImage { public UnityEngine.RectTransform rectTransform = new(); }
+    public MapImage? m_mapImageSmall;
+}
+
+namespace TMPro
+{
+    using UnityEngine;
+    public enum TextAlignmentOptions { Left, TopLeft }
+    public enum TextWrappingModes { NoWrap, Normal }
+    public enum TextOverflowModes { Overflow, Truncate, Ellipsis }
+    public sealed class TMP_FontAsset { }
+    public sealed class TMP_Text
+    {
+        public string text = "";
+        public TMP_FontAsset font = new();
+        public RectTransform rectTransform = new();
+        public GameObject gameObject = new();
+        public float fontSize, lineSpacing, paragraphSpacing;
+        public Color color;
+        public TextAlignmentOptions alignment;
+        public TextWrappingModes textWrappingMode;
+        public TextOverflowModes overflowMode;
+        public bool enableAutoSizing;
+        public int Measures;
+        // Deterministic monospaced probe, not a simulation of Valheim's font metrics.
+        public Vector2 GetPreferredValues(string value, float width = float.PositiveInfinity, float height = 0f)
+        {
+            Measures++;
+            float natural = value.Length * fontSize * 0.5f;
+            float rows = Math.Max(1, MathF.Ceiling(natural / width));
+            return new(Math.Min(natural, width), rows * fontSize);
+        }
     }
 }
 

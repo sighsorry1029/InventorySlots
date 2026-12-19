@@ -9,15 +9,6 @@ namespace InventoryActions;
 public sealed partial class InventoryActionsPlugin
 {
     private const string FeatureGuideRootName = "InventoryActions_FeatureGuideHudHint";
-    private const float FeatureGuideMaximumContentWidth = 500f;
-    private const float FeatureGuideMinimumSideContentWidth = 320f;
-    private const float FeatureGuideFallbackContentHeight = 176f;
-    private const float FeatureGuideGap = 12f;
-    private const float FeatureGuideHorizontalPadding = 10f;
-    private const float FeatureGuideVerticalPadding = 8f;
-    private const float FeatureGuideToggleSize = 24f;
-    private static readonly Color FeatureGuideBackgroundColor = new(0.055f, 0.035f, 0.025f, 0.64f);
-    private static readonly Color FeatureGuideTextColor = new(0.78f, 0.88f, 0.94f, 0.92f);
     private static readonly Color FeatureGuideToggleColor = new(1f, 0.663f, 0.302f, 0.92f);
     private static readonly UnityAction FeatureGuideToggleAction = ToggleFeatureGuideCollapsed;
 
@@ -32,14 +23,6 @@ public sealed partial class InventoryActionsPlugin
     private static TMP_FontAsset? _featureGuideFont;
     private static Material? _featureGuideFontMaterial;
     private static string _featureGuideExpandedText = "";
-    private static string _featureGuideBody = "";
-    private static string _featureGuideTitle = "";
-    private static string _featureGuideMeasuredText = "";
-    private static int _featureGuideMeasuredFontId;
-    private static float _featureGuideMeasuredWidth = -1f;
-    private static Vector2 _featureGuideMeasuredSize = new(FeatureGuideMaximumContentWidth, FeatureGuideFallbackContentHeight);
-    private static float _featureGuideNaturalContentWidth = FeatureGuideMaximumContentWidth;
-    private static float _featureGuideTitleWidth = 180f;
     private static float _nextFeatureGuideTextRefreshTime;
     private static float _nextFeatureGuideFontLookupTime;
 
@@ -62,21 +45,24 @@ public sealed partial class InventoryActionsPlugin
         }
 
         EnsureFeatureGuideHud(parent);
-        if (_featureGuideRoot == null || _featureGuideText == null)
+        if (_featureGuideRoot == null || _featureGuideTitleText == null || _featureGuideText == null)
         {
             HideFeatureGuideHud();
             return;
         }
 
         ApplyFeatureGuideFont(_featureGuideText);
-        if (_featureGuideTitleText != null) ApplyFeatureGuideFont(_featureGuideTitleText);
+        ApplyFeatureGuideFont(_featureGuideTitleText);
         if (_featureGuideToggleArrow != null)
         {
             ApplyFeatureGuideFont(_featureGuideToggleArrow);
         }
 
         RefreshFeatureGuideText();
-        SetFeatureGuideActive(LayoutFeatureGuide(parent));
+        float toggleWidth = ShowControllerFeatureGuideToggle() && _featureGuideToggleArrow != null
+            ? ConfigureControllerFeatureGuideLabel(_featureGuideToggleArrow) : FeatureGuideToggleSize;
+        SetFeatureGuideActive(LayoutFeatureGuide(parent, _featureGuideRoot, _featureGuideTitleText,
+            _featureGuideText, _featureGuideExpandedText, IsFeatureGuideCollapsed(), toggleWidth));
         UpdateFeatureGuideToggleInputLayer();
     }
 
@@ -170,8 +156,6 @@ public sealed partial class InventoryActionsPlugin
         text.alignment = alignment;
         text.textWrappingMode = TextWrappingModes.Normal;
         text.enableAutoSizing = false;
-        text.fontSize = 12f;
-        text.lineSpacing = -3f;
         text.overflowMode = TextOverflowModes.Overflow;
         text.color = FeatureGuideTextColor;
         text.raycastTarget = false;
@@ -258,7 +242,7 @@ public sealed partial class InventoryActionsPlugin
         if (!controllerHints) guide = AddInventoryButtonGuideHint(guide);
         string favoriteKey = _favoriteModifierKey != null ? GetShortcutDisplayText(_favoriteModifierKey.Value) : "";
         string restockKey = controllerHints ? GetFavoriteRestockControllerDisplay() : GetContainerRestockKeyDisplayText();
-        string expanded = AddFeatureGuideToggleHint(AddTidyPackGuideHint(guide))
+        _featureGuideExpandedText = AddFeatureGuideToggleHint(AddTidyPackGuideHint(guide))
             .Replace("{favoriteKey}", string.IsNullOrWhiteSpace(favoriteKey) ? "—" : favoriteKey)
             .Replace("{useKey}", GetFeatureGuideUseKeyDisplayText())
             .Replace("{restockKey}", string.IsNullOrWhiteSpace(restockKey) ? "—" : restockKey)
@@ -270,22 +254,6 @@ public sealed partial class InventoryActionsPlugin
             .Replace("{modeAction}", GetInventoryControllerActionDisplay("JoyButtonA"))
             .Replace("{removeAction}", GetInventoryControllerActionDisplay("JoyButtonX"))
             .Replace("{closeAction}", GetInventoryControllerActionDisplay("JoyButtonB"));
-        if (!string.Equals(_featureGuideExpandedText, expanded, StringComparison.Ordinal))
-        {
-            _featureGuideExpandedText = expanded;
-            int lineBreak = expanded.IndexOf('\n');
-            _featureGuideTitle = lineBreak >= 0 ? expanded.Substring(0, lineBreak) : expanded;
-            _featureGuideBody = lineBreak >= 0 ? expanded.Substring(lineBreak + 1) : "";
-            Vector2 natural = _featureGuideText.GetPreferredValues(expanded);
-            _featureGuideNaturalContentWidth = IsUsableFeatureGuideMeasurement(natural.x)
-                ? Mathf.Clamp(Mathf.Ceil(natural.x) + 1f, FeatureGuideMinimumSideContentWidth, FeatureGuideMaximumContentWidth)
-                : FeatureGuideMaximumContentWidth;
-            Vector2 titleNatural = _featureGuideText.GetPreferredValues(_featureGuideTitle);
-            _featureGuideTitleWidth = IsUsableFeatureGuideMeasurement(titleNatural.x)
-                ? Mathf.Ceil(titleNatural.x) + 1f
-                : 180f;
-            InvalidateFeatureGuideMeasurement();
-        }
     }
 
     private static string DisplayFeatureGuideBinding(string value) => string.IsNullOrWhiteSpace(value) ? "—" : value;
@@ -328,98 +296,7 @@ public sealed partial class InventoryActionsPlugin
         }
     }
 
-    private static bool LayoutFeatureGuide(RectTransform parent)
-    {
-        if (_featureGuideRoot == null || _featureGuideText == null || _featureGuideTitleText == null)
-        {
-            return false;
-        }
-
-        bool collapsed = IsFeatureGuideCollapsed();
-        string displayText = _featureGuideBody;
-        if (!string.Equals(_featureGuideText.text, displayText, StringComparison.Ordinal))
-        {
-            _featureGuideText.text = displayText;
-            InvalidateFeatureGuideMeasurement();
-        }
-
-        float toggleWidth = ShowControllerFeatureGuideToggle() && _featureGuideToggleArrow != null
-            ? ConfigureControllerFeatureGuideLabel(_featureGuideToggleArrow) : FeatureGuideToggleSize;
-        float collapsedWidth = _featureGuideTitleWidth + FeatureGuideHorizontalPadding * 2f + toggleWidth;
-        float expandedWidth = Mathf.Max(collapsedWidth, _featureGuideNaturalContentWidth + FeatureGuideHorizontalPadding * 2f);
-        if (!TryGetFeatureGuideArea(parent, out Rect guideArea) ||
-            guideArea.width < Mathf.Max(160f, toggleWidth + 36f) || guideArea.height < 48f) return false;
-        float desiredWidth = Mathf.Min(collapsed ? collapsedWidth : expandedWidth, guideArea.width);
-
-        float contentWidth = Mathf.Max(1f, desiredWidth - FeatureGuideHorizontalPadding * 2f);
-        float bodyHeight = collapsed || displayText.Length == 0 ? 0f : MeasureFeatureGuideText(displayText, contentWidth).y;
-        float desiredHeight = FeatureGuideToggleSize + FeatureGuideVerticalPadding * 2f + bodyHeight;
-        float height = Mathf.Min(desiredHeight, guideArea.height);
-        _featureGuideText.overflowMode = height + 0.1f < desiredHeight
-            ? TextOverflowModes.Truncate
-            : TextOverflowModes.Overflow;
-
-        RectTransform root = _featureGuideRoot;
-        root.anchorMin = root.anchorMax = new Vector2(0.5f, 0.5f);
-        root.pivot = new Vector2(1f, 1f);
-        root.localPosition = new Vector3(Mathf.Round(guideArea.xMax), Mathf.Round(guideArea.yMax), 0f);
-        root.sizeDelta = new Vector2(Mathf.Ceil(desiredWidth), Mathf.Ceil(height));
-
-        RectTransform textRect = _featureGuideText.rectTransform;
-        textRect.anchorMin = textRect.anchorMax = new Vector2(0f, 1f);
-        textRect.pivot = new Vector2(0f, 1f);
-        textRect.anchoredPosition = new Vector2(FeatureGuideHorizontalPadding, -FeatureGuideVerticalPadding - FeatureGuideToggleSize);
-        textRect.sizeDelta = new Vector2(contentWidth, Mathf.Max(1f, height - FeatureGuideVerticalPadding * 2f - FeatureGuideToggleSize));
-        textRect.localScale = Vector3.one;
-        textRect.localRotation = Quaternion.identity;
-        _featureGuideText.gameObject.SetActive(!collapsed);
-        _featureGuideTitleText.text = _featureGuideTitle;
-        RectTransform titleRect = _featureGuideTitleText.rectTransform;
-        titleRect.anchorMin = titleRect.anchorMax = new Vector2(0f, 1f);
-        titleRect.pivot = new Vector2(0f, 1f);
-        titleRect.anchoredPosition = new Vector2(FeatureGuideHorizontalPadding, -FeatureGuideVerticalPadding);
-        titleRect.sizeDelta = new Vector2(Mathf.Max(1f, contentWidth - toggleWidth), FeatureGuideToggleSize);
-        LayoutFeatureGuideToggle(collapsed, desiredWidth, toggleWidth);
-        return true;
-    }
-
-    private static Vector2 MeasureFeatureGuideText(string value, float width)
-    {
-        if (_featureGuideText == null)
-        {
-            return new Vector2(width, FeatureGuideFallbackContentHeight);
-        }
-
-        int fontId = _featureGuideText.font != null && !IsUnityNull(_featureGuideText.font)
-            ? _featureGuideText.font.GetInstanceID()
-            : 0;
-        if (!string.Equals(_featureGuideMeasuredText, value, StringComparison.Ordinal) ||
-            _featureGuideMeasuredFontId != fontId ||
-            Mathf.Abs(_featureGuideMeasuredWidth - width) > 0.1f)
-        {
-            Vector2 preferred = _featureGuideText.GetPreferredValues(value, width, 0f);
-            _featureGuideMeasuredSize = IsUsableFeatureGuideMeasurement(preferred.y)
-                ? new Vector2(width, Mathf.Ceil(preferred.y) + 1f)
-                : new Vector2(width, FeatureGuideFallbackContentHeight);
-            _featureGuideMeasuredText = value;
-            _featureGuideMeasuredFontId = fontId;
-            _featureGuideMeasuredWidth = width;
-        }
-
-        return _featureGuideMeasuredSize;
-    }
-
-    private static bool IsUsableFeatureGuideMeasurement(float value) =>
-        value >= 1f && !float.IsNaN(value) && !float.IsInfinity(value);
-
-    private static void InvalidateFeatureGuideMeasurement()
-    {
-        _featureGuideMeasuredText = "";
-        _featureGuideMeasuredFontId = 0;
-        _featureGuideMeasuredWidth = -1f;
-    }
-
-    private static void LayoutFeatureGuideToggle(bool collapsed, float width, float toggleWidth)
+    private static void LayoutFeatureGuideToggle(bool collapsed, float headerHeight, float width, float toggleWidth)
     {
         if (_featureGuideToggle == null || _featureGuideToggleArrow == null)
         {
@@ -429,7 +306,8 @@ public sealed partial class InventoryActionsPlugin
         RectTransform toggle = _featureGuideToggle;
         toggle.anchorMin = toggle.anchorMax = new Vector2(0f, 1f);
         toggle.pivot = new Vector2(0f, 1f);
-        toggle.anchoredPosition = new Vector2(Mathf.Max(0f, width - toggleWidth - 4f), -FeatureGuideVerticalPadding);
+        toggle.anchoredPosition = new Vector2(Mathf.Max(0f, width - toggleWidth - FeatureGuideToggleInset),
+            -FeatureGuideVerticalPadding - (headerHeight - FeatureGuideToggleSize) * 0.5f);
         toggle.sizeDelta = new Vector2(toggleWidth, FeatureGuideToggleSize);
         toggle.localScale = Vector3.one;
         toggle.localRotation = Quaternion.identity;
@@ -552,8 +430,6 @@ public sealed partial class InventoryActionsPlugin
         _featureGuideFont = null;
         _featureGuideFontMaterial = null;
         _featureGuideExpandedText = "";
-        _featureGuideBody = "";
-        _featureGuideTitle = "";
         _nextFeatureGuideTextRefreshTime = 0f;
         _nextFeatureGuideFontLookupTime = 0f;
         InvalidateFeatureGuideMeasurement();

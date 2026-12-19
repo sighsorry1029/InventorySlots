@@ -21,12 +21,14 @@ public sealed partial class InventorySlotsPlugin
             private readonly RectTransform _input, _toggle, _chip, _clear, _backdrop, _popup, _scrollArea;
             private readonly TMP_Text _arrow, _chipLabel;
             private readonly Scrollbar _bar;
-            private readonly List<(Button Button, TMP_Text Label, InventorySlotsSimpleTooltipHover Hover, string? Owner)> _rows = new();
+            private readonly List<(Button Button, TMP_Text Label, InventorySlotsSimpleTooltipHover Hover, string? Owner,
+                TMP_FontAsset? Font, float FontSize, int Language, float TextWidth)> _rows = new();
             private int _first, _visible, _language = -1, _choicesVersion = -1, _chipVersion = -1;
             private string? _shownSource;
             private bool _detail, _editing;
             private float _width, _maxHeight;
             internal bool IsOpen { get; private set; }
+            internal bool HasOpened { get; private set; }
             internal GameObject ToggleTarget => _toggle.gameObject;
 
             internal SourcePicker(EncyclopediaPage page)
@@ -177,17 +179,15 @@ public sealed partial class InventorySlotsPlugin
                 if (IsOpen) { Close(); return; }
                 if (!_page.CanInteract || _page.IsDetail) return;
                 if (_page.SearchFocused) _page._search.DeactivateInputField();
-                _first = 0;
                 _backdrop.SetAsLastSibling();
                 _backdrop.gameObject.SetActive(true);
                 _toggle.SetAsLastSibling();
                 _popup.SetAsLastSibling();
-                IsOpen = true;
+                HasOpened = IsOpen = true;
                 _popup.gameObject.SetActive(true);
                 _arrow.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 90f);
                 int selected = _page._selectedSource is { } key ? _page._sourceChoices.IndexOf(key) + 1 : 0;
-                Draw();
-                ScrollTo(selected - _visible + 1);
+                Draw(selected);
                 if (IsGamepadActiveSafe() && EventSystem.current is { alreadySelecting: false } events)
                     events.SetSelectedGameObject(_rows[Mathf.Clamp(selected - _first, 0, _visible - 1)].Button.gameObject);
             }
@@ -254,12 +254,12 @@ public sealed partial class InventorySlotsPlugin
                 return true;
             }
 
-            private void Draw()
+            private void Draw(int? reveal = null)
             {
                 int total = _page._sourceChoices.Count + 1;
                 _choicesVersion = _page._sourceChoicesVersion;
                 _visible = Mathf.Clamp(Mathf.FloorToInt(_maxHeight / RowHeight), 1, total);
-                _first = Mathf.Clamp(_first, 0, LastRow);
+                _first = Mathf.Clamp(reveal.HasValue ? reveal.Value - _visible + 1 : _first, 0, LastRow);
                 float height = Mathf.Min(_maxHeight, RowHeight * total);
                 float step = height / _visible;
                 var size = new Vector2(_width, height);
@@ -271,18 +271,29 @@ public sealed partial class InventorySlotsPlugin
                 while (_rows.Count < _visible) AddRow();
                 for (int slot = 0; slot < _rows.Count; slot++)
                 {
-                    var (button, label, hover, _) = _rows[slot];
+                    var row = _rows[slot];
+                    var button = row.Button;
                     button.gameObject.SetActive(slot < _visible);
                     if (slot >= _visible) continue;
                     int index = _first + slot;
                     string? key = index == 0 ? null : _page._sourceChoices[index - 1];
-                    _rows[slot] = (button, label, hover, key);
+                    row.Owner = key;
+                    var label = row.Label;
                     string name = _page.GetSourceLabel(key);
                     SetTopLeftRectLayout((RectTransform)button.transform, new Vector2(1f, -slot * step),
                         new Vector2(Mathf.Max(1f, size.x - (LastRow > 0 ? 13f : 2f)), step - 1f));
-                    label.text = name;
+                    if (label.text != name || row.Font != label.font || row.FontSize != label.fontSize ||
+                        row.Language != _uiLocalizationVersion)
+                    {
+                        label.text = name;
+                        row.Font = label.font;
+                        row.FontSize = label.fontSize;
+                        row.Language = _uiLocalizationVersion;
+                        row.TextWidth = label.GetPreferredValues(name).x;
+                    }
+                    _rows[slot] = row;
                     label.color = key == _page._selectedSource ? SelectedColor : _arrow.color;
-                    hover.Configure(label.GetPreferredValues(name).x > label.rectTransform.rect.width ? name : "", "");
+                    row.Hover.Configure(row.TextWidth > label.rectTransform.rect.width ? name : "", "");
                     button.navigation = new Navigation
                     {
                         mode = Navigation.Mode.Explicit,
@@ -302,7 +313,7 @@ public sealed partial class InventorySlotsPlugin
                 label.overflowMode = TextOverflowModes.Ellipsis;
                 SetStretchRectLayout(label.rectTransform, new Vector2(7f, 0f), new Vector2(-7f, 0f));
                 var hover = rect.gameObject.AddComponent<InventorySlotsSimpleTooltipHover>();
-                _rows.Add((button, label, hover, null));
+                _rows.Add((button, label, hover, null, null, 0f, -1, 0f));
             }
         }
     }

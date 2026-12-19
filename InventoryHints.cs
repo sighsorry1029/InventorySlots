@@ -17,15 +17,6 @@ namespace InventorySlots;
 public sealed partial class InventorySlotsPlugin
 {
     private const float MouseWheelHintScale = 2f;
-    private const float FeatureGuideMaxContentWidth = 500f;
-    private const float FeatureGuideMinimumSideContentWidth = 320f;
-    private const float FeatureGuideFallbackContentHeight = 176f;
-    private const float FeatureGuideGap = 12f;
-    private const float FeatureGuideHorizontalPadding = 10f;
-    private const float FeatureGuideVerticalPadding = 8f;
-    private const float FeatureGuideToggleSize = 24f;
-    private const float FeatureGuideToggleInset = 4f;
-    private const float FeatureGuideToggleGap = 4f;
     private const float HotbarSwitchHintIconSize = 14f;
     private const float HotbarSwitchHintIconGap = 4f;
     private const float HotbarSwitchHintHorizontalPadding = 4f;
@@ -42,7 +33,6 @@ public sealed partial class InventorySlotsPlugin
     private const string HotbarSwitchHintIconName = "DirectionIcon";
     private const string HotbarSwitchHintTextName = "Label";
 
-    private static readonly Color FeatureGuideBackgroundColor = new(0.055f, 0.035f, 0.025f, 0.64f);
     private static readonly Color FeatureGuideToggleColor = new(1f, 0.663f, 0.302f, 0.92f);
     private static readonly Vector3[] HotbarElementWorldCorners = new Vector3[4];
     private static readonly Vector3[] InventoryWheelHintWorldCorners = new Vector3[4];
@@ -489,128 +479,16 @@ public sealed partial class InventorySlotsPlugin
             return;
         }
 
-        TMP_Text titleText = TooltipUi.FeatureGuideHudTitleText;
-        TMP_Text bodyText = TooltipUi.FeatureGuideHudHintText;
-        ConfigureFeatureGuideText(titleText, TextWrappingModes.NoWrap);
-        ConfigureFeatureGuideText(bodyText, TextWrappingModes.Normal);
-        RefreshFeatureGuideText(titleText, bodyText);
-        RefreshFeatureGuideMeasurementCache(titleText, bodyText);
-
-        bool collapsed = IsFeatureGuideCollapsed();
+        RefreshFeatureGuideText();
         float toggleWidth = ShowControllerFeatureGuideToggle() && TooltipUi.FeatureGuideToggleChord != null
             ? ConfigureControllerFeatureGuideLabel(TooltipUi.FeatureGuideToggleChord) : FeatureGuideToggleSize;
-        float desiredTextWidth = Mathf.Clamp(
-            TooltipUi.FeatureGuideNaturalWidth,
-            FeatureGuideMinimumSideContentWidth,
-            FeatureGuideMaxContentWidth);
-        float minimumHeaderOuterWidth =
-            FeatureGuideHorizontalPadding +
-            TooltipUi.FeatureGuideTitleWidth +
-            FeatureGuideToggleGap +
-            toggleWidth +
-            FeatureGuideToggleInset;
-        float desiredExpandedOuterWidth = Mathf.Max(
-            desiredTextWidth + FeatureGuideHorizontalPadding * 2f,
-            minimumHeaderOuterWidth);
-        if (!TryGetFeatureGuideArea(parent, out Rect guideArea) ||
-            guideArea.width < Mathf.Max(160f, toggleWidth + 36f) || guideArea.height < 48f)
-        {
-            SetHintActive(TooltipUi.FeatureGuideHudHint, false);
-            UpdateFeatureGuideToggleInputLayer();
-            return;
-        }
-        float expandedOuterWidth = Mathf.Min(desiredExpandedOuterWidth, guideArea.width);
-
-        float expandedBodyWidth = Mathf.Max(
-            1f,
-            expandedOuterWidth - FeatureGuideHorizontalPadding * 2f);
-        float measuredExpandedBodyHeight = GetFeatureGuideExpandedBodyHeight(
-            bodyText,
-            expandedBodyWidth);
-        float headerHeight = Mathf.Max(
-            TooltipUi.FeatureGuideTitleHeight,
-            FeatureGuideToggleSize);
-        float maximumBodyHeight = Mathf.Max(
-            1f, guideArea.height - headerHeight - FeatureGuideVerticalPadding * 2f);
-        float expandedBodyHeight = Mathf.Min(measuredExpandedBodyHeight, maximumBodyHeight);
-
-        bodyText.overflowMode = expandedBodyHeight + 0.1f < measuredExpandedBodyHeight
-            ? TextOverflowModes.Truncate
-            : TextOverflowModes.Overflow;
-        float expandedOuterHeight =
-            headerHeight +
-            expandedBodyHeight +
-            FeatureGuideVerticalPadding * 2f;
-
-        float collapsedOuterWidth = Mathf.Min(
-            expandedOuterWidth,
-            Mathf.Max(1f, minimumHeaderOuterWidth));
-        float collapsedOuterHeight = headerHeight + FeatureGuideVerticalPadding * 2f;
-        float actualOuterWidth = collapsed ? collapsedOuterWidth : expandedOuterWidth;
-        float actualOuterHeight = collapsed ? collapsedOuterHeight : expandedOuterHeight;
-        float availableTitleWidth = Mathf.Max(
-            1f,
-            actualOuterWidth -
-            FeatureGuideHorizontalPadding -
-            FeatureGuideToggleGap -
-            toggleWidth -
-            FeatureGuideToggleInset);
-        float renderedTitleWidth = Mathf.Min(
-            TooltipUi.FeatureGuideTitleWidth,
-            availableTitleWidth);
-
-        TooltipUi.FeatureGuideHudHint.anchorMin = new Vector2(0.5f, 0.5f);
-        TooltipUi.FeatureGuideHudHint.anchorMax = new Vector2(0.5f, 0.5f);
-        TooltipUi.FeatureGuideHudHint.pivot = new Vector2(1f, 1f);
-        TooltipUi.FeatureGuideHudHint.localPosition = new Vector3(
-            guideArea.xMax,
-            guideArea.yMax,
-            0f);
-        TooltipUi.FeatureGuideHudHint.sizeDelta = new Vector2(
-            actualOuterWidth,
-            actualOuterHeight);
-
-        RectTransform titleRect = titleText.rectTransform;
-        titleRect.anchorMin = new Vector2(0f, 1f);
-        titleRect.anchorMax = new Vector2(0f, 1f);
-        titleRect.pivot = new Vector2(0f, 1f);
-        titleRect.anchoredPosition = new Vector2(
-            FeatureGuideHorizontalPadding,
-            -FeatureGuideVerticalPadding -
-            (headerHeight - TooltipUi.FeatureGuideTitleHeight) * 0.5f);
-        titleRect.sizeDelta = new Vector2(
-            renderedTitleWidth,
-            TooltipUi.FeatureGuideTitleHeight);
-        titleText.overflowMode = renderedTitleWidth + 0.1f < TooltipUi.FeatureGuideTitleWidth
-            ? TextOverflowModes.Truncate
-            : TextOverflowModes.Overflow;
-
-        RectTransform bodyRect = bodyText.rectTransform;
-        bodyRect.anchorMin = new Vector2(0f, 1f);
-        bodyRect.anchorMax = new Vector2(0f, 1f);
-        bodyRect.pivot = new Vector2(0f, 1f);
-        bodyRect.anchoredPosition = new Vector2(
-            FeatureGuideHorizontalPadding,
-            -FeatureGuideVerticalPadding - headerHeight);
-        bodyRect.sizeDelta = new Vector2(expandedBodyWidth, expandedBodyHeight);
-        bodyText.gameObject.SetActive(!collapsed);
-
-        LayoutFeatureGuideToggle(collapsed, headerHeight, actualOuterWidth, toggleWidth);
-        SetHintActive(TooltipUi.FeatureGuideHudHint, true);
+        bool shown = LayoutFeatureGuide(parent, TooltipUi.FeatureGuideHudHint, TooltipUi.FeatureGuideHudTitleText,
+            TooltipUi.FeatureGuideHudHintText, TooltipUi.FeatureGuideExpandedText, IsFeatureGuideCollapsed(), toggleWidth);
+        SetHintActive(TooltipUi.FeatureGuideHudHint, shown);
         UpdateFeatureGuideToggleInputLayer();
     }
 
-    private static void ConfigureFeatureGuideText(TMP_Text text, TextWrappingModes wrappingMode)
-    {
-        text.alignment = TextAlignmentOptions.TopLeft;
-        text.textWrappingMode = wrappingMode;
-        text.enableAutoSizing = false;
-        text.fontSize = 12f;
-        text.lineSpacing = -3f;
-        text.color = new Color(0.78f, 0.88f, 0.94f, 0.92f);
-    }
-
-    private static void RefreshFeatureGuideText(TMP_Text title, TMP_Text body)
+    private static void RefreshFeatureGuideText()
     {
         if (string.IsNullOrEmpty(TooltipUi.FeatureGuideExpandedText) ||
             Time.unscaledTime >= TooltipUi.NextFeatureGuideTextRefreshTime)
@@ -664,16 +542,6 @@ public sealed partial class InventorySlotsPlugin
                 .Replace("{closeAction}", GetInventoryControllerActionDisplay("JoyButtonB"));
         }
 
-        string titleValue = GetFeatureGuideTitle(TooltipUi.FeatureGuideExpandedText);
-        string bodyValue = GetFeatureGuideBody(TooltipUi.FeatureGuideExpandedText);
-        if (!string.Equals(title.text, titleValue, StringComparison.Ordinal))
-        {
-            title.text = titleValue;
-        }
-        if (!string.Equals(body.text, bodyValue, StringComparison.Ordinal))
-        {
-            body.text = bodyValue;
-        }
     }
 
     private static string DisplayFeatureGuideBinding(string value) => string.IsNullOrWhiteSpace(value) ? "—" : value;
@@ -686,109 +554,11 @@ public sealed partial class InventorySlotsPlugin
             : "<b>InventorySlots quick guide</b>\nTap {menuAction} on a selected slot: actions menu; ↑↓ select, {modeAction} apply, {closeAction} back\nFrom the slot beside S (player bottom row / chest top row), press toward S to select it; {modeAction}: sort\nOptional shortcuts on the selected player slot, <color=#FFA94D>[{favoriteAction}]</color>: Favorite · <color=#FFA94D>[{sortAction}]</color>: Sort focused inventory/chest\n<color=#FFA94D>[{rulesAction}] / [{excludeAction}]</color>: Restock targets / pickup exclusions (register a picked-up player item)\nRelease modifier; D-pad down from the last visible player row: Restock / Exclude / Trash; left/right: enabled buttons\nAuto stays collapsed on gamepad: only the selected button expands; moving away retracts it. On: always expanded; Off: hidden\n{modeAction}: Open Restock/Exclude or register a held player item; Trash: delete the held quantity\nOn buttons, up: player inventory; down: open chest\nLook at a chest, <color=#FFA94D>[Hold {useKey}]</color>: Store matching items nearby. Regular favorites keep their default or item target (Off keeps all)\nLook at a chest, <color=#FFA94D>[Hold {restockKey}]</color>: Refill favorites using per-stack targets and empty-slot modes\nRules: ↑↓ rows; ←→ controls; {modeAction} use/edit; {removeAction} remove; {closeAction} close\nQuantity edit: ↑ increase / ↓ decrease; {modeAction}/{closeAction} finish (auto-saved)\nCustom slots and rules: <color=#FFA94D>config/InventorySlots/InventorySlots.yml</color>");
     }
 
-    private static string GetFeatureGuideTitle(string expandedText)
-    {
-        int lineBreak = expandedText.IndexOf('\n');
-        return lineBreak >= 0 ? expandedText.Substring(0, lineBreak) : expandedText;
-    }
-
-    private static string GetFeatureGuideBody(string expandedText)
-    {
-        int lineBreak = expandedText.IndexOf('\n');
-        return lineBreak >= 0 && lineBreak + 1 < expandedText.Length
-            ? expandedText.Substring(lineBreak + 1)
-            : "";
-    }
-
     private static void InvalidateFeatureGuideTextAndMeasurements()
     {
         TooltipUi.FeatureGuideExpandedText = "";
-        TooltipUi.FeatureGuideMeasuredText = "";
-        TooltipUi.FeatureGuideMeasuredFontId = 0;
-        TooltipUi.FeatureGuideWrappedWidth = -1f;
         TooltipUi.NextFeatureGuideTextRefreshTime = 0f;
-    }
-
-    private static void RefreshFeatureGuideMeasurementCache(TMP_Text title, TMP_Text body)
-    {
-        string expandedText = TooltipUi.FeatureGuideExpandedText;
-        int fontId = body.font != null && !IsUnityNull(body.font)
-            ? body.font.GetInstanceID()
-            : 0;
-        if (string.Equals(TooltipUi.FeatureGuideMeasuredText, expandedText, StringComparison.Ordinal) &&
-            TooltipUi.FeatureGuideMeasuredFontId == fontId)
-        {
-            return;
-        }
-
-        Vector2 expandedNatural = MeasureFeatureGuideNaturalText(
-            body,
-            GetFeatureGuideBody(expandedText),
-            new Vector2(FeatureGuideMaxContentWidth, FeatureGuideFallbackContentHeight));
-        Vector2 titleNatural = MeasureFeatureGuideNaturalText(
-            title,
-            GetFeatureGuideTitle(expandedText),
-            new Vector2(180f, 18f));
-
-        TooltipUi.FeatureGuideMeasuredText = expandedText;
-        TooltipUi.FeatureGuideMeasuredFontId = fontId;
-        TooltipUi.FeatureGuideNaturalWidth = Mathf.Min(
-            FeatureGuideMaxContentWidth,
-            expandedNatural.x);
-        TooltipUi.FeatureGuideTitleWidth = titleNatural.x;
-        TooltipUi.FeatureGuideTitleHeight = titleNatural.y;
-        TooltipUi.FeatureGuideWrappedWidth = -1f;
-    }
-
-    private static float GetFeatureGuideExpandedBodyHeight(TMP_Text text, float contentWidth)
-    {
-        if (Mathf.Abs(TooltipUi.FeatureGuideWrappedWidth - contentWidth) > 0.1f)
-        {
-            Vector2 preferred = MeasureFeatureGuideText(
-                text,
-                GetFeatureGuideBody(TooltipUi.FeatureGuideExpandedText),
-                contentWidth,
-                new Vector2(contentWidth, FeatureGuideFallbackContentHeight));
-            TooltipUi.FeatureGuideWrappedWidth = contentWidth;
-            TooltipUi.FeatureGuideWrappedHeight = preferred.y;
-        }
-
-        return TooltipUi.FeatureGuideWrappedHeight;
-    }
-
-    private static Vector2 MeasureFeatureGuideText(
-        TMP_Text text,
-        string value,
-        float width,
-        Vector2 fallback)
-    {
-        Vector2 preferred = text.GetPreferredValues(value ?? "", width, 0f);
-        if (!IsUsableUiMeasurement(preferred.x) ||
-            !IsUsableUiMeasurement(preferred.y))
-        {
-            return fallback;
-        }
-
-        return new Vector2(
-            Mathf.Ceil(preferred.x) + 1f,
-            Mathf.Ceil(preferred.y) + 1f);
-    }
-
-    private static Vector2 MeasureFeatureGuideNaturalText(
-        TMP_Text text,
-        string value,
-        Vector2 fallback)
-    {
-        Vector2 preferred = text.GetPreferredValues(value ?? "");
-        if (!IsUsableUiMeasurement(preferred.x) ||
-            !IsUsableUiMeasurement(preferred.y))
-        {
-            return fallback;
-        }
-
-        return new Vector2(
-            Mathf.Ceil(preferred.x) + 1f,
-            Mathf.Ceil(preferred.y) + 1f);
+        InvalidateFeatureGuideMeasurement();
     }
 
     private static bool IsUsableUiMeasurement(float value) =>

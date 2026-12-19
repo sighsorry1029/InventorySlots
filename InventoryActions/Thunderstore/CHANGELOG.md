@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.1
+
+- Made the **Quick Guide** easier to read with larger text, more space between lines and a darker background. The guide leaves room for the minimap and automatically reduces the font size when longer instructions need more space.
+- Updated the bundled ServerSync to release temporary network resources after login so they no longer accumulate across repeated connections.
+
 ## 1.3.0
 
 - Restock and Quick Stack now share a target for each occupied favorite stack without an item rule. **Default Restock Percentage** starts at 50%. For wood that stacks to 50, Restock tops up to 25 and Quick Stack can store the excess from a regular backpack slot. Set an item's rule to **Off** to keep its whole favorite stack and skip restocking it.

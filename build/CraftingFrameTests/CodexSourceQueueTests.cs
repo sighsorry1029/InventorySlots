@@ -13,16 +13,20 @@ internal static class CodexSourceQueueTests
         var page = CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(root.FullName, "EncyclopediaPageBrowse.cs"))).GetRoot();
         var members = page.DescendantNodes().OfType<ClassDeclarationSyntax>().Single(c => c.Identifier.ValueText == "EncyclopediaPage").Members;
         string production = string.Concat(members.Where(m =>
+            m is ClassDeclarationSyntax type && type.Identifier.ValueText == "SourceQueue" ||
             m is MethodDeclarationSyntax method && method.Identifier.ValueText is "BuildResults" or "ContinueSourceSearch" or "CompareSources" or
                 "CountSource" or "UpdateSourceChoices" or "GetSourceLabel" or "GetOutputGroups" or "AdjustSourceGroups" or "PrioritizeVisibleSources" ||
             m is PropertyDeclarationSyntax property && property.Identifier.ValueText == "WaitingForSources" ||
             m is FieldDeclarationSyntax field && field.Declaration.Variables.Any(v => v.Identifier.ValueText is
                 "_selectedSource" or "_sourceChoices" or "_sourceCounts" or "_railSources" or "_sourceViewport" or "_duplicateSourceNames" or
-                "_gridSourceCount" or "_sourcePreviewChanged" or "_pendingSources" or "_availableSourceGroups" or "_sourceGroupCounts")));
+                "_sourceWorkFrame" or "_sourcePreviewChanged" or "_availableSourceGroups" or "_sourceGroupCounts")));
+        var picker = CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(root.FullName, "EncyclopediaPageSourcePicker.cs"))).GetRoot();
+        var measure = picker.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == "Draw")
+            .DescendantNodes().OfType<IfStatementSyntax>().Single(s => s.Statement.ToString().Contains("GetPreferredValues"));
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
             .Select(path => MetadataReference.CreateFromFile(path));
         var compilation = CSharpCompilation.Create("CodexSourceQueueRegression", new[] {
-            CSharpSyntaxTree.ParseText(Host.Replace("/* production */", production)),
+            CSharpSyntaxTree.ParseText(Host.Replace("/* production */", production).Replace("/* measure */", measure.ToFullString())),
             CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(root.FullName, "EncyclopediaSearch.cs")))
         }, references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         using var stream = new MemoryStream();
@@ -44,7 +48,13 @@ public sealed class QueueHost
     private int _topRow, LastRow, ListGroupOrTier;
     private const int Columns = 1;
     private int Capacity = 8;
-    private sealed class Picker { public bool IsOpen; }
+    private sealed class Picker
+    {
+        public bool HasOpened;
+        public bool IsOpen { get; private set; }
+        public void Open() => HasOpened = IsOpen = true;
+        public void Close() => IsOpen = false;
+    }
     private readonly Picker _sourcePicker = new();
     private SourceRequests _sourceRequests => new SourceRequests(this);
     private sealed class SourceRequests(QueueHost host)
@@ -132,8 +142,38 @@ public sealed class QueueHost
     }
     private void Tick() { Time.frameCount++; ContinueSourceSearch(); }
     private static void Check(bool condition, string name) { if (!condition) throw new Exception("Codex source queue: " + name); }
+    private sealed class Label
+    {
+        public string text = "";
+        public object font = new();
+        public float fontSize = 14;
+        public int Calls;
+        public (float x, float y) GetPreferredValues(string text) { Calls++; return (text.Length * fontSize, fontSize); }
+    }
+    private static void CheckMeasurements()
+    {
+        var label = new Label();
+        int _uiLocalizationVersion = 1;
+        (object Font, float FontSize, int Language, float TextWidth) row = default;
+        float Width(string name)
+        {
+            /* measure */
+            return row.TextWidth;
+        }
+        Check(Width("Valheim") == 98 && Width("Valheim") == 98 && label.Calls == 1, "same row reuses measured width");
+        Check(Width("New") == 42 && label.Calls == 2, "recycled row measures its new name");
+        label.fontSize = 16;
+        Check(Width("New") == 48 && label.Calls == 3, "changed label size invalidates width");
+        label.font = new object();
+        Width("New");
+        _uiLocalizationVersion++;
+        Width("New"); Width("New");
+        Check(label.Calls == 5, "changed font or language remeasures once");
+        Console.WriteLine("Codex picker measurements passed (reuse, row changes, font, size and language).");
+    }
     public static void Run()
     {
+        CheckMeasurements();
         new QueueHost().CheckQueue();
         new QueueHost().CheckWarm();
         new QueueHost().CheckPicker();
@@ -141,6 +181,7 @@ public sealed class QueueHost
         new QueueHost().CheckUnverifiedSourceGroups();
         new QueueHost().CheckSourceGroupPriority();
         new QueueHost().CheckViewportPriority();
+        new QueueHost().CheckPickerCachePriority();
         new QueueHost().CheckPendingSort();
     }
     private void CheckPendingSort()
@@ -169,29 +210,70 @@ public sealed class QueueHost
     private void CheckViewportPriority()
     {
         _kind = 0; Capacity = 2; LastRow = 10;
-        for (int i = 9; i >= 0; i--) Add("priority " + i, "Valheim");
+        for (int i = 39; i >= 0; i--) Add("priority " + i.ToString("D2"), "Valheim");
         Add("other tab piece", "Other", kind: 1);
         _topRow = 3;
         BuildResults();
         ManifestReady = true;
         Tick(); Tick();
         Check(Reads.Count == 0 && Owners.Calls == 0, "a plain grid does not inspect any prefab source or prepare the bulk index");
-        _sourcePicker.IsOpen = true;
+        _sourcePicker.Open();
         Tick(); Tick();
-        Check(Reads.Take(2).SequenceEqual(new[] { "priority 3", "priority 4" }),
+        Check(Reads.Take(2).SequenceEqual(new[] { "priority 03", "priority 04" }),
             "opening the picker checks the visible grid before offscreen entries");
-        int count = Reads.Count;
-        _sourcePicker.IsOpen = false;
-        Tick(); Tick();
-        Check(count == Reads.Count, "closing the picker pauses work immediately");
-        _topRow = 0;
-        _sourcePicker.IsOpen = true;
+        Check(Reads.Count == 12, "expanded picker takes a larger slice");
+        _sourcePicker.Close();
         Tick();
-        Check(Reads.Skip(count).Take(2).SequenceEqual(new[] { "priority 0", "priority 1" }), "scrolling prioritizes the new viewport");
+        Check(Reads.Count == 16, "closing the picker continues with only the idle allowance");
+        int count = Reads.Count;
+        _topRow = 0;
+        _sourcePicker.Open();
+        Tick();
+        Check(Reads.Skip(count).Take(2).SequenceEqual(new[] { "priority 00", "priority 01" }), "scrolling prioritizes the new viewport");
+        _sourcePicker.Close();
         for (int i = 0; i < 9; i++) Tick();
-        Check(Reads.Count == 10 && Reads.Distinct().Count() == 10 && !Reads.Contains("other tab piece"),
+        Check(Reads.Count == 40 && Reads.Distinct().Count() == 40 && !Reads.Contains("other tab piece"),
             "the picker covers exactly the active kind, without scanning other tabs");
-        Console.WriteLine("Codex source demand passed (closed picker, scrolling, pause and active kind).");
+        Console.WriteLine("Codex source demand passed (first use, scrolling, idle completion and active kind).");
+    }
+    private void CheckPickerCachePriority()
+    {
+        Capacity = 1;
+        _kind = 0;
+        Add("aaa cached visible", "Replacement");
+        Hint("aaa cached visible", "Removed Owner");
+        Add("bbb vanilla", "Valheim");
+        Hint("bbb vanilla", "Valheim");
+        Add("zzz new", "New Owner");
+        Add("hidden new", "Secret", known: false);
+        ManifestReady = true;
+        BuildResults();
+        Check(_sourceChoices.SequenceEqual(new[] { "", "mod.Removed Owner" }) && Reads.Count == 0,
+            "picker shows valid hints without launching live checks");
+        _sourcePicker.Open();
+        Tick(); Tick();
+        Check(Reads.SequenceEqual(new[] { "zzz new" }) && _sourceChoices.Contains("mod.New Owner"),
+            "offscreen cache miss wins over visible cached vanilla and mod entries");
+        _sourcePicker.Close();
+        IsDetail = true; Tick();
+        Check(Reads.Count == 1, "a detail page suspends picker warming");
+        IsDetail = false; Tick();
+        Check(Reads.Count == 3 && _sourceChoices.SequenceEqual(new[] { "", "mod.New Owner", "mod.Replacement" }),
+            "idle checks correct stale hints without including undiscovered entries");
+        _sourcePicker.Open(); Tick(); BuildResults(); Tick();
+        Check(Reads.Count == 3, "reopening and refreshing reuse live owners");
+
+        _selectedSource = "mod.Replacement";
+        _query = "filter";
+        Add("filter visible", "Replacement");
+        Hint("filter visible", "Replacement");
+        Add("outside query", "Missing Choice");
+        BuildResults(); Tick();
+        Check(Reads.Last() == "outside query" && _sourceChoices.Contains("mod.Missing Choice") &&
+            _results.Single().Item.Id == "filter visible", "picker misses precede cached grid checks without changing the query");
+        Tick();
+        Check(Reads.Last() == "filter visible", "grid hints still get verified");
+        Console.WriteLine("Codex picker priority passed (partial cache, stale owners, filtered grid and reopening).");
     }
     private void CheckSourceGroups()
     {
@@ -377,10 +459,11 @@ public sealed class QueueHost
         ManifestReady = true;
         _view.RefreshAt = 100f;
         Tick(); Tick();
-        Check(Reads.Count == 4 && Reads.Take(4).SequenceEqual(new[] { "b", "c", "d", "e" }) && !_resultsDirty && _results[0].DisplayedOwner == "",
-            "a cached view validates its visible rows first and keeps its painted group while checks are in progress");
+        Check(Reads.SequenceEqual(new[] { "d", "e", "f" }) && !_resultsDirty && _results[0].DisplayedOwner == "",
+            "a warm grid discovers missing owners first and keeps its painted order until verification finishes");
         Tick();
-        Check(Reads.Count == 6 && _resultsDirty && _view.RefreshAt == 0f, "batch completion requests corrected layout");
+        Check(Reads.Skip(3).SequenceEqual(new[] { "b", "c", "a" }) && _resultsDirty && _view.RefreshAt == 0f,
+            "verification prioritizes visible cached entries and requests one corrected layout");
         BuildResults(keepScrollAnchor: _sourcePreviewChanged);
         Check(_topRow == 0 && _results.Select(r => r.Item.Id).SequenceEqual(new[] { "b", "e", "c", "d", "a", "f" }) &&
             _results[4].DisplayedOwner == OwnerOf("Zulu"), "live owner wins and the old first visible prefab remains in view");
@@ -403,7 +486,7 @@ public sealed class QueueHost
         Add("pieceHidden", "HiddenMod", 1, false, "build");
         Add("pieceOther", "OtherMod", 1, group: "other");
         _kind = 0;
-        _sourcePicker.IsOpen = true;
+        _sourcePicker.Open();
         BuildResults();
         Check(_results.Count == 30 && !WaitingForSources, "group list published while sources are cold");
         ContinueSourceSearch();
@@ -415,19 +498,22 @@ public sealed class QueueHost
         Check(Reads.Count == 0 && Owners.Calls == 1, "bulk preparation that spends the frame budget defers individual reads");
         Tick();
         ContinueSourceSearch();
-        Check(Reads.Count == 4, "one background batch per frame");
-        LookupCost = .001f;
+        Check(Reads.Count == 12, "only one boosted batch per frame");
+        LookupCost = .00045f;
         Tick();
-        Check(Reads.Count == 5, "elapsed-time budget stops an idle batch");
+        Check(Reads.Count == 14, "elapsed-time budget stops the boosted batch");
+        _sourcePicker.Close();
+        Tick();
+        Check(Reads.Count == 15, "elapsed-time budget stops an idle batch");
         LookupCost = 0f;
         ListByMod = true;
         _kind = 1; _selectedGroup = "build";
         BuildResults();
         Check(WaitingForSources && _results.Count == 0, "mod view waits for a stable block");
         ContinueSourceSearch();
-        Check(Reads.Count == 5, "query change did not perform immediate source work");
+        Check(Reads.Count == 15, "query change did not perform immediate source work");
         Tick();
-        Check(Reads.Skip(5).SequenceEqual(new[] { "pieceZ", "pieceA" }), "visible filtered candidates preempt background work");
+        Check(Reads.Skip(15).SequenceEqual(new[] { "pieceZ", "pieceA" }), "visible filtered candidates preempt background work");
         Check(_resultsDirty && _view.RefreshAt == 0 && !WaitingForSources, "foreground completion requests a redraw");
         BuildResults();
         Check(_results.Select(r => r.Item.Id).SequenceEqual(new[] { "pieceA", "pieceZ" }), "complete vanilla-first mod order");
@@ -442,7 +528,7 @@ public sealed class QueueHost
         IsDetail = true; Tick();
         IsDetail = false; _returnCheck = new object(); Tick();
         _returnCheck = null; _view.RefreshAt = 0f; Tick();
-        Check(Reads.Count == 8, "detail, row validation and pending refresh defer idle work");
+        Check(Reads.Count == 18, "detail, row validation and pending refresh defer idle work");
         _view.RefreshAt = 100f;
         for (int i = 0; i < 12; i++) Tick();
         Check(Reads.Count == 33 && Reads.Distinct().Count() == 33 && !_resultsDirty && _view.RefreshAt == 100f,
