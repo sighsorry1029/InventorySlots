@@ -98,6 +98,8 @@ internal static class CraftingRecipeRowReuseHooks
         },
         [CraftFromRow + "::Prefix"] = new[] { "FB81490335C4C09CD07F5BF149B4EDFD97C05796B3950361ACE4C307ADFA6E58" },
         [PovUpgradeRecipe] = new[] { DirectRefUpgradeShape },
+        // PoV 7.6.2 excludes spirit damage when selecting a reference item. Row handling is unchanged.
+        [PovRefNow] = new[] { "668209120418CF3E3AEEC8944CB7A4D2B5AC2C33631A93D51B93AE39424D3ACB" },
         // PoV 7.5.3 caches the optional SeneaLUI field. It still removes the pair
         // when it destroys its row. Only rows released from the native list can be reused.
         [UpgradeCleanup] = new[] { "E3C021D210174322748E5DCD4B849ACB6D38C859DB8796D6F1E5F04BA8BE6453" },

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.17
+
+- Fixed a compatibility check that logged warnings and disabled recipe row reuse with **Path of Valheiman 7.6.2**. The crafting list now reuses its rows when refreshed, including when **InteropFixes** is installed.
+
 ## 2.0.16
 
 - Made the **Quick Guide** easier to read with larger text, more space between lines and a darker background. The guide leaves room for the minimap and automatically reduces the font size when longer instructions need more space.
