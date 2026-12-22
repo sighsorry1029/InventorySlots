@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.2
+
+- The **Quick Guide** now wraps at sentence and step boundaries when possible, keeps Korean words and shortcuts like **[Alt + Mouse1]** together, and indents continuation lines.
+
 ## 1.3.1
 
 - Made the **Quick Guide** easier to read with larger text, more space between lines and a darker background. The guide leaves room for the minimap and automatically reduces the font size when longer instructions need more space.

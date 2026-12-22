@@ -1,3 +1,6 @@
+using System.Collections.Generic;
+using System.Text;
+using System.Text.RegularExpressions;
 using HarmonyLib;
 using TMPro;
 using UnityEngine;
@@ -152,9 +155,8 @@ public sealed partial class InventoryActionsPlugin
             float contentHeight = headerHeight;
             if (showBody)
             {
-                body.text = text.Substring(split + 1);
                 float available = height - headerHeight - 4f;
-                if (available < 1f || !FitFeatureGuideBody(body, width, available, out float bodyHeight)) return false;
+                if (available < 1f || !FitFeatureGuideBody(body, text.Substring(split + 1), width, available, out float bodyHeight)) return false;
                 SetFeatureGuideTextRect(body, headerHeight + 4f, width, bodyHeight);
                 contentHeight += 4f + bodyHeight;
             }
@@ -175,7 +177,44 @@ public sealed partial class InventoryActionsPlugin
         return true;
     }
 
-    private static bool FitFeatureGuideBody(TMP_Text body, float width, float available, out float height)
+    // Only a space between clauses is a preferred break. Skip TMP tags and key
+    // bindings so their contents never introduce a break of their own.
+    private const string GuideTagOrBinding = @"<[^<>\r\n]+>|\[[^\[\]\r\n]+\]";
+    private static readonly Regex GuideClauseBreak = new(
+        GuideTagOrBinding + @"|(?<gap>(?<=[.;!?]) +| (?=[\u2192\u00b7] ))");
+    // Keep Hangul syllables together and attach a step separator to the next word.
+    private static readonly Regex GuideWord = new(
+        GuideTagOrBinding + @"|[\u2192\u00b7] +|[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]+");
+
+    private static string WrapGuideWords(string text) =>
+        GuideWord.Replace(text, match => match.Value[0] == '<' ? match.Value : "<nobr>" + match.Value + "</nobr>");
+
+    private static List<(string Words, string? Clause)> PrepareGuideWrapping(string text)
+    {
+        // <pos> resets just the first line. Soft wraps inherit the indent but
+        // not the extra paragraph spacing reserved for the original newlines.
+        var parts = new List<(string, string?)>();
+        foreach (string row in text.Split('\n'))
+        {
+            parts.Add((parts.Count == 0 ? "<indent=16><pos=0>" : "\n<indent=16><pos=0>", null));
+            int start = 0;
+            foreach (Match match in GuideClauseBreak.Matches(row))
+            {
+                if (!match.Groups["gap"].Success) continue;
+                AddClause(row.Substring(start, match.Index - start));
+                parts.Add((match.Value, null));
+                start = match.Index + match.Length;
+            }
+            AddClause(row.Substring(start));
+            parts.Add(("</indent>", null));
+
+            // The first clause already starts on a fresh line.
+            void AddClause(string clause) => parts.Add((WrapGuideWords(clause), start == 0 ? null : clause));
+        }
+        return parts;
+    }
+
+    private static bool FitFeatureGuideBody(TMP_Text body, string text, float width, float available, out float height)
     {
         body.color = FeatureGuideTextColor;
         body.alignment = TextAlignmentOptions.TopLeft;
@@ -184,18 +223,31 @@ public sealed partial class InventoryActionsPlugin
         body.lineSpacing = 4f;
         body.paragraphSpacing = 15f;
         body.overflowMode = TextOverflowModes.Overflow;
+        var parts = PrepareGuideWrapping(text);
+        var buffer = new StringBuilder(text.Length + 128);
         for (float size = 22f; ; size -= 1f)
         {
             body.fontSize = size;
-            height = Mathf.Ceil(body.GetPreferredValues(body.text, width, 0f).y) + 1f;
+            buffer.Clear();
+            for (int i = 0; i < parts.Count; i++)
+            {
+                string? clause = parts[i].Clause;
+                // Once a clause fits on an indented line, it also fits at smaller sizes.
+                if (clause != null && body.GetPreferredValues(clause).x <= width - 16f)
+                    parts[i] = ("<nobr>" + clause + "</nobr>", null);
+                buffer.Append(parts[i].Words);
+            }
+            string wrapped = buffer.ToString();
+            height = Mathf.Ceil(body.GetPreferredValues(wrapped, width, 0f).y) + 1f;
             if (!(height > 1f && height < float.PositiveInfinity)) return false;
-            if (height <= available) return true;
-            if (size <= 10f)
+            if (height > available && size > 10f) continue;
+            body.text = wrapped;
+            if (height > available)
             {
                 body.overflowMode = TextOverflowModes.Ellipsis;
                 height = available;
-                return true;
             }
+            return true;
         }
     }
 

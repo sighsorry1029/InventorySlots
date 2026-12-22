@@ -339,13 +339,8 @@ public sealed partial class InventorySlotsPlugin
         RestoreVanillaTooltipVisual(UITooltip.m_tooltip);
     }
 
-    private static bool ShouldSuppressInventoryContainerRowsWheel()
+    private static bool HasScrollableInventoryTooltip()
     {
-        if (IsMouseOverContainerInventory())
-        {
-            return true;
-        }
-
         if (UITooltip.m_current == null ||
             IsUnityNull(UITooltip.m_current) ||
             !IsInventoryContainerTooltipSource(UITooltip.m_current))
@@ -355,31 +350,6 @@ public sealed partial class InventorySlotsPlugin
 
         return _inventoryHoverTooltipNeedsScroll ||
                HasTooltipScrollRect(UITooltip.m_tooltip);
-    }
-
-    private static bool IsMouseOverContainerInventory()
-    {
-        InventoryGui? gui = InventoryGui.instance;
-        if (gui == null ||
-            IsUnityNull(gui) ||
-            gui.m_container == null ||
-            IsUnityNull(gui.m_container) ||
-            !gui.m_container.gameObject.activeInHierarchy)
-        {
-            return false;
-        }
-
-        Vector2 mouse = GetUiMousePosition();
-        InventoryGrid? containerGrid = gui.m_containerGrid;
-        if (containerGrid?.m_gridRoot != null &&
-            !IsUnityNull(containerGrid.m_gridRoot) &&
-            containerGrid.m_gridRoot.gameObject.activeInHierarchy &&
-            RectContainsScreenPoint(containerGrid.m_gridRoot, mouse))
-        {
-            return true;
-        }
-
-        return RectContainsScreenPoint(gui.m_container, mouse);
     }
 
     private static bool HasTooltipScrollRect(GameObject? tooltipObject)

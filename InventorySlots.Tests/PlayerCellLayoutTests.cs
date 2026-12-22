@@ -18,8 +18,8 @@ internal static class PlayerCellLayoutTests
                 .Where(m => names.Contains(m.Identifier.ValueText)).Select(m => m.ToFullString()));
         string update = Methods("InventoryUiController.cs", "UpdateInventoryGridUi") +
             Methods("InventoryRows.cs", "UpdatePlayerInventoryScroll", "HandlePlayerInventoryExpandableWheel",
-                "IsMouseOverPlayerInventory", "GetLastExpandableInventoryRows", "SetExpandableInventoryRows") +
-            Methods("InventoryHoverTooltipScroll.cs", "ShouldSuppressInventoryContainerRowsWheel", "IsMouseOverContainerInventory") +
+                "IsMouseOverPlayerInventory", "ContainerOwnsRowScroll", "GetLastExpandableInventoryRows", "SetExpandableInventoryRows") +
+            Methods("InventoryHoverTooltipScroll.cs", "HasScrollableInventoryTooltip") +
             Methods("UiLayout.cs", "RectContainsScreenPoint");
         var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
             .Select(path => MetadataReference.CreateFromFile(path));
@@ -79,6 +79,10 @@ namespace UnityEngine {
         public GameObject gameObject=new(); public Rect rect;
         public void SetSizeWithCurrentAnchors(Axis axis,float size)=>rect=new(size);
         public Vector3 localPosition, localScale=Vector3.one; public Quaternion localRotation;
+        public Vector3 lossyScale=>localScale;
+        public ScrollRect? ScrollOwner;
+        public int OwnerLookups;
+        public T? GetComponentInParent<T>() where T:class { OwnerLookups++; return ScrollOwner as T; }
         public Vector2 InverseTransformPoint(Vector2 p)=>new((p.x-localPosition.x)/localScale.x,(p.y-localPosition.y)/localScale.y);
         public void SetParent(RectTransform? p,bool world)=>parent=p;
     }
@@ -92,10 +96,18 @@ public class Inventory {
     public int GetHeight()=>4; public int GetWidth()=>4;
 }
 public class GameObject { public bool activeSelf=true; public bool activeInHierarchy=>activeSelf; }
+public class Scrollbar { public bool isActiveAndEnabled=true; public object transform=new RectTransform(); }
+public class ScrollRect {
+    public bool isActiveAndEnabled=true, vertical=true;
+    public float scrollSensitivity=1f;
+    public RectTransform? viewport,content; public object transform=new RectTransform();
+    public Scrollbar? verticalScrollbar;
+}
 public class UITooltip { public static UITooltip? m_current; public static GameObject? m_tooltip; }
 public class InventoryGui {
     public static InventoryGui instance=new(); public static bool IsVisible()=>true;
     public InventoryGrid? m_playerGrid,m_containerGrid;
+    public InventoryGrid? ContainerGrid=>m_containerGrid;
     public RectTransform? m_player,m_container;
 }
 public class InventoryGrid {
@@ -156,12 +168,12 @@ public sealed partial class InventorySlotsPlugin {
     static int GetInventoryViewportRows(int rows)=>Math.Min(rows,InventoryPanels.LastExpandableInventoryRows);
     static void EnsureLastExpandableInventoryRowsLoaded() { }
     static void SaveLastExpandableInventoryRows() { }
-    static bool IsGamepadUiScrollActive()=>false;
+    static bool IsGamepadUiScrollActive()=>Pad!=0;
     static Vector2 Mouse;
     static Vector2 GetUiMousePosition()=>Mouse;
     enum UiScrollInputMode { Discrete }
-    static float Wheel;
-    static float GetUiScrollDelta(UiScrollInputMode mode)=>Wheel;
+    static float Wheel,Pad;
+    static float GetUiScrollDelta(UiScrollInputMode mode,bool allowGamepad=true)=>Wheel!=0 ? Wheel : allowGamepad ? Pad : 0;
     static bool IsUnityNull(object? value)=>value==null;
     static bool _inventoryHoverTooltipNeedsScroll;
     static bool IsInventoryContainerTooltipSource(UITooltip tooltip)=>true;
@@ -280,23 +292,63 @@ public sealed partial class InventorySlotsPlugin {
         var root=wheelGrid.m_gridRoot;
         root.localPosition=new(40,900,0); root.localScale=Vector3.one*1.5f;
         root.rect=new(5*64,16);
-        int Scroll(float row,float delta,float x=100) {
+        int Scroll(float row,float delta,float x=100,int unlocked=7) {
             Mouse=new(40+x*1.5f,900+(16-(row-.5f)*64)*1.5f);
             Wheel=delta;
-            return UpdatePlayerInventoryScroll(wheelGrid,7);
+            return UpdatePlayerInventoryScroll(wheelGrid,unlocked);
         }
         Expect(Scroll(7,-1)==6 && Scroll(7,-1)==7 && Scroll(7,-1)==7,"expand up to unlocked row seven");
         Expect(Scroll(7,1)==6 && Scroll(6,1)==5 && Scroll(6,1)==4 && Scroll(1,1)==4,"collapse to four rows");
         Expect(root.rect==new Rect(5*64,16),"wheel hit testing never resizes the visible grid");
         root.rect=new(12*64,16);
         Expect(Scroll(8,-1)==4 && Scroll(9,-1)==4 && Scroll(7,-1,513)==4,"exclude locked rows and adjacent panels even with stale grid height");
-        InventoryGui.instance.m_container=root;
-        Expect(Scroll(6,-1)==4,"open container owns wheel in collapsed rows");
-        InventoryGui.instance.m_container=null;
+        var chest=InventoryGui.instance.m_containerGrid=new InventoryGrid();
+        var panel=InventoryGui.instance.m_container=new RectTransform { localPosition=root.localPosition, localScale=root.localScale, rect=root.rect };
+        var content=chest.m_gridRoot;
+        content.localScale=root.localScale;
+        content.rect=new(128);
+        Expect(Scroll(6,0)==4 && Scroll(7,-1,513)==4 && content.OwnerLookups==0,"skip chest checks without wheel input in the player area");
+        Expect(Scroll(6,-1)==5 && Scroll(6,1)==4,"ordinary chest permits expansion and collapse");
+        Expect(Scroll(8,-1)==4,"an open chest cannot expand from a locked eighth row");
+        for(int rows=5;rows<=8;rows++)
+            Expect(Scroll(8,-1,unlocked:8)==rows,"expand through row eight over an ordinary chest");
+        for(int rows=7;rows>=4;rows--)
+            Expect(Scroll(8,1,unlocked:8)==rows,"collapse to four without moving the pointer");
+        var view=new RectTransform { localPosition=new(40,540,0), localScale=root.localScale, rect=new(128,0,300) };
+        var scroll=content.ScrollOwner=new ScrollRect { content=content,viewport=view };
+        Expect(Scroll(6,-1)==5,"matching content and viewport heights leave the wheel to the player");
+        content.rect=new(256);
+        content.localPosition=new(40,540,0);
+        Expect(Scroll(6,1)==5,"chest at top keeps wheel up");
+        content.localPosition=new(40,732,0);
+        Expect(Scroll(6,-1)==5,"chest at bottom keeps wheel down");
+        Expect(Scroll(7,-1)==6 && Scroll(6,1,430)==5,"clipped content and panel padding do not capture the wheel");
+        var track=new RectTransform { localPosition=new(490,540,0), localScale=root.localScale, rect=new(128,0,20) };
+        scroll.verticalScrollbar=new Scrollbar { transform=track };
+        Expect(Scroll(6,-1,310)==5,"visible scrollbar retains the wheel outside the viewport");
+        scroll.viewport=null; scroll.transform=view;
+        Expect(Scroll(6,-1)==5,"missing explicit viewport uses the scroll rect");
+        content.localScale=Vector3.one*.75f;
+        Expect(Scroll(6,1)==4,"content that fits after scaling does not capture the wheel");
+        content.localScale=root.localScale;
+        scroll.isActiveAndEnabled=false;
+        Expect(Scroll(6,-1)==5,"disabled chest scroll does not block expansion");
+        scroll.isActiveAndEnabled=true; scroll.vertical=false;
+        Expect(Scroll(6,1)==4,"no vertical scrolling does not block collapse");
+        scroll.vertical=true; scroll.scrollSensitivity=0;
+        Expect(Scroll(6,-1)==5,"disabled wheel sensitivity does not block expansion");
+        scroll.scrollSensitivity=1; panel.gameObject.activeSelf=false;
+        Expect(Scroll(6,1)==4,"hidden chest does not capture the wheel");
+        panel.gameObject.activeSelf=true; content.ScrollOwner=null;
+        Pad=-1;
+        Expect(Scroll(6,0)==4,"a chest still excludes controller row input");
+        Pad=0;
         UITooltip.m_current=new(); _inventoryHoverTooltipNeedsScroll=true;
-        Expect(Scroll(6,-1)==4,"scrollable tooltip owns wheel");
+        Expect(Scroll(6,-1)==4,"scrollable tooltip owns wheel over an ordinary chest");
         UITooltip.m_current=null;
         Expect(Scroll(5,-1)==5,"wheel resumes after tooltip closes");
+        InventoryGui.instance.m_container=null;
+        InventoryGui.instance.m_containerGrid=null;
         UsableRows=7; FixedRows=9;
         var recovering=new Player();
         recovering.Inventory.Items.Add(new Item { m_gridPos=new(0,8) });

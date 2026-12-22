@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.18
+
+- In **Expandable** mode, you can now use the mouse wheel to show or hide unlocked rows even when a chest overlaps them. Scrollable chests and long tooltips keep the wheel while you hover over them, even at the top or bottom.
+- The **Quick Guide** now wraps at sentence and step boundaries when possible, keeps Korean words and shortcuts like **[Alt + Mouse1]** together, and indents continuation lines.
+
 ## 2.0.17
 
 - Fixed a compatibility check that logged warnings and disabled recipe row reuse with **Path of Valheiman 7.6.2**. The crafting list now reuses its rows when refreshed, including when **InteropFixes** is installed.

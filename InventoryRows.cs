@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.CompilerServices;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace InventorySlots;
 
@@ -179,24 +180,62 @@ public sealed partial class InventorySlotsPlugin
             return;
         }
 
-        if (ShouldSuppressInventoryContainerRowsWheel())
+        float wheel = GetUiScrollDelta(UiScrollInputMode.Discrete, allowGamepad: false);
+        bool mouseWheel = Mathf.Abs(wheel) >= 0.01f;
+        if (mouseWheel ? !IsMouseOverPlayerInventory(playerGrid, usableRows) : !IsGamepadUiScrollActive())
         {
             return;
         }
 
-        if (!IsMouseOverPlayerInventory(playerGrid, usableRows) && !IsGamepadUiScrollActive())
+        if (HasScrollableInventoryTooltip() || ContainerOwnsRowScroll(mouseWheel))
         {
             return;
         }
 
-        float wheel = GetUiScrollDelta(UiScrollInputMode.Discrete);
-        if (Mathf.Abs(wheel) < 0.01f)
+        // Only advance the controller repeat timer after resolving the scroll owner.
+        if (!mouseWheel)
         {
-            return;
+            wheel = GetUiScrollDelta(UiScrollInputMode.Discrete);
+            if (Mathf.Abs(wheel) < 0.01f) return;
         }
 
         int direction = wheel < 0f ? 1 : -1;
         SetExpandableInventoryRows(GetLastExpandableInventoryRows(usableRows) + direction, usableRows);
+    }
+
+    private static bool ContainerOwnsRowScroll(bool mouseWheel)
+    {
+        InventoryGui? gui = InventoryGui.instance;
+        if (gui == null || gui.m_container == null || !gui.m_container.gameObject.activeInHierarchy)
+            return false;
+
+        Vector2 mouse = GetUiMousePosition();
+        InventoryGrid? grid = gui.ContainerGrid;
+        RectTransform? root = grid != null ? grid.m_gridRoot : null;
+        if (!mouseWheel)
+        {
+            // Preserve the controller's existing panel-wide exclusion.
+            return RectContainsScreenPoint(gui.m_container, mouse) ||
+                   root != null && root.gameObject.activeInHierarchy && RectContainsScreenPoint(root, mouse);
+        }
+
+        if (root == null || !root.gameObject.activeInHierarchy) return false;
+        ScrollRect? scroll = root.GetComponentInParent<ScrollRect>();
+        if (scroll == null || !scroll.isActiveAndEnabled || !scroll.vertical || scroll.scrollSensitivity == 0f)
+            return false;
+
+        RectTransform? view = scroll.viewport != null ? scroll.viewport : scroll.transform as RectTransform;
+        RectTransform? content = scroll.content;
+        if (view == null || !view.gameObject.activeInHierarchy || content == null || !content.gameObject.activeInHierarchy)
+            return false;
+
+        // Compare in the same scale, with ScrollRect's overflow tolerance. Both ends still own the wheel.
+        if (content.rect.height * Mathf.Abs(content.lossyScale.y) <= (view.rect.height + 0.01f) * Mathf.Abs(view.lossyScale.y))
+            return false;
+
+        Scrollbar? bar = scroll.verticalScrollbar;
+        return RectContainsScreenPoint(view, mouse) ||
+               bar != null && bar.isActiveAndEnabled && bar.transform is RectTransform track && RectContainsScreenPoint(track, mouse);
     }
 
     private static int GetLastExpandableInventoryRows(int totalRegularRows)

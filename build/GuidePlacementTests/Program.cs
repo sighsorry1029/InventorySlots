@@ -96,9 +96,45 @@ internal static class Program
             body.overflowMode == TMPro.TextOverflowModes.Overflow, "Restore layout after overflow");
     }
 
+    private static void CheckWrapping()
+    {
+        var hud = new RectTransform { Size = new(1920, 1440) };
+        var root = new RectTransform();
+        var title = new TMPro.TMP_Text();
+        var body = new TMPro.TMP_Text();
+        void Expect(string text, int columns, params string[] expected)
+        {
+            hud.Size = new((columns * 11 + 28) * 2.5f, 1440);
+            Check(Guide.Layout(hud, root, title, body, "Title\n" + text) && body.fontSize == 22 &&
+                System.Linq.Enumerable.SequenceEqual(body.Lines, expected),
+                text + " => " + string.Join(" | ", body.Lines));
+        }
+        const string sentences = "Store matching items. Favorites keep their target.";
+        Expect(sentences, 56, sentences);
+        Expect(sentences, 34, "Store matching items.", "Favorites keep their target.");
+        int measured = body.Measures;
+        Check(Guide.Layout(hud, root, title, body, "Title\n" + sentences) && body.Measures == measured,
+            "Unchanged guide skips clause measurements");
+        Expect("상자에 보관. 즐겨찾기는 목표량 유지", 16, "상자에 보관.", "즐겨찾기는 목표량 유지");
+        Expect("주변 상자에서 즐겨찾기 스택 보충", 10, "주변 상자에서", "즐겨찾기 스택", "보충");
+        Expect("Choose a slot; press to sort", 19, "Choose a slot;", "press to sort");
+        Expect("Pin tooltip → Press Enter", 18, "Pin tooltip", "→ Press Enter");
+        Expect("Pin item → Press Enter to send", 11, "Pin item", "→ Press", "Enter to", "send");
+        Expect("보충 대상 · 자동 줍기 제외", 13, "보충 대상", "· 자동 줍기 제외");
+        Expect("보충 대상 · <color=#FFA94D>자동 줍기 제외</color>", 8, "보충 대상", "· 자동", "줍기 제외");
+        Expect("Press <color=#FFA94D>[Alt + Mouse1]</color> now", 16, "Press", "[Alt + Mouse1]", "now");
+        Check(body.text.Contains("<color=#FFA94D><nobr>[Alt + Mouse1]</nobr></color>"), "Keep binding color");
+        Expect("Use <color=#FFA94D>[Hold Alt+E]</color>\nSecond action", 15, "Use", "[Hold Alt+E]", "Second action");
+        Expect("Select [LT + X] to sort", 12, "Select", "[LT + X]", "to sort");
+        Expect("Go; [LT + X] to sort this chest", 14, "Go; [LT + X]", "to sort this", "chest");
+        Expect("1234567890 12345 abc\n1234567890", 10, "1234567890", "12345", "abc", "1234567890");
+        Expect("12345678901234567890", 10, "1234567890", "12345678", "90");
+    }
+
     private static void Main()
     {
         CheckSizing();
+        CheckWrapping();
         Check(Guide.Settled(null), "No animator permits live anchor capture");
         var animation = new Animator { Visible = true, State = new("inventory_show", 1) };
         Check(Guide.Settled(animation), "Completed native show permits anchor capture");

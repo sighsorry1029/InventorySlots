@@ -138,13 +138,51 @@ namespace TMPro
         public TextOverflowModes overflowMode;
         public bool enableAutoSizing;
         public int Measures;
-        // Deterministic monospaced probe, not a simulation of Valheim's font metrics.
+        public string[] Lines = Array.Empty<string>();
+        // Monospaced probe for the guide's TMP tags. Like vanilla TMP, allow
+        // breaks within an unprotected Hangul word and split oversized tokens.
         public Vector2 GetPreferredValues(string value, float width = float.PositiveInfinity, float height = 0f)
         {
             Measures++;
-            float natural = value.Length * fontSize * 0.5f;
-            float rows = Math.Max(1, MathF.Ceiling(natural / width));
-            return new(Math.Min(natural, width), rows * fontSize);
+            var lines = new System.Collections.Generic.List<string>();
+            var line = new System.Text.StringBuilder();
+            float advance = fontSize * .5f, indent = 0, offset = 0, widest = 0;
+            int split = 0;
+            bool keep = false;
+            void Flush(int count)
+            {
+                string shown = line.ToString(0, count).TrimEnd();
+                lines.Add(shown);
+                widest = Math.Max(widest, offset + shown.Length * advance);
+                line.Remove(0, count);
+                offset = indent;
+                split = 0;
+            }
+            for (int i = 0; i < value.Length; i++)
+            {
+                char c = value[i];
+                if (c == '<' && value.IndexOf('>', i) is int end && end >= 0)
+                {
+                    switch (value.Substring(i, end - i + 1))
+                    {
+                        case "<indent=16>": indent = offset = 16; break;
+                        case "<pos=0>": offset = 0; break;
+                        case "</indent>": indent = 0; break;
+                        case "<nobr>": keep = true; break;
+                        case "</nobr>": keep = false; break;
+                    }
+                    i = end;
+                    continue;
+                }
+                if (c == '\n') { Flush(line.Length); continue; }
+                while (line.Length > 0 && c != ' ' && offset + (line.Length + 1) * advance > width)
+                    Flush(split > 0 ? split : line.Length);
+                line.Append(c);
+                if (!keep && (c == ' ' || c is >= '\uac00' and <= '\ud7af')) split = line.Length;
+            }
+            Flush(line.Length);
+            Lines = lines.ToArray();
+            return new(widest, lines.Count * fontSize);
         }
     }
 }
