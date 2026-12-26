@@ -189,29 +189,43 @@ public sealed partial class InventoryActionsPlugin
     private static string WrapGuideWords(string text) =>
         GuideWord.Replace(text, match => match.Value[0] == '<' ? match.Value : "<nobr>" + match.Value + "</nobr>");
 
-    private static List<(string Words, string? Clause)> PrepareGuideWrapping(string text)
+    private static List<(string Wrapped, string? SingleLine, float Inset)> PrepareGuideWrapping(string text)
     {
+        const string marker = "{wrap}";
         // <pos> resets just the first line. Soft wraps inherit the indent but
         // not the extra paragraph spacing reserved for the original newlines.
-        var parts = new List<(string, string?)>();
+        var parts = new List<(string, string?, float)>();
         foreach (string row in text.Split('\n'))
         {
-            parts.Add((parts.Count == 0 ? "<indent=16><pos=0>" : "\n<indent=16><pos=0>", null));
+            parts.Add((parts.Count == 0 ? "<indent=16><pos=0>" : "\n<indent=16><pos=0>", null, 0f));
+            if (row.Contains(marker))
+            {
+                // U+2028 continues the same TMP paragraph when the whole row doesn't fit.
+                parts.Add((WrapGuideWords(row.Replace(marker, "\u2028")), row.Replace(marker, " "), 0f));
+            }
+            else
+            {
+                AddAutomaticBreaks(row);
+            }
+            parts.Add(("</indent>", null, 0f));
+        }
+        return parts;
+
+        void AddAutomaticBreaks(string row)
+        {
             int start = 0;
             foreach (Match match in GuideClauseBreak.Matches(row))
             {
                 if (!match.Groups["gap"].Success) continue;
                 AddClause(row.Substring(start, match.Index - start));
-                parts.Add((match.Value, null));
+                parts.Add((match.Value, null, 0f));
                 start = match.Index + match.Length;
             }
             AddClause(row.Substring(start));
-            parts.Add(("</indent>", null));
 
             // The first clause already starts on a fresh line.
-            void AddClause(string clause) => parts.Add((WrapGuideWords(clause), start == 0 ? null : clause));
+            void AddClause(string clause) => parts.Add((WrapGuideWords(clause), start == 0 ? null : clause, 16f));
         }
-        return parts;
     }
 
     private static bool FitFeatureGuideBody(TMP_Text body, string text, float width, float available, out float height)
@@ -231,11 +245,11 @@ public sealed partial class InventoryActionsPlugin
             buffer.Clear();
             for (int i = 0; i < parts.Count; i++)
             {
-                string? clause = parts[i].Clause;
-                // Once a clause fits on an indented line, it also fits at smaller sizes.
-                if (clause != null && body.GetPreferredValues(clause).x <= width - 16f)
-                    parts[i] = ("<nobr>" + clause + "</nobr>", null);
-                buffer.Append(parts[i].Words);
+                var part = parts[i];
+                // A full row starts at zero, while a wrapped clause needs the hanging indent.
+                if (part.SingleLine != null && body.GetPreferredValues(part.SingleLine).x <= width - part.Inset)
+                    parts[i] = ("<nobr>" + part.SingleLine + "</nobr>", null, 0f);
+                buffer.Append(parts[i].Wrapped);
             }
             string wrapped = buffer.ToString();
             height = Mathf.Ceil(body.GetPreferredValues(wrapped, width, 0f).y) + 1f;

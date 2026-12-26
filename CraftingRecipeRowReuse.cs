@@ -246,9 +246,12 @@ internal static class CraftingRecipeRowReuse
         if (_rebuild != null && (gui == null || _rebuild.Gui == gui)) _rebuild.Enabled = false;
     }
 
-    internal static void Warn(string reason)
+    internal static void Warn(string reason, bool fallback = true)
     {
-        if (Reported.Add(reason)) InventorySlotsPlugin.Log.LogWarning("Recipe row reuse is unavailable; ordinary row creation is retained. " + reason);
+        if (!Reported.Add(reason)) return;
+        InventorySlotsPlugin.Log.LogWarning(fallback
+            ? "Recipe row reuse is unavailable; ordinary row creation is retained. " + reason
+            : reason);
     }
 
     private static void DestroyUnused(GameObject row)

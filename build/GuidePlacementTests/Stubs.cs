@@ -174,7 +174,7 @@ namespace TMPro
                     i = end;
                     continue;
                 }
-                if (c == '\n') { Flush(line.Length); continue; }
+                if (c == '\n' || c == '\u2028') { Flush(line.Length); continue; }
                 while (line.Length > 0 && c != ' ' && offset + (line.Length + 1) * advance > width)
                     Flush(split > 0 ? split : line.Length);
                 line.Append(c);

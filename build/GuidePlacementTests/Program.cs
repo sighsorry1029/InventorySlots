@@ -129,6 +129,24 @@ internal static class Program
         Expect("Go; [LT + X] to sort this chest", 14, "Go; [LT + X]", "to sort this", "chest");
         Expect("1234567890 12345 abc\n1234567890", 10, "1234567890", "12345", "abc", "1234567890");
         Expect("12345678901234567890", 10, "1234567890", "12345678", "90");
+
+        const string marked = "a를 하려면, b를 추가하고{wrap}c를 해제한 다음 d를 활성화하면 된다.";
+        Expect(marked, 38, marked.Replace("{wrap}", " "));
+        Expect(marked, 37, "a를 하려면, b를 추가하고", "c를 해제한 다음 d를 활성화하면 된다.");
+        Check(body.text.Contains('\u2028') && !body.text.Contains('\n'), "Continue without paragraph spacing");
+        measured = body.Measures;
+        Check(Guide.Layout(hud, root, title, body, "Title\n" + marked) && body.Measures == measured,
+            "Cache the chosen translation break");
+        Expect("Use <color=#FFA94D>[Alt + Mouse1]</color>{wrap}to sort this chest\nUp{wrap}or down", 24,
+            "Use [Alt + Mouse1]", "to sort this chest", "Up or down");
+        Check(body.text.Contains("<color=#FFA94D><nobr>[Alt + Mouse1]</nobr></color>\u2028") &&
+            body.text.Contains("</indent>\n<indent=16>"), "Keep key styling and distinct guide rows");
+        Expect("보충:{wrap}주변 상자에서 즐겨찾기 스택 보충", 10, "보충:", "주변 상자에서", "즐겨찾기 스택", "보충");
+        Expect("Pin{wrap}→ Click{wrap}→ Send", 12, "Pin", "→ Click", "→ Send");
+        hud.Size = new(620, 285); // 220 wide, 40 high: one line fits at 20, two won't fit at 21.
+        Check(Guide.Layout(hud, root, title, body, "Title\n1234567890{wrap}1234567890") &&
+            body.fontSize == 20 && body.Lines.Length == 1 && body.Lines[0] == "1234567890 1234567890",
+            "Re-evaluate breaks when fitting the guide to a smaller font");
     }
 
     private static void Main()

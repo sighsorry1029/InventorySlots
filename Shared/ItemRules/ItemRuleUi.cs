@@ -125,11 +125,11 @@ public sealed partial class InventoryActionsPlugin
         if (names.Count == 0) return guide;
 
         string hint = LocalizeUi(prefix + "feature_guide_buttons",
-                "Bottom right of your inventory: {buttons}")
+                "Bottom right of your inventory:{wrap}{buttons}")
             .Replace("{buttons}", "<color=#FFA94D>" + string.Join(" · ", names) + "</color>");
         if (hasAutoButton)
             hint += "\n" + LocalizeUi(prefix + "feature_guide_buttons_hover",
-                "Hover over a collapsed button to expand it.");
+                "Hover over a collapsed button{wrap}to expand it.");
 
         // Insert beside restocking, before the YAML path or existing button usage.
         // A missing anchor in an external translation still leaves the hint usable.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.3
+
+- The **Quick Guide** now keeps related phrases together when a hint wraps. English and Korean hints use the available width before breaking at a suggested point, with a fallback for narrow screens.
+- Updated YamlDotNet to 18.1.2.
+
 ## 1.3.2
 
 - The **Quick Guide** now wraps at sentence and step boundaries when possible, keeps Korean words and shortcuts like **[Alt + Mouse1]** together, and indents continuation lines.

@@ -11,7 +11,10 @@ using HarmonyLib;
 internal static class Program
 {
     private static string[] folders = null!;
-    private static int Main(string[] args)
+    private static int Main(string[] args) =>
+        ProbeWorkspace.Run("recipe-row-smoke-", () => RunProbe(args));
+
+    private static int RunProbe(string[] args)
     {
         // mod, original Managed, core, mode, optional mod DLLs...
         folders = new[] { args[1], args[2], Path.GetDirectoryName(args[0])! }
@@ -47,7 +50,7 @@ internal static class ChecksRunner
         // BepInEx normally supplies these services before plugin static fields.
         // Only those engine boundaries are stubbed; game/mod method IL is original.
         var bep = Assembly.LoadFrom(Path.Combine(args[2], "BepInEx.dll"));
-        string isolated = Path.Combine(Path.GetTempPath(), "recipe-row-smoke-" + Guid.NewGuid());
+        string isolated = ProbeWorkspace.Root;
         bep.GetType("BepInEx.Paths", true)!.GetMethod("SetExecutablePath", Static)!.Invoke(null,
             new object[] { Path.Combine(isolated, "valheim.exe"), Path.Combine(isolated, "BepInEx"), args[1], new[] { args[1], args[2] } });
         Type threading = bep.GetType("BepInEx.ThreadingHelper", true)!;
@@ -62,9 +65,9 @@ internal static class ChecksRunner
         var game = Assembly.LoadFrom(Path.Combine(args[1], "assembly_valheim.dll"));
         Type gui = game.GetType("InventoryGui", true)!;
         Type plugin = mod.GetType("InventorySlots.InventorySlotsPlugin", true)!;
-        var shape = plugin.GetMethod("PathOfValheimanOverlayShape", Static)!;
         if (args[3] == "shapes")
         {
+            var shape = plugin.GetMethods(Static).Single(m => m.Name == "RecipeRowHookShape" && m.GetParameters().Length == 2);
             // Relevant hooks and their direct UI/pairing helpers, not whole DLL hashes.
             var specs = new Dictionary<string, string[]> {
                 ["CraftFrom.CraftingDisplay+PanelScope"] = new[] { "Prefix", "Finalizer" },
@@ -388,6 +391,8 @@ internal static class ChecksRunner
         }
         var extra = new Harmony("smoke.unknown-row-decorator");
         var observer = new HarmonyMethod(typeof(ChecksRunner), nameof(Observer));
+        var reported = (HashSet<string>)mod.GetType("InventorySlots.CraftingRecipeRowReuse", true)!
+            .GetField("Reported", Static)!.GetValue(null)!;
         try
         {
             InstallOwn();
@@ -402,6 +407,8 @@ internal static class ChecksRunner
                 }
                 check(Permit(), "actual audited hooks accepted: " + group.Key);
             }
+            check(!reported.Any(s => s.Contains("RefNow") || s.Contains("UpgradeRow::Prefix")),
+                "reviewed PoV versions need no reference or row warning");
             own.UnpatchSelf(); InstallOwn();
             check(Permit(), "own replacements compile before and after optional hook registration");
             CheckEffectiveHooks(mod, gui, assemblies, installed[0], own, InstallOwn, Permit, check);
@@ -410,12 +417,49 @@ internal static class ChecksRunner
             var ascension = assemblies.Select(a => a.GetType("PassiveTree.Loot.ItemAscension")).First(t => t != null)!;
             if (ascension.GetMethod("RefNow", Static) is MethodInfo refNow)
             {
+                int beforeChange = reported.Count;
                 extra.Patch(refNow, transpiler: new HarmonyMethod(typeof(ChecksRunner), nameof(NoOp)));
-                check(Permit(), "body-preserving PoV reference selection remains eligible");
+                check(Permit() && reported.Count == beforeChange, "body-preserving PoV reference selection remains quiet");
+                extra.Patch(refNow, transpiler: new HarmonyMethod(typeof(ChecksRunner), nameof(ChangeReferenceKind)));
+                check(Permit() && Permit() && reported.Count == beforeChange + 1,
+                    "changed item calculation warns once without disabling reuse");
+                extra.UnpatchSelf();
+                check(Permit(), "reference calculation removal restores the original contract");
+                extra.Patch(refNow, transpiler: new HarmonyMethod(typeof(ChecksRunner), nameof(ChangeReferenceKind)));
+                check(Permit() && reported.Count == beforeChange + 1, "repeated calculation change does not warn twice");
                 extra.Patch(refNow, transpiler: new HarmonyMethod(typeof(ChecksRunner), nameof(ChangedBody)));
-                check(!Permit(), "changed active PoV reference selection disables reuse");
+                check(!Permit() && !Permit() && reported.Count == beforeChange + 2 &&
+                    reported.Any(s => s.EndsWith("ItemAscension::RefNow")),
+                    "unrecognized calls block reuse with only the root cause warning");
                 extra.UnpatchSelf();
                 check(Permit(), "restoring PoV reference selection restores reuse");
+                extra.Patch(refNow, prefix: observer);
+                check(!Permit(), "an unknown reference selection wrapper is not a calculation");
+                extra.UnpatchSelf();
+                check(Permit(), "removing the unknown wrapper restores eligibility");
+
+                // Simulate a newly released calculation by evicting only its known fingerprints.
+                const string key = "PassiveTree.Loot.ItemAscension::RefNow";
+                var originals = (Dictionary<string, string>)gate.GetField("Shapes", Static)!.GetValue(null)!;
+                var alternatives = (Dictionary<string, string[]>)gate.GetField("AlternateShapes", Static)!.GetValue(null)!;
+                var cache = (System.Collections.IDictionary)gate.GetField("Contracts", Static)!.GetValue(null)!;
+                string originalShape = originals[key];
+                string[] alternateShapes = alternatives[key];
+                try
+                {
+                    originals[key] = "unknown";
+                    alternatives.Remove(key);
+                    cache.Remove(refNow);
+                    reported.Clear();
+                    check(Permit() && Permit() && reported.Count == 1 && reported.Single().Contains("RefNow"),
+                        "an unfamiliar original with item-only calls warns once and stays eligible");
+                }
+                finally
+                {
+                    originals[key] = originalShape;
+                    alternatives[key] = alternateShapes;
+                    cache.Remove(refNow);
+                }
             }
             var original = AccessTools.Method(gui, "UpdateRecipeList");
             extra.Patch(original, postfix: observer);
@@ -458,6 +502,12 @@ internal static class ChecksRunner
         result.Insert(0, new CodeInstruction(OpCodes.Call, AccessTools.Method(typeof(ChecksRunner), nameof(Observer))));
         return result;
     }
+    private static IEnumerable<CodeInstruction> ChangeReferenceKind(IEnumerable<CodeInstruction> instructions)
+    {
+        var result = instructions.Select(c => new CodeInstruction(c)).ToList();
+        result.First(c => c.opcode == OpCodes.Ldstr && Equals(c.operand, "shield")).operand = "other-shield";
+        return result;
+    }
     private static IEnumerable<CodeInstruction> ChangedCleanup(IEnumerable<CodeInstruction> instructions)
     {
         // Keep the stack balanced and the method executable, but remove destruction.
@@ -498,6 +548,12 @@ internal static class ChecksRunner
             check(!permit(), "registering hook rechecks its affected helper");
             changes.UnpatchSelf();
             check(permit(), "registered helper recovers after wrapper removal");
+
+            var clear = Find("PassiveTree.UI.CraftCategories").GetMethod("Clear", Static)!;
+            changes.Patch(clear, transpiler: new HarmonyMethod(typeof(ChecksRunner), nameof(ChangedCleanup)));
+            check(!permit(), "changes to category row destruction still block reuse");
+            changes.UnpatchSelf();
+            check(permit(), "category cleanup restoration permits reuse");
 
             Type? interop = assemblies.Select(a => a.GetType("InteropFixes.Modules.PathOfValheimanLookup.OptionalLookupPatch")).FirstOrDefault(t => t != null);
             if (interop == null) return;

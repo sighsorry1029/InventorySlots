@@ -15,6 +15,6 @@
     <Compile Include="../../Shared/ItemRules/UiLocalization.cs" Link="UiLocalization.cs" />
     <EmbeddedResource Include="$(LocalizationRoot)/translations/English.yml" LogicalName="translations.English.yml" />
     <EmbeddedResource Include="$(LocalizationRoot)/translations/Korean.yml" LogicalName="translations.Korean.yml" />
-    <PackageReference Include="YamlDotNet" Version="16.3.0" />
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 </Project>

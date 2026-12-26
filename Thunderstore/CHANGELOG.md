@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.19
+
+- The **Quick Guide** now keeps related phrases together when a hint wraps. English and Korean hints use the available width before breaking at a suggested point, with a fallback for narrow screens.
+- Restored crafting row reuse with Path of Valheiman 7.6.10. Changes to its `RefNow` calculation alone no longer disable the optimization or trigger duplicate warnings.
+- Fixed stale Epic Loot equipment effects when local item data is reloaded.
+- Updated YamlDotNet to 18.1.2.
+
 ## 2.0.18
 
 - In **Expandable** mode, you can now use the mouse wheel to show or hide unlocked rows even when a chest overlaps them. Scrollable chests and long tooltips keep the wheel while you hover over them, even at the top or bottom.

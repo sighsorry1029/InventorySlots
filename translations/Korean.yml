@@ -6,8 +6,8 @@ inventoryslots_pov_sort_description: "핫바 밖의 일반 아이템으로 즐�
 inventoryslots_itemlink_share: 채팅에 넣기
 inventoryslots_itemlink_share_help: "현재 툴팁을 채팅 초안에 추가합니다. 작성 중인 내용은 유지되며, Enter를 눌러 전송합니다."
 inventoryslots_itemlink_pin_action: 고정 / 해제
-inventoryslots_feature_guide_chat_share: "채팅 공유: 인벤토리·상자 아이템 툴팁 고정 → 툴팁 우상단 채팅 버튼 클릭 → Enter로 전송"
-inventoryslots_feature_guide_codex_lookup: "인벤토리나 상자 아이템에 커서를 두고 <color=#FFA94D>[{key}]</color>를 누르면 도감에서 해당 항목이 열립니다."
+inventoryslots_feature_guide_chat_share: "채팅 공유: 인벤토리·상자 아이템 툴팁 고정{wrap}→ 툴팁 우상단 채팅 버튼 클릭 → Enter로 전송"
+inventoryslots_feature_guide_codex_lookup: "인벤토리나 상자 아이템에 커서를 두고{wrap}<color=#FFA94D>[{key}]</color>를 누르면 도감에서 해당 항목이 열립니다."
 inventoryslots_itemlink_close_help: 채팅이나 인벤토리를 열어 닫기
 inventoryslots_itemlink_link: 아이템 링크
 inventoryslots_itemlink_loading: 공유 툴팁을 불러오는 중…
@@ -68,8 +68,8 @@ inventoryslots_multi_user_chest_use_empty_slot: 빈 칸이나 같은 아이템 �
 inventoryslots_hold_to_restock: 누르고 있으면 보충
 inventoryslots_reclaim_blocked: 차단됨
 inventoryslots_hotbar_switch_hint: "전환 [{key}]"
-inventoryslots_feature_guide: "<b>InventorySlots 빠른 가이드</b>\n인벤토리·상자 아이템 또는 제작 레시피 위에서 <color=#FFA94D>[{tooltipKey}]</color>: 툴팁 고정\n인벤토리 칸 또는 제작 레시피 위에서 <color=#FFA94D>[{favoriteKey}]</color>: 즐겨찾기 등록/해제\n상자를 보며 <color=#FFA94D>[{useKey} 길게]</color>: 일치하는 아이템을 주변 상자에 보관. 일반 즐겨찾기 칸은 기본 또는 개별 목표량을 남김 (끄기는 전량 유지)\n상자를 보며 <color=#FFA94D>[{restockKey} 길게]</color>: 기존 즐겨찾기 스택을 주변 상자에서 스택별 목표 수량까지 보충\n커스텀 슬롯·규칙: <color=#FFA94D>config/InventorySlots/InventorySlots.yml</color>"
-inventoryslots_feature_guide_controller: "<b>InventorySlots 빠른 가이드</b>\n선택한 칸에서 {menuAction} 짧게: 작업 메뉴 · ↑↓ 선택 · {modeAction} 실행 · {closeAction} 뒤로\nS 옆 칸(내 인벤토리 마지막 행 / 상자 첫 행)에서 S 방향키: S 선택 · {modeAction}: 정렬\n선택적 단축키: 선택한 플레이어 칸에서 <color=#FFA94D>[{favoriteAction}]</color>: 즐겨찾기 · <color=#FFA94D>[{sortAction}]</color>: 선택 중인 인벤토리/상자 정렬\n<color=#FFA94D>[{rulesAction}] / [{excludeAction}]</color>: 보충 대상 / 자동 줍기 제외 열기 (집어 든 내 아이템이 있으면 등록)\n보조키를 놓고 마지막 표시 플레이어 행에서 방향키 아래: 보충/제외/휴지통 버튼 · 왼쪽/오른쪽: 켜진 버튼 선택\nAuto: 게임패드에서도 평소 접힘 · 선택한 버튼만 펼침 · 좌우 이동/이탈 시 이전 버튼 접힘 · On: 항상 펼침 · Off: 숨김\n버튼에서 {modeAction}: 보충/제외 목록 열기 또는 집은 내 아이템 등록 · 휴지통: 집어 든 수량 삭제\n버튼에서 위: 플레이어 칸 · 아래: 열린 상자\n상자를 보며 <color=#FFA94D>[{useKey} 길게]</color>: 일치하는 아이템을 주변 상자에 보관. 일반 즐겨찾기 칸은 기본 또는 개별 목표량을 남김 (끄기는 전량 유지)\n상자를 보며 <color=#FFA94D>[{restockKey} 길게]</color>: 스택별 목표 수량·빈 칸 보충 모드에 따라 즐겨찾기 보충\n규칙: ↑↓ 행 · ←→ 조작 선택 · {modeAction} 실행/편집 · {removeAction} 제거 · {closeAction} 닫기\n수량 편집: ↑ 증가 / ↓ 감소 · {modeAction}/{closeAction} 편집 종료 (자동 저장)\n커스텀 슬롯·규칙: <color=#FFA94D>config/InventorySlots/InventorySlots.yml</color>"
+inventoryslots_feature_guide: "<b>InventorySlots 빠른 가이드</b>\n인벤토리·상자 아이템 또는 제작 레시피 위에서{wrap}<color=#FFA94D>[{tooltipKey}]</color>: 툴팁 고정\n인벤토리 칸 또는 제작 레시피 위에서{wrap}<color=#FFA94D>[{favoriteKey}]</color>: 즐겨찾기 등록/해제\n상자를 보며 <color=#FFA94D>[{useKey} 길게]</color>: 일치하는 아이템을 주변 상자에 보관.{wrap}일반 즐겨찾기 칸은 기본 또는 개별 목표량을 남김 (끄기는 전량 유지)\n상자를 보며 <color=#FFA94D>[{restockKey} 길게]</color>:{wrap}기존 즐겨찾기 스택을 주변 상자에서 스택별 목표 수량까지 보충\n커스텀 슬롯·규칙:{wrap}<color=#FFA94D>config/InventorySlots/InventorySlots.yml</color>"
+inventoryslots_feature_guide_controller: "<b>InventorySlots 빠른 가이드</b>\n선택한 칸에서 {menuAction} 짧게: 작업 메뉴{wrap}· ↑↓ 선택 · {modeAction} 실행 · {closeAction} 뒤로\nS 옆 칸(내 인벤토리 마지막 행 / 상자 첫 행)에서{wrap}S 방향키: S 선택 · {modeAction}: 정렬\n선택적 단축키: 선택한 플레이어 칸에서 <color=#FFA94D>[{favoriteAction}]</color>: 즐겨찾기{wrap}· <color=#FFA94D>[{sortAction}]</color>: 선택 중인 인벤토리/상자 정렬\n<color=#FFA94D>[{rulesAction}] / [{excludeAction}]</color>: 보충 대상 / 자동 줍기 제외 열기{wrap}(집어 든 내 아이템이 있으면 등록)\n보조키를 놓고 마지막 표시 플레이어 행에서 방향키 아래:{wrap}보충/제외/휴지통 버튼 · 왼쪽/오른쪽: 켜진 버튼 선택\nAuto: 게임패드에서도 평소 접힘 · 선택한 버튼만 펼침{wrap}· 좌우 이동/이탈 시 이전 버튼 접힘 · On: 항상 펼침 · Off: 숨김\n버튼에서 {modeAction}: 보충/제외 목록 열기 또는 집은 내 아이템 등록{wrap}· 휴지통: 집어 든 수량 삭제\n버튼에서 위: 플레이어 칸{wrap}· 아래: 열린 상자\n상자를 보며 <color=#FFA94D>[{useKey} 길게]</color>: 일치하는 아이템을 주변 상자에 보관.{wrap}일반 즐겨찾기 칸은 기본 또는 개별 목표량을 남김 (끄기는 전량 유지)\n상자를 보며 <color=#FFA94D>[{restockKey} 길게]</color>:{wrap}스택별 목표 수량·빈 칸 보충 모드에 따라 즐겨찾기 보충\n규칙: ↑↓ 행 · ←→ 조작 선택{wrap}· {modeAction} 실행/편집 · {removeAction} 제거 · {closeAction} 닫기\n수량 편집: ↑ 증가 / ↓ 감소{wrap}· {modeAction}/{closeAction} 편집 종료 (자동 저장)\n커스텀 슬롯·규칙:{wrap}<color=#FFA94D>config/InventorySlots/InventorySlots.yml</color>"
 inventoryslots_quick_slot_format: "퀵 {index}"
 inventoryslots_favorite_toggle_hint: "등록/해제: 아이템에 대고 {key}"
 inventoryslots_favorite_clear_all_hint: "전체 해제: 즐겨찾기 아이콘에 대고 {key}"
@@ -77,8 +77,8 @@ inventoryslots_inventory_limit_reached: "{item}: 최대 {max}개까지 지닐 �
 inventoryslots_upgrade_safety_canceled: 장착 아이템을 슬롯에 안전하게 되돌릴 수 없어 업그레이드를 취소했습니다.
 inventoryslots_refinement_warning: 정제에 실패하면 품질이 하락하거나 아이템이 파괴될 수 있습니다.
 
-inventoryslots_feature_guide_buttons: "인벤토리 오른쪽 아래: {buttons}"
-inventoryslots_feature_guide_buttons_hover: "접힌 버튼에 커서를 올리면 펼쳐집니다."
+inventoryslots_feature_guide_buttons: "인벤토리 오른쪽 아래:{wrap}{buttons}"
+inventoryslots_feature_guide_buttons_hover: "접힌 버튼에{wrap}커서를 올리면 펼쳐집니다."
 inventoryslots_rules_restock_title: 보충 대상
 inventoryslots_rules_mode_off: "보충: 끄기"
 inventoryslots_rules_mode_includeempty: "보충: 빈 칸도 보충"
@@ -152,8 +152,8 @@ inventoryslots_feature_guide_hidden: "{mod}: 가이드를 숨겼습니다. {key}
 inventoryslots_feature_guide_collapse_hint: "[{key}] 접기"
 inventoryslots_feature_guide_hidden_controller: "{mod}: 가이드를 숨겼습니다. 인벤토리를 열고 {key}로 다시 표시할 수 있습니다."
 inventoryslots_feature_guide_open_inventory_hint: "인벤토리 열기 → {action}"
-inventoryslots_feature_guide_muc: "외부 MultiUserChest 사용 시 범위 퀵스택·보충 지원이 제한됩니다. 외부 MUC 대신 InventorySlots의 Enable Multi User Chest 사용을 권장합니다."
-inventoryslots_feature_guide_muc_server_required: "외부 MultiUserChest 사용 시 범위 퀵스택·보충 지원이 제한됩니다. 권장하는 내장 공유 상자 기능은 서버와 모든 클라이언트에 InventorySlots가 필요합니다."
+inventoryslots_feature_guide_muc: "외부 MultiUserChest 사용 시 범위 퀵스택·보충 지원이 제한됩니다.{wrap}외부 MUC 대신 InventorySlots의 Enable Multi User Chest 사용을 권장합니다."
+inventoryslots_feature_guide_muc_server_required: "외부 MultiUserChest 사용 시 범위 퀵스택·보충 지원이 제한됩니다.{wrap}권장하는 내장 공유 상자 기능은 서버와 모든 클라이언트에 InventorySlots가 필요합니다."
 inventoryslots_pov_crafting: 제작
 inventoryslots_encyclopedia_title: "도감"
 inventoryslots_encyclopedia_copy: "복사"

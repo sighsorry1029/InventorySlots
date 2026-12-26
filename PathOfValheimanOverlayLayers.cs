@@ -69,8 +69,16 @@ public sealed partial class InventorySlotsPlugin
     // Canonicalize just this small method, including local types and branches.
     // Used only while installing/rebuilding patches, never during a UI frame.
     // Exact shape matching is conservative, not proof of semantic inequality.
-    private static string PathOfValheimanOverlayShape(MethodBase method, IEnumerable<CodeInstruction> instructions)
+    private static string PathOfValheimanOverlayShape(MethodBase method, IEnumerable<CodeInstruction> instructions) =>
+        ComputeHookShape(method, instructions, false);
+
+    private static string ComputeHookShape(MethodBase method, IEnumerable<CodeInstruction> instructions, bool ignoreOwnerVersion)
     {
+        // Generic Type.FullName embeds the assembly version of its type arguments.
+        // Normalize type names only, never string literals or the actual instructions.
+        AssemblyName? owner = ignoreOwnerVersion ? method.Module.Assembly.GetName() : null;
+        string? TypeName(Type? type) => owner == null || type?.IsGenericType != true ? type?.FullName :
+            type.FullName?.Replace(", " + owner.Name + ", Version=" + owner.Version + ",", ", " + owner.Name + ",");
         var code = instructions.ToList();
         var labels = new Dictionary<Label, int>();
         int index = 0;
@@ -82,7 +90,7 @@ public sealed partial class InventorySlotsPlugin
         string Operand(object? operand) => operand switch
         {
             null => "",
-            MemberInfo member => member.DeclaringType?.FullName + "::" + member,
+            MemberInfo member => TypeName(member.DeclaringType) + "::" + member,
             Label label => "@" + labels[label],
             Label[] targets => string.Join(",", targets.Select(l => "@" + labels[l])),
             LocalVariableInfo local => "local:" + local.LocalIndex,
@@ -91,11 +99,11 @@ public sealed partial class InventorySlotsPlugin
         var text = new StringBuilder();
         MethodBody body = method.GetMethodBody() ?? throw new NotSupportedException("PoV overlay refresh body missing");
         foreach (LocalVariableInfo local in body.LocalVariables)
-            text.AppendLine("local:" + local.LocalType.FullName + ":" + local.IsPinned);
+            text.AppendLine("local:" + TypeName(local.LocalType) + ":" + local.IsPinned);
         foreach (CodeInstruction instruction in code)
         {
             foreach (ExceptionBlock block in instruction.blocks)
-                text.AppendLine("block:" + block.blockType + ":" + block.catchType?.FullName);
+                text.AppendLine("block:" + block.blockType + ":" + TypeName(block.catchType));
             if (instruction.opcode != OpCodes.Nop)
                 text.AppendLine(instruction.opcode.Name + " " + Operand(instruction.operand));
         }

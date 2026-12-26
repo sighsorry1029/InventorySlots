@@ -26,8 +26,14 @@ Checks:
 - Harmony compiles both replacements on game Mono with unmodified game DLLs;
   the private recipe list is never directly accessed by the reuse implementation.
 - Actual current hooks are registered incrementally. Unknown late list hooks,
-  changed helper bodies/wrappers and a known method registered under the wrong
+  changed UI helper bodies/wrappers and a known method registered under the wrong
   patch kind disable reuse only. Removing those patches restores eligibility.
+- PoV's RefNow may change its item calculation within the reviewed field reads
+  and calls. Unknown calculations within that boundary warn once, both on first
+  inspection and after a transpiler. An extra unknown call or execution wrapper
+  blocks reuse without a second warning blaming the parent row hook.
+- Category Build/Clear ignore the owner assembly version in generic type names
+  only. Removing category row destruction still blocks reuse.
 - Only helpers belonging to registered hooks are checked. An unrelated helper
   change does not block reuse; registering its parent hook rechecks that helper.
 - A body-preserving transpiler from an unlisted owner remains eligible. The actual

@@ -6,8 +6,8 @@ inventoryslots_pov_sort_description: "Fill favorite stacks from matching non-fav
 inventoryslots_itemlink_share: Insert into chat
 inventoryslots_itemlink_share_help: "Add this tooltip to your chat draft. Press Enter to send; your current text is kept."
 inventoryslots_itemlink_pin_action: Pin / unpin
-inventoryslots_feature_guide_chat_share: "Share in chat: Pin an inventory/chest item tooltip → Click the chat button at the tooltip's top right → Press Enter to send"
-inventoryslots_feature_guide_codex_lookup: "Hover over an inventory or chest item and press <color=#FFA94D>[{key}]</color> to open its Codex entry."
+inventoryslots_feature_guide_chat_share: "Share in chat: Pin an inventory/chest item tooltip{wrap}→ Click the chat button at the tooltip's top right → Press Enter to send"
+inventoryslots_feature_guide_codex_lookup: "Hover over an inventory or chest item{wrap}and press <color=#FFA94D>[{key}]</color> to open its Codex entry."
 inventoryslots_itemlink_close_help: Open chat or inventory to close
 inventoryslots_itemlink_link: Item link
 inventoryslots_itemlink_loading: Loading shared tooltip…
@@ -68,8 +68,8 @@ inventoryslots_multi_user_chest_use_empty_slot: Use an empty slot or a matching 
 inventoryslots_hold_to_restock: Hold to restock
 inventoryslots_reclaim_blocked: Blocked
 inventoryslots_hotbar_switch_hint: "Switch [{key}]"
-inventoryslots_feature_guide: "<b>InventorySlots quick guide</b>\n<color=#FFA94D>[{tooltipKey}]</color> over an inventory or chest item, or a crafting recipe: Pin tooltip\n<color=#FFA94D>[{favoriteKey}]</color> over an inventory slot or crafting recipe: Toggle favorite\nWhile looking at a chest, <color=#FFA94D>[Hold {useKey}]</color>: Store matching items nearby. Regular favorites keep their default or item target (Off keeps all)\nWhile looking at a chest, <color=#FFA94D>[Hold {restockKey}]</color>: Refill existing favorite stacks from nearby chests up to each stack's target\nCustom slots and rules: <color=#FFA94D>config/InventorySlots/InventorySlots.yml</color>"
-inventoryslots_feature_guide_controller: "<b>InventorySlots quick guide</b>\nTap {menuAction} on a selected slot: actions menu; ↑↓ select, {modeAction} apply, {closeAction} back\nFrom the slot beside S (player bottom row / chest top row), press toward S to select it; {modeAction}: sort\nOptional shortcuts on the selected player slot, <color=#FFA94D>[{favoriteAction}]</color>: Favorite · <color=#FFA94D>[{sortAction}]</color>: Sort focused inventory/chest\n<color=#FFA94D>[{rulesAction}] / [{excludeAction}]</color>: Restock targets / pickup exclusions (register a picked-up player item)\nRelease modifier; D-pad down from the last visible player row: Restock / Exclude / Trash; left/right: enabled buttons\nAuto stays collapsed on gamepad: only the selected button expands; moving away retracts it. On: always expanded; Off: hidden\n{modeAction}: Open Restock/Exclude or register a held player item; Trash: delete the held quantity\nOn buttons, up: player inventory; down: open chest\nLook at a chest, <color=#FFA94D>[Hold {useKey}]</color>: Store matching items nearby. Regular favorites keep their default or item target (Off keeps all)\nLook at a chest, <color=#FFA94D>[Hold {restockKey}]</color>: Refill favorites using per-stack targets and empty-slot modes\nRules: ↑↓ rows; ←→ controls; {modeAction} use/edit; {removeAction} remove; {closeAction} close\nQuantity edit: ↑ increase / ↓ decrease; {modeAction}/{closeAction} finish (auto-saved)\nCustom slots and rules: <color=#FFA94D>config/InventorySlots/InventorySlots.yml</color>"
+inventoryslots_feature_guide: "<b>InventorySlots quick guide</b>\n<color=#FFA94D>[{tooltipKey}]</color> over an inventory or chest item, or a crafting recipe:{wrap}Pin tooltip\n<color=#FFA94D>[{favoriteKey}]</color> over an inventory slot or crafting recipe:{wrap}Toggle favorite\nWhile looking at a chest, <color=#FFA94D>[Hold {useKey}]</color>: Store matching items nearby.{wrap}Regular favorites keep their default or item target (Off keeps all)\nWhile looking at a chest, <color=#FFA94D>[Hold {restockKey}]</color>:{wrap}Refill existing favorite stacks from nearby chests up to each stack's target\nCustom slots and rules:{wrap}<color=#FFA94D>config/InventorySlots/InventorySlots.yml</color>"
+inventoryslots_feature_guide_controller: "<b>InventorySlots quick guide</b>\nTap {menuAction} on a selected slot: actions menu;{wrap}↑↓ select, {modeAction} apply, {closeAction} back\nFrom the slot beside S (player bottom row / chest top row),{wrap}press toward S to select it; {modeAction}: sort\nOptional shortcuts on the selected player slot, <color=#FFA94D>[{favoriteAction}]</color>: Favorite{wrap}· <color=#FFA94D>[{sortAction}]</color>: Sort focused inventory/chest\n<color=#FFA94D>[{rulesAction}] / [{excludeAction}]</color>: Restock targets / pickup exclusions{wrap}(register a picked-up player item)\nRelease modifier; D-pad down from the last visible player row:{wrap}Restock / Exclude / Trash; left/right: enabled buttons\nAuto stays collapsed on gamepad: only the selected button expands;{wrap}moving away retracts it. On: always expanded; Off: hidden\n{modeAction}: Open Restock/Exclude or register a held player item;{wrap}Trash: delete the held quantity\nOn buttons, up: player inventory;{wrap}down: open chest\nLook at a chest, <color=#FFA94D>[Hold {useKey}]</color>: Store matching items nearby.{wrap}Regular favorites keep their default or item target (Off keeps all)\nLook at a chest, <color=#FFA94D>[Hold {restockKey}]</color>:{wrap}Refill favorites using per-stack targets and empty-slot modes\nRules: ↑↓ rows; ←→ controls;{wrap}{modeAction} use/edit; {removeAction} remove; {closeAction} close\nQuantity edit: ↑ increase / ↓ decrease;{wrap}{modeAction}/{closeAction} finish (auto-saved)\nCustom slots and rules:{wrap}<color=#FFA94D>config/InventorySlots/InventorySlots.yml</color>"
 inventoryslots_quick_slot_format: "Quick {index}"
 inventoryslots_favorite_toggle_hint: "Toggle: {key} on an item"
 inventoryslots_favorite_clear_all_hint: "Clear all: {key} on the star"
@@ -77,8 +77,8 @@ inventoryslots_inventory_limit_reached: "{item}: you can carry at most {max}."
 inventoryslots_upgrade_safety_canceled: Upgrade canceled because the equipped item could not be returned to its slot safely.
 inventoryslots_refinement_warning: If refinement fails, the item may lose quality or be destroyed.
 
-inventoryslots_feature_guide_buttons: "Bottom right of your inventory: {buttons}"
-inventoryslots_feature_guide_buttons_hover: "Hover over a collapsed button to expand it."
+inventoryslots_feature_guide_buttons: "Bottom right of your inventory:{wrap}{buttons}"
+inventoryslots_feature_guide_buttons_hover: "Hover over a collapsed button{wrap}to expand it."
 inventoryslots_rules_restock_title: Restock targets
 inventoryslots_rules_mode_off: "Restock: Off"
 inventoryslots_rules_mode_includeempty: "Restock: Include empty slots"
@@ -152,8 +152,8 @@ inventoryslots_feature_guide_hidden: "{mod}: Guide hidden. Press {key} to show i
 inventoryslots_feature_guide_collapse_hint: "[{key}] Collapse"
 inventoryslots_feature_guide_hidden_controller: "{mod}: Guide hidden. Open the inventory and press {key} to show it again."
 inventoryslots_feature_guide_open_inventory_hint: "Open inventory → {action}"
-inventoryslots_feature_guide_muc: "External MultiUserChest limits area Quick Stack/Restock support. Recommended: disable external MUC and use InventorySlots' Enable Multi User Chest."
-inventoryslots_feature_guide_muc_server_required: "External MultiUserChest limits area Quick Stack/Restock support. The recommended built-in alternative requires InventorySlots on the server and all clients."
+inventoryslots_feature_guide_muc: "External MultiUserChest limits area Quick Stack/Restock support.{wrap}Recommended: disable external MUC and use InventorySlots' Enable Multi User Chest."
+inventoryslots_feature_guide_muc_server_required: "External MultiUserChest limits area Quick Stack/Restock support.{wrap}The recommended built-in alternative requires InventorySlots on the server and all clients."
 inventoryslots_pov_crafting: Crafting
 inventoryslots_encyclopedia_title: "Codex"
 inventoryslots_encyclopedia_copy: "Copy"

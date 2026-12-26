@@ -41,6 +41,6 @@
     <Compile Include="../../NativeTransmogPricing.cs" Link="NativeTransmogPricing.cs" />
     <Compile Include="../../NativeTransmogReference.cs" Link="NativeTransmogReference.cs" />
     <Compile Include="../../AppearanceCommands.cs" Link="AppearanceCommands.cs" />
-    <PackageReference Include="YamlDotNet" Version="16.3.0" />
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 </Project>

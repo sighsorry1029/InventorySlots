@@ -27,6 +27,8 @@ internal static class CraftingRecipeRowReuseHooks
     private const string CraftFromPanelPrefix = CraftFromScope + "::Prefix";
     private const string PovUpgradeRecipe = "PassiveTree.Loot.ItemAscension::UpgradeRecipe";
     private const string PovRefNow = "PassiveTree.Loot.ItemAscension::RefNow";
+    private const string CategoryBuild = "PassiveTree.UI.CraftCategories::Build";
+    private const string CategoryClear = "PassiveTree.UI.CraftCategories::Clear";
     private const string DirectRefUpgradeShape = "F57334CC4D4A80B59AB80C7C6F44C8151EDB659F40207B0F239EEF831AA50886";
     private const string CraftFromRow = "CraftFrom.CraftingDisplay+UpgradeListEntry";
     private const string WarfareRowPrefix = "WarfareTweaks.InventoryGuiListWarfareThrowableStackPatch::Prefix";
@@ -69,8 +71,8 @@ internal static class CraftingRecipeRowReuseHooks
         ["PassiveTree.UI.CraftCategories+Gui_List::Postfix"] = "EC22930939F26177A3DD9E66A4FF8BEDA347FE6091D47D5413F17D1CCCC49DF4",
         ["PassiveTree.UI.CraftCategories::get_On"] = "E6866F671ACABB5B37A519204046F29EEC34172EE216F47A3D0AFB69B22792FE",
         ["PassiveTree.UI.CraftCategories::Active"] = "BAB17650344E2BF6284C65C09CD462DDA0D2B707D0B0044B68517E72406F987D",
-        ["PassiveTree.UI.CraftCategories::Build"] = "3F4C08469D74015F55B7EC591B638D8072312ED2D41F2D7283F716F1EC377D63",
-        ["PassiveTree.UI.CraftCategories::Clear"] = "6F6AC2A15C4DF6C2B79B13BDB3EBFF1893AAAC73A1EF437875568D702C44B5FC",
+        [CategoryBuild] = "3F4C08469D74015F55B7EC591B638D8072312ED2D41F2D7283F716F1EC377D63",
+        [CategoryClear] = "6F6AC2A15C4DF6C2B79B13BDB3EBFF1893AAAC73A1EF437875568D702C44B5FC",
         ["VeiledRecipes.InventoryGuiAddRecipeToListPatch::Prefix"] = "EA4CAA097102A36FAE93B606287266A5791E127AC1D78D5A42887370D04EE036",
         ["VeiledRecipes.InventoryGuiAddRecipeToListPatch::Postfix"] = "2C7ABE30C1F3FEEF4952096585C79F70B3C417441C93DD19F9C96DBB56609566",
         ["VeiledRecipes.InventoryGuiAddRecipeToListPatch::FindRecipeElement"] = "CBED9A5268381D7EF3F35612667C5593B7DBABA1B0F6B0F50ECE0203E1AC81B6",
@@ -98,15 +100,25 @@ internal static class CraftingRecipeRowReuseHooks
         },
         [CraftFromRow + "::Prefix"] = new[] { "FB81490335C4C09CD07F5BF149B4EDFD97C05796B3950361ACE4C307ADFA6E58" },
         [PovUpgradeRecipe] = new[] { DirectRefUpgradeShape },
-        // PoV 7.6.2 excludes spirit damage when selecting a reference item. Row handling is unchanged.
-        [PovRefNow] = new[] { "668209120418CF3E3AEEC8944CB7A4D2B5AC2C33631A93D51B93AE39424D3ACB" },
+        // Known reference calculations are quiet. Other item-only changes can still pass below.
+        [PovRefNow] = new[]
+        {
+            "668209120418CF3E3AEEC8944CB7A4D2B5AC2C33631A93D51B93AE39424D3ACB", // Exclude spirit damage
+            "FF4B750762D5B4D8437B2F4855882C45DA15A31A0CD67558485108C1A9B70599"  // Include armour defence kind
+        },
         // PoV 7.5.3 caches the optional SeneaLUI field. It still removes the pair
         // when it destroys its row. Only rows released from the native list can be reused.
         [UpgradeCleanup] = new[] { "E3C021D210174322748E5DCD4B849ACB6D38C859DB8796D6F1E5F04BA8BE6453" },
         // The category UI owns its clones and toggles visibility on native recipe rows.
         ["PassiveTree.UI.CraftCategories+Gui_List::Postfix"] = new[] { "41B29A8DABCC1B5FB5A0AC314DD3D1920A778EEA552C85BBDDCA2A0E596FF2FA" },
-        ["PassiveTree.UI.CraftCategories::Build"] = new[] { "8E34BCA7F16838807CB382244C2B083D795E44F365EF9F0AF4CC8887AC945C0D" },
-        ["PassiveTree.UI.CraftCategories::Clear"] = new[] { "C82EE5AE3BE7BEF3191AF012D6D729F900E24F67FC27ABE989BC1843F3A77B64" },
+        // Listeners and destruction still target PoV's clones, not native rows.
+        [CategoryBuild] = new[]
+        {
+            "D23C6B1D88B997A288382BAAA54DD04CB8B59AE4C09B9F02D011BCD6E2546FEA", // Original order
+            "0F41F47BE434651E41F1E0B4D5F8CE7B13EF77FFD33962AD810DDA64B89A7867", // Displayed order
+            "68C212D49132FE8F3C6C3626C0324462132D32E4D6EFC72CF393282B1623E617"  // RowText.Fit
+        },
+        [CategoryClear] = new[] { "3B2380865CEB2662C8D748FFEF73A9D1E95D06F49BF8463C03CC991FABCA1019" },
         // InteropFixes resolves the optional SeneaLUI type by full name and only
         // looks up Entries if that type exists. Neither helper touches recipe rows.
         [LookupType + "::Resolve"] = new[] { "56AC9A1F72B08F929AFAD1784F1FEE93586D09420B8112F512EAEBC761051F6F" },
@@ -127,8 +139,8 @@ internal static class CraftingRecipeRowReuseHooks
         [UpgradeCleanup] = new[] { "PassiveTree.Loot.ItemAscension::Pairs" },
         ["PassiveTree.Loot.ItemAscension::Pairs"] = new[] { PovUpgradeRecipe, "PassiveTree.Loot.ItemAscension::IsUpgradeClone" },
         [PovUpgradeRecipe] = new[] { PovRefNow },
-        ["PassiveTree.UI.CraftCategories+Gui_List::Postfix"] = new[] { "PassiveTree.UI.CraftCategories::Build", "PassiveTree.UI.CraftCategories::Clear" },
-        ["PassiveTree.UI.CraftCategories::Build"] = new[] { "PassiveTree.UI.CraftCategories::Active", "PassiveTree.UI.CraftCategories::Clear" },
+        ["PassiveTree.UI.CraftCategories+Gui_List::Postfix"] = new[] { CategoryBuild, CategoryClear },
+        [CategoryBuild] = new[] { "PassiveTree.UI.CraftCategories::Active", CategoryClear },
         ["PassiveTree.UI.CraftCategories::Active"] = new[] { "PassiveTree.UI.CraftCategories::get_On" },
         ["VeiledRecipes.InventoryGuiAddRecipeToListPatch::Postfix"] = new[] { "VeiledRecipes.InventoryGuiAddRecipeToListPatch::FindRecipeElement", "VeiledRecipes.InventoryGuiAddRecipeToListPatch::MaskRecipeListElement" },
         ["VeiledRecipes.InventoryGuiUpdateRecipeListPatch::Postfix"] = new[] { "VeiledRecipes.VeiledRecipeAaaCraftingCompat::MaskRecipeList" },
@@ -179,8 +191,9 @@ internal static class CraftingRecipeRowReuseHooks
                     (false, CraftFromScope + "::Finalizer", "Finalizer") => CraftFromHooks.Exit,
                     _ => CraftFromHooks.None
                 };
-                if (hook == CraftFromHooks.None || (craftFrom & hook) != 0 || !method.IsStatic || !CheckContract(method))
+                if (hook == CraftFromHooks.None || (craftFrom & hook) != 0 || !method.IsStatic)
                 { CraftingRecipeRowReuse.Warn("Unverified CraftFrom recipe UI hook: " + key); return false; }
+                if (!CheckContract(method)) return false;
                 craftFrom |= hook;
                 continue;
             }
@@ -196,9 +209,9 @@ internal static class CraftingRecipeRowReuseHooks
             bool rowHook = type == "PassiveTree.Loot.ItemAscension+UpgradeRow" ||
                 type == "VeiledRecipes.InventoryGuiAddRecipeToListPatch" || key == WarfareRowPrefix;
             if (scope == null || !type.StartsWith(scope, StringComparison.Ordinal) || row != rowHook ||
-                !method.IsStatic || kind != method.Name || !Shapes.ContainsKey(key) ||
-                !CheckContract(method))
+                !method.IsStatic || kind != method.Name || !Shapes.ContainsKey(key))
             { CraftingRecipeRowReuse.Warn("Unverified " + (row ? "row" : "list") + " hook: " + patch.owner + "/" + key); return false; }
+            if (!CheckContract(method)) return false;
         }
         return true;
     }
@@ -206,17 +219,29 @@ internal static class CraftingRecipeRowReuseHooks
     private static bool CheckContract(MethodInfo method)
     {
         string key = method.DeclaringType?.FullName + "::" + method.Name;
-        if (!Shapes.TryGetValue(key, out string expected)) return false;
+        if (!Shapes.TryGetValue(key, out string expected))
+        { CraftingRecipeRowReuse.Warn("Unverified recipe UI dependency: " + key); return false; }
         if (!Contracts.TryGetValue(method, out Contract contract))
         {
-            string original = InventorySlotsPlugin.RecipeRowHookShape(method);
+            var instructions = PatchProcessor.GetOriginalInstructions(method);
+            string original = InventorySlotsPlugin.RecipeRowHookShape(method, instructions);
             contract = new Contract();
             // The body fingerprint does not include the signature or Harmony argument binding.
-            bool validRowBinding = key != WarfareRowPrefix || (method.ReturnType == typeof(bool) &&
-                method.GetParameters() is { Length: 1 } args && args[0].ParameterType == typeof(ItemDrop.ItemData) && args[0].Name == "item");
+            bool validSignature = key switch
+            {
+                WarfareRowPrefix => method.ReturnType == typeof(bool) && method.GetParameters() is { Length: 1 } args &&
+                    args[0].ParameterType == typeof(ItemDrop.ItemData) && args[0].Name == "item",
+                PovRefNow => method.IsStatic && method.ReturnType == typeof(string) && method.GetParameters() is { Length: 2 } inputs &&
+                    inputs[0].ParameterType == typeof(ItemDrop.ItemData) &&
+                    inputs[1].ParameterType == method.DeclaringType!.GetNestedType("Data", BindingFlags.Public | BindingFlags.NonPublic),
+                _ => true
+            };
             bool knownShape = original == expected || (AlternateShapes.TryGetValue(key, out string[] alternatives) &&
                 Array.IndexOf(alternatives, original) >= 0);
-            if (validRowBinding && knownShape)
+            // The original category fingerprints predate generic type normalization.
+            if (!knownShape && key is CategoryBuild or CategoryClear)
+                knownShape = InventorySlotsPlugin.RecipeRowHookShape(method) == expected;
+            if (validSignature && (knownShape || (key == PovRefNow && CheckReferenceCalculation(method, instructions))))
             {
                 contract.ReviewedShape = original;
                 // Earlier PoV reads data.Ref directly and never calls RefNow.
@@ -289,7 +314,39 @@ internal static class CraftingRecipeRowReuseHooks
                 lookups.Add(call);
                 instruction.operand = original;
             }
-        return InventorySlotsPlugin.RecipeRowHookShape(method, code) == expected;
+        return InventorySlotsPlugin.RecipeRowHookShape(method, code) == expected ||
+            (key == PovRefNow && CheckReferenceCalculation(method, code));
+    }
+
+    // RefNow selects a prefab name, not a UI row. Allow arithmetic/branch changes
+    // within its item lookup boundary, never new decorators or arbitrary calls.
+    private static bool CheckReferenceCalculation(MethodInfo method, IEnumerable<CodeInstruction> code)
+    {
+        Type ascension = method.DeclaringType!;
+        foreach (var instruction in code)
+        {
+            if (instruction.operand is FieldInfo field)
+            {
+                if (instruction.opcode != OpCodes.Ldfld || (field.DeclaringType != typeof(ItemDrop.ItemData) &&
+                    field.DeclaringType?.DeclaringType != ascension)) return false;
+            }
+            else if (instruction.operand is MethodInfo call)
+            {
+                if (instruction.opcode != OpCodes.Call && instruction.opcode != OpCodes.Callvirt) return false;
+                Type? type = call.DeclaringType;
+                if (type == typeof(string) || type == typeof(Math) || type == typeof(UnityEngine.Mathf)) continue;
+                if (type == typeof(UnityEngine.Object) && call.Name is "get_name" or "op_Equality" or "op_Inequality") continue;
+                if (type == ascension && call.Name is "Build" or "ClassOf" or "Hands" or "Effective" or "Index" or
+                    "Combat" or "Standard" or "StationOf" or "DefOf" or "RefFor") continue;
+                if (type?.Assembly == ascension.Assembly && type.FullName == "PassiveTree.Loot.ItemBaseRolls" &&
+                    call.Name == "OneHandedAscension") continue;
+                return false;
+            }
+            else if (instruction.operand is MemberInfo || instruction.opcode.FlowControl == FlowControl.Call ||
+                instruction.opcode == OpCodes.Jmp) return false;
+        }
+        CraftingRecipeRowReuse.Warn("PoV RefNow calculation changed; this does not block recipe row reuse.", fallback: false);
+        return true;
     }
 
     private static bool SamePatches(Patches? a, Patches? b)
@@ -314,5 +371,6 @@ public sealed partial class InventorySlotsPlugin
     internal static string RecipeRowHookShape(MethodBase method) =>
         PathOfValheimanOverlayShape(method, PatchProcessor.GetOriginalInstructions(method));
     internal static string RecipeRowHookShape(MethodBase method, IEnumerable<CodeInstruction> instructions) =>
-        PathOfValheimanOverlayShape(method, instructions);
+        ComputeHookShape(method, instructions, method.DeclaringType?.FullName == "PassiveTree.UI.CraftCategories" &&
+            method.Name is "Build" or "Clear");
 }

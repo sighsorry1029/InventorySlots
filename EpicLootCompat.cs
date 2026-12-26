@@ -32,7 +32,6 @@ public sealed partial class InventorySlotsPlugin
     private static MethodInfo? _epicLootItemDataMethod;
     private static MethodInfo? _epicLootItemInfoLoadAllMethod;
     private static MethodInfo? _epicLootItemInfoGetMethod;
-    private static Type? _epicLootMagicItemComponentType;
     private static MethodInfo? _epicLootMagicItemComponentLoadMethod;
     private static int _lastEpicLootRespawnRuntimeReloadFrame = -1;
     private static float _lastEpicLootRespawnRuntimeReloadTime = -1000f;
@@ -348,29 +347,31 @@ public sealed partial class InventorySlotsPlugin
     {
         yield return new WaitForSecondsRealtime(0.35f);
 
-        if (player != null && !IsUnityNull(player) && player == Player.m_localPlayer)
+        if (player != null && !IsUnityNull(player) && player == Player.m_localPlayer &&
+            ReloadEpicLootRuntimeItemData(player))
         {
-            ReloadEpicLootRuntimeItemData(player);
+            // Death recovery and upgrade rollback already invalidate via RefreshExternalEquipmentEffects.
+            ResetEpicLootEquipmentEffectCache(player);
         }
     }
 
-    private static void ReloadEpicLootRuntimeItemData(Player? player)
+    private static bool ReloadEpicLootRuntimeItemData(Player? player)
     {
         if (player == null || IsUnityNull(player) || !IsEpicLootLoaded())
         {
-            return;
+            return false;
         }
 
         Inventory inventory = ((Humanoid)player).GetInventory();
         if (inventory?.m_inventory == null)
         {
-            return;
+            return false;
         }
 
         ResolveEpicLootRuntimeItemDataMethods();
         if (_epicLootItemDataMethod == null)
         {
-            return;
+            return false;
         }
 
         foreach (ItemData item in inventory.m_inventory)
@@ -381,7 +382,7 @@ public sealed partial class InventorySlotsPlugin
             }
         }
 
-        ResetEpicLootEquipmentEffectCache(player);
+        return true;
     }
 
     private static bool HasNonNullEpicLootMagicData(ItemData? item)
@@ -407,14 +408,7 @@ public sealed partial class InventorySlotsPlugin
             }
 
             _epicLootItemInfoLoadAllMethod?.Invoke(itemInfo, Array.Empty<object>());
-            if (_epicLootItemInfoGetMethod == null || _epicLootMagicItemComponentType == null)
-            {
-                return;
-            }
-
-            object? component = _epicLootItemInfoGetMethod
-                .MakeGenericMethod(_epicLootMagicItemComponentType)
-                .Invoke(itemInfo, new object[] { "" });
+            object? component = _epicLootItemInfoGetMethod?.Invoke(itemInfo, new object[] { "" });
             if (component != null)
             {
                 _epicLootMagicItemComponentLoadMethod?.Invoke(component, Array.Empty<object>());
@@ -440,30 +434,64 @@ public sealed partial class InventorySlotsPlugin
         }
 
         _epicLootRuntimeItemDataReflectionResolved = true;
-        _epicLootItemDataMethod = AccessTools.Method(
-            "EpicLoot.Data.ItemExtensions:Data",
-            new[] { typeof(ItemData) });
-        _epicLootMagicItemComponentType = AccessTools.TypeByName("EpicLoot.MagicItemComponent");
-        if (_epicLootMagicItemComponentType != null)
-        {
-            _epicLootMagicItemComponentLoadMethod = AccessTools.Method(_epicLootMagicItemComponentType, "Load");
-        }
-
-        Type? itemInfoType = _epicLootItemDataMethod?.ReturnType;
-        if (itemInfoType == null)
+        if (!Chainloader.PluginInfos.TryGetValue(EpicLootGuid, out BepInEx.PluginInfo plugin) || plugin.Instance == null)
         {
             return;
         }
 
-        _epicLootItemInfoLoadAllMethod = AccessTools.Method(itemInfoType, "LoadAll");
-        foreach (MethodInfo method in itemInfoType.GetMethods(BindingFlags.Public | BindingFlags.Instance))
+        try
         {
-            if (method.Name == "Get" && method.IsGenericMethodDefinition && method.GetParameters().Length == 1)
+            BindEpicLootRuntimeItemData(plugin.Instance.GetType().Assembly);
+        }
+        catch (Exception ex)
+        {
+            _epicLootItemDataMethod = null;
+            Log.LogWarning($"EpicLoot item reload unavailable: {ex.GetBaseException().Message}");
+        }
+    }
+
+    private static void BindEpicLootRuntimeItemData(Assembly assembly)
+    {
+        Type? extensions = assembly.GetType("EpicLoot.Data.ItemExtensions");
+        Type? info = assembly.GetType("EpicLoot.Data.ItemInfo");
+        Type component = assembly.GetType("EpicLoot.MagicItemComponent", true)!;
+        bool modern = extensions == null && info == null;
+        Type? owner = modern ? assembly.GetType("EpicLoot.MagicItemData") : extensions;
+        string methodName = modern ? "Get" : "Data";
+        MethodInfo? reader = owner?.GetMethod(methodName,
+            BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly | BindingFlags.ExactBinding,
+            null, new[] { typeof(ItemData) }, null);
+        if (owner?.IsVisible != true || reader == null || reader.ContainsGenericParameters ||
+            reader.GetParameters()[0].ParameterType != typeof(ItemData) ||
+            reader.ReturnType != (modern ? component : info))
+        {
+            throw new MissingMethodException("EpicLoot item data", methodName);
+        }
+
+        // MagicItemData.Get resolves existing serialized data itself. Never call GetOrCreate or legacy Load on it.
+        if (!modern)
+        {
+            const BindingFlags instance = BindingFlags.Public | BindingFlags.Instance;
+            _epicLootItemInfoLoadAllMethod = info!.GetMethod("LoadAll", instance, null, Type.EmptyTypes, null);
+            _epicLootMagicItemComponentLoadMethod = component.GetMethod("Load", instance, null, Type.EmptyTypes, null);
+            foreach (MethodInfo method in info.GetMethods(instance))
             {
-                _epicLootItemInfoGetMethod = method;
-                break;
+                if (method.Name != "Get" || !method.IsGenericMethodDefinition || method.GetGenericArguments().Length != 1)
+                {
+                    continue;
+                }
+
+                ParameterInfo[] parameters = method.GetParameters();
+                if (parameters.Length == 1 && parameters[0].ParameterType == typeof(string) &&
+                    method.ReturnType == method.GetGenericArguments()[0])
+                {
+                    _epicLootItemInfoGetMethod = method.MakeGenericMethod(component);
+                    break;
+                }
             }
         }
+
+        _epicLootItemDataMethod = reader;
     }
 
     private static void ResolveEpicLootEquipmentEffectCacheResetMethod()

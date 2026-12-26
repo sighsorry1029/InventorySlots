@@ -16,7 +16,7 @@
     <Compile Include="../../Shared/ItemRules/ControllerItemMenu.cs" Link="ControllerItemMenu.cs" />
     <Compile Include="../../Shared/ItemRules/ItemRuleControllerState.cs" Link="ItemRuleControllerState.cs" />
     <Compile Include="../../Shared/Persistence/LinkCompatibleFileWriter.cs" Link="LinkCompatibleFileWriter.cs" />
-    <PackageReference Include="YamlDotNet" Version="16.3.0" />
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
   <ItemGroup Condition="'$(ControllerTarget)' == 'InventorySlots'">
     <Compile Include="../../CraftingControllerNavigation.cs" Link="CraftingControllerNavigation.cs" />
